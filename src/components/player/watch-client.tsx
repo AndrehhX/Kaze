@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { LayoutGroup, motion } from "motion/react";
-import { Captions, Coffee, Info, Keyboard, Popcorn, Server, Sparkles, Volume2 } from "lucide-react";
+import { Captions, Coffee, Info, Keyboard, Play, Popcorn, Server, Sparkles, Volume2 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { PlaybackGrant } from "@/lib/media/types";
 import { Player } from "./player";
@@ -110,8 +111,13 @@ function isAppleOrNonAV1(): boolean {
   return isIOS || isIPadOS;
 }
 
+let nextPlayback: { key: string; expiresAt: number } | null = null;
+
 export function WatchClient({ seriesId, episodeId }: { seriesId: string; episodeId: string }) {
   const router = useRouter();
+  const episodeKey = `${seriesId}:${episodeId}`;
+  const [startedEpisode, setStartedEpisode] = useState<string | null>(null);
+  const started = startedEpisode === episodeKey;
   const [preferredAudio, setPreferredAudio] = useState<"latino" | "sub">("latino");
   const [preferredServer, setPreferredServer] = useState<"fast" | "clean">("fast");
   const [codecPreference, setCodecPreference] = useState<"av1" | "h264">(() =>
@@ -131,6 +137,17 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   const activeEpRef = useRef<HTMLLIElement | null>(null);
   const trackedPlayedEpisodes = useRef<Set<string>>(new Set());
   const trackedCompletedEpisodes = useRef<Set<string>>(new Set());
+
+  useEffect(() => {
+    const intent = nextPlayback;
+    if (intent?.key !== episodeKey) return;
+    const frame = requestAnimationFrame(() => {
+      if (nextPlayback !== intent) return;
+      nextPlayback = null;
+      if (intent.expiresAt > Date.now()) setStartedEpisode(episodeKey);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [episodeKey]);
 
   const handleFirstPlay = useCallback(() => {
     const episodeKey = `${seriesId}:${episodeId}`;
@@ -207,18 +224,57 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
       </div>
     );
 
-  const go = (id: string) => router.push(`/watch/${seriesId}/${id}`);
+  const rememberPlayback = (nextSeries: string, nextEpisode: string) => {
+    if (started) nextPlayback = { key: `${nextSeries}:${nextEpisode}`, expiresAt: Date.now() + 30_000 };
+  };
+  const go = (id: string) => {
+    rememberPlayback(seriesId, id);
+    router.push(`/watch/${seriesId}/${id}`);
+  };
+  const poster = grant?.episode.thumbnail || grant?.series.banner || grant?.series.cover;
 
   return (
     <LayoutGroup>
       <div className={cn("overflow-x-clip pt-4 transition-colors duration-500", theater && "bg-black/40")}>
         <div className={cn("mx-auto grid gap-6", theater ? "max-w-[1800px] px-0 sm:px-4" : "container-k lg:grid-cols-[1fr_340px]")}>
           <motion.div layout={!reduced} transition={m.spring} className="min-w-0">
-            {isLoading || !grant ? (
+            {isLoading || !grant || grant.episode.id !== episodeId ? (
               // data-fs-player: si la página está en pantalla completa, el hueco del reproductor la
               // ocupa entera también mientras carga el episodio siguiente.
               <div data-fs-player className="aspect-video w-full">
                 <Skeleton className="h-full w-full !rounded-[var(--k-radius-panel)]" />
+              </div>
+            ) : !started ? (
+              <div data-fs-player className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-[var(--k-radius-panel)] bg-elevated">
+                {poster && (
+                  <Image src={poster} alt="" fill sizes="(max-width: 1024px) 100vw, 75vw" className="object-cover" />
+                )}
+                <span aria-hidden="true" className="pointer-events-none absolute inset-0 bg-[radial-gradient(ellipse_at_center,rgba(0,0,0,0.34),transparent_64%)]" />
+                <button
+                  type="button"
+                  aria-label="Reproducir episodio"
+                  onClick={() => setStartedEpisode(episodeKey)}
+                  className="group relative inline-flex flex-col items-center gap-2.5 rounded-2xl p-2.5 text-white focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-white"
+                >
+                  <motion.span
+                    initial={reduced ? false : { scale: 0.82, opacity: 0 }}
+                    animate={{ scale: 1, opacity: 1 }}
+                    transition={m.spring}
+                    className="relative grid size-16 place-items-center rounded-full bg-black/35 shadow-[0_4px_24px_rgba(0,0,0,0.24)] sm:size-20"
+                  >
+                    <svg aria-hidden="true" viewBox="0 0 80 80" className="pointer-events-none absolute inset-0 size-full -rotate-90 text-white/75">
+                      <motion.circle
+                        cx="40" cy="40" r="38"
+                        fill="none" stroke="currentColor" strokeWidth="1.25" strokeLinecap="round"
+                        initial={reduced ? false : { pathLength: 0 }}
+                        animate={{ pathLength: 1 }}
+                        transition={{ duration: 0.55, ease: "easeOut" }}
+                      />
+                    </svg>
+                    <Play aria-hidden="true" className="ml-0.5 size-7 fill-current motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover:scale-110 motion-safe:group-active:scale-95 sm:size-9" />
+                  </motion.span>
+                  <span className="text-sm font-semibold [text-shadow:0_1px_5px_black,0_2px_12px_black]">Reproducir</span>
+                </button>
               </div>
             ) : (
               <Player
@@ -428,6 +484,9 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                       <li key={ep.id} ref={active ? activeEpRef : undefined}>
                         <Link
                           href={`/watch/${seriesId}/${ep.id}`}
+                          onClick={(event) => {
+                            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) rememberPlayback(seriesId, ep.id);
+                          }}
                           aria-current={active ? "page" : undefined}
                           className={cn(
                             "flex items-center gap-3 rounded-[min(var(--k-radius-btn),12px)] p-2 transition-colors hover:bg-[var(--k-btn-ghost)]",
@@ -462,6 +521,9 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                     <span className="text-[0.6875rem] font-bold uppercase tracking-wider text-primary">Siguiente Temporada</span>
                     <Link
                       href={`/watch/${grant.nextSeason.id}/1`}
+                      onClick={(event) => {
+                        if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) rememberPlayback(grant.nextSeason!.id, "1");
+                      }}
                       className="mt-1.5 flex items-center gap-3 rounded-[min(var(--k-radius-btn),12px)] p-2 transition-colors hover:bg-elevated border border-line bg-surface/50 group"
                     >
                       {grant.nextSeason.cover ? (

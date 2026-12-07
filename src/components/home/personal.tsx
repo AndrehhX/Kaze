@@ -44,6 +44,7 @@ function isRealAnime(p: { seriesId: string; isDemo?: boolean; seriesTitle?: stri
 export function ContinueWatching() {
   const items = useProgress((s) => s.items);
   const hydrated = useProgress((s) => s.hydrated);
+  const entries = useLibrary((s) => s.entries);
   const { list } = useLibraryList();
 
   // Una tarjeta por anime: el último episodio a medias, o el siguiente si ya lo terminaste.
@@ -58,14 +59,15 @@ export function ContinueWatching() {
 
   // Obtener metadatos de AniList para las series en progreso de reproducción
   const aniIds = useMemo(
-    () => Array.from(new Set(continueList.map((c) => Number(c.progress.seriesId)).filter((id) => Number.isInteger(id) && id > 0))),
-    [continueList]
+    () => Array.from(new Set(continueList.map((c) => Number(c.progress.seriesId)).filter((id) => Number.isInteger(id) && id > 0))).sort((a, b) => a - b),
+    [continueList],
   );
   const { data: batchData } = useQuery({
     queryKey: ["continue-batch", aniIds],
     queryFn: ({ signal }) => api.batch(aniIds, signal),
     enabled: aniIds.length > 0,
     staleTime: 30 * 60_000,
+    retry: 2,
   });
   const mediaMap = useMemo(() => {
     const map = new Map<number, MediaCard>();
@@ -94,12 +96,21 @@ export function ContinueWatching() {
             const p = c.progress;
             const isNext = c.kind === "next";
             const media = mediaMap.get(Number(p.seriesId));
-            const seriesTitle = p.seriesTitle || media?.title.english || media?.title.romaji || "Anime";
+            const libMedia = entries[Number(p.seriesId)]?.media;
+            const seriesTitle = p.seriesTitle || media?.title.english || media?.title.romaji || libMedia?.title || "Anime";
             const epNum = isNext ? c.nextEpisode : p.episodeNumber || parseInt(p.episodeId, 10) || 1;
             const epTitle = isNext
               ? `Episodio ${epNum}`
               : p.title && !p.title.startsWith("Episodio") && p.title !== `Episode ${epNum}` ? p.title : `Episodio ${epNum}`;
-            const thumb = (isNext ? null : p.thumbnail) || media?.bannerImage || media?.coverImage.extraLarge || media?.coverImage.large || p.thumbnail || null;
+            const thumb =
+              (isNext ? null : p.thumbnail) ||
+              media?.bannerImage ||
+              media?.coverImage.extraLarge ||
+              media?.coverImage.large ||
+              libMedia?.banner ||
+              libMedia?.cover ||
+              p.thumbnail ||
+              null;
             const pct = !isNext && p.duration ? Math.min(100, Math.max(0, (p.position / p.duration) * 100)) : 0;
 
             return (

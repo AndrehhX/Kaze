@@ -36,8 +36,77 @@ type ProgressState = {
   mergeRemote: (list: WatchProgress[]) => void;
 };
 
-let pending: WatchProgress | null = null;
-let timer: ReturnType<typeof setTimeout> | null = null;
+const SYNC_INTERVAL_MS = 30_000;
+
+function sameProgress(left: WatchProgress | undefined, right: WatchProgress) {
+  return left !== undefined &&
+    Math.floor(left.position) === Math.floor(right.position) &&
+    Math.floor(left.duration) === Math.floor(right.duration) &&
+    left.completed === right.completed;
+}
+
+function createProgressSync(remote: RemoteStore) {
+  const pending = new Map<string, { item: WatchProgress; immediate: boolean; retried: boolean }>();
+  const sending = new Map<string, WatchProgress>();
+  const sent = new Map<string, WatchProgress>();
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let active = true;
+
+  function schedule() {
+    if (active && pending.size && !timer) timer = setTimeout(flush, SYNC_INTERVAL_MS);
+  }
+
+  async function upload(id: string, entry: { item: WatchProgress; retried: boolean }) {
+    sending.set(id, entry.item);
+    try {
+      await remote.saveProgress(entry.item);
+      if (active) sent.set(id, entry.item);
+    } catch (err) {
+      if (active && !entry.retried && !pending.has(id)) {
+        pending.set(id, { item: entry.item, immediate: false, retried: true });
+      }
+      console.warn("[kaze] progress sync failed", err);
+    } finally {
+      sending.delete(id);
+      if (active && pending.get(id)?.immediate) flush();
+      else schedule();
+    }
+  }
+
+  function flush() {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    if (!active) return;
+    for (const [id, entry] of pending) {
+      if (sending.has(id)) continue;
+      pending.delete(id);
+      if (!sameProgress(sent.get(id), entry.item)) void upload(id, entry);
+    }
+  }
+
+  return {
+    enqueue(id: string, item: WatchProgress, immediate: boolean) {
+      if (sameProgress(sending.get(id) ?? sent.get(id), item)) {
+        pending.delete(id);
+        return;
+      }
+      pending.set(id, { item, immediate: immediate || Boolean(pending.get(id)?.immediate), retried: false });
+      if (immediate) flush();
+      else schedule();
+    },
+    invalidate(id: string) {
+      sent.delete(id);
+    },
+    cancel() {
+      active = false;
+      if (timer) clearTimeout(timer);
+      pending.clear();
+      sent.clear();
+    },
+  };
+}
+
+let progressSync: ReturnType<typeof createProgressSync> | null = null;
 
 export const useProgress = create<ProgressState>()(
   persist(
@@ -49,23 +118,9 @@ export const useProgress = create<ProgressState>()(
       save: (p, opts) => {
         const completed = p.completed ?? isEffectivelyComplete(p.position, p.duration);
         const item: WatchProgress = { ...p, completed, updatedAt: Date.now() };
-        set((st) => ({ items: { ...st.items, [key(p.seriesId, p.episodeId)]: item } }));
-        const remote = get().remote;
-        if (!remote) return;
-        // Throttle network writes; flush immediately on pause/end/unload.
-        pending = item;
-        const flush = () => {
-          const toSend = pending;
-          pending = null;
-          timer = null;
-          if (toSend) remote.saveProgress(toSend).catch((err) => console.warn("[kaze] progress sync failed", err));
-        };
-        if (opts?.flush) {
-          if (timer) clearTimeout(timer);
-          flush();
-        } else if (!timer) {
-          timer = setTimeout(flush, 10_000);
-        }
+        const id = key(p.seriesId, p.episodeId);
+        set((st) => ({ items: { ...st.items, [id]: item } }));
+        progressSync?.enqueue(id, item, Boolean(opts?.flush));
       },
       clear: (s, e) =>
         set((st) => {
@@ -73,14 +128,28 @@ export const useProgress = create<ProgressState>()(
           delete items[key(s, e)];
           return { items };
         }),
-      setRemote: (remote) => set({ remote }),
+      setRemote: (remote) => {
+        if (get().remote === remote) return;
+        progressSync?.cancel();
+        progressSync = remote ? createProgressSync(remote) : null;
+        set({ remote });
+      },
       mergeRemote: (list) =>
         set((st) => {
           const items = { ...st.items };
           for (const r of list) {
             const k = key(r.seriesId, r.episodeId);
             const local = items[k];
-            if (!local || r.updatedAt > local.updatedAt) items[k] = { ...r, title: local?.title ?? r.title };
+            if (!local || r.updatedAt > local.updatedAt) {
+              progressSync?.invalidate(k);
+              items[k] = {
+                ...r,
+                title: local?.title ?? r.title,
+                seriesTitle: r.seriesTitle ?? local?.seriesTitle,
+                thumbnail: r.thumbnail ?? local?.thumbnail,
+                episodeNumber: r.episodeNumber || local?.episodeNumber,
+              };
+            }
           }
           return { items };
         }),

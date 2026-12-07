@@ -64,7 +64,7 @@ export async function fetchAiredEpisodes(fromSec: number, toSec: number): Promis
     const d = await anilistRequest<{ Page: { pageInfo: { hasNextPage: boolean }; airingSchedules: Aired[] } }>(
       AIRED_QUERY,
       { from: fromSec, to: toSec, page },
-      { persist: false },
+      { persist: false, cacheTtlSeconds: 600, staleTtlSeconds: 3600 },
     );
     out.push(...d.Page.airingSchedules.filter((a) => a.media && !a.media.isAdult));
     if (!d.Page.pageInfo.hasNextPage) break;
@@ -80,7 +80,13 @@ export async function runEpisodeAlerts({ windowMinutes = 75, now = Date.now(), d
     return result;
   }
   const to = Math.floor(now / 1000);
-  const aired = await fetchAiredEpisodes(to - windowMinutes * 60, to);
+  let aired: Aired[];
+  try {
+    aired = await fetchAiredEpisodes(to - windowMinutes * 60, to);
+  } catch (err) {
+    result.errors.push(`anilist: ${err instanceof Error ? err.message : String(err)}`);
+    return result;
+  }
   result.aired = aired.length;
   if (!aired.length) return result;
 

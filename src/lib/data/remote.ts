@@ -287,17 +287,16 @@ export class RemoteStore {
   }
 
   async saveProgress(p: WatchProgress) {
-    try {
-      await this.db.from("watch_progress").upsert({
-        user_id: this.userId,
-        series_id: p.seriesId,
-        episode_id: p.episodeId,
-        position_seconds: Math.max(0, p.position),
-        duration_seconds: Math.max(0, p.duration),
-        completed: p.completed,
-        updated_at: new Date(p.updatedAt).toISOString(),
-      });
-    } catch {}
+    const { error } = await this.db.from("watch_progress").upsert({
+      user_id: this.userId,
+      series_id: p.seriesId,
+      episode_id: p.episodeId,
+      position_seconds: Math.max(0, p.position),
+      duration_seconds: Math.max(0, p.duration),
+      completed: p.completed,
+      updated_at: new Date(p.updatedAt).toISOString(),
+    });
+    if (error) throw error;
   }
 
   async loadSettings() {

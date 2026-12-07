@@ -4,7 +4,7 @@ import { parseMangaParams } from "@/lib/anilist/manga-params";
 import { errorResponse, json, limitOrNull } from "@/lib/api-response";
 
 export async function GET(req: NextRequest) {
-  const limited = limitOrNull(req, "manga-browse", 90);
+  const limited = limitOrNull(req, "manga-browse", 45);
   if (limited) return limited;
   try {
     const params = parseMangaParams(req.nextUrl.searchParams);

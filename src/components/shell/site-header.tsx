@@ -30,14 +30,18 @@ export function SiteHeader() {
   const more = PRIMARY_NAV.slice(5);
 
   return (
-    <header className={cn("sticky top-0 z-50 transition-colors duration-300", scrolled ? "k-nav" : "border-b border-transparent bg-gradient-to-b from-bg/85 via-bg/40 to-transparent")}>
-      <div className="container-k flex h-[var(--k-nav-h)] items-center gap-3">
-        <Logo className="mr-2 shrink-0" />
-        <nav aria-label="Principal" className="hidden min-w-0 flex-1 items-center gap-0.5 lg:flex">
+    <header className={cn(
+      "sticky top-0 z-50 transition-colors duration-300",
+      scrolled ? "k-nav" : "border-b border-transparent bg-gradient-to-b from-bg/85 via-bg/40 to-transparent",
+      path === "/discover" && "max-lg:border-line max-lg:bg-surface max-lg:bg-none max-lg:backdrop-filter-none",
+    )}>
+      <div className="container-k flex h-[var(--k-nav-h)] items-center gap-2 xl:gap-3">
+        <Logo className="mr-1 shrink-0 xl:mr-2" />
+        <nav aria-label="Principal" className="hidden min-w-0 flex-1 items-center gap-0.5 overflow-hidden lg:flex">
           {main.map((item) => {
             const active = isActive(item, path);
             return (
-              <Link key={item.href} href={item.href} className="k-nav-item" data-active={active} aria-current={active ? "page" : undefined}>
+              <Link key={item.href} href={item.href} className="k-nav-item shrink-0 lg:px-2.5 2xl:px-3.5" data-active={active} aria-current={active ? "page" : undefined}>
                 {item.label}
                 {active && theme !== "cyber" && theme !== "sakura" && (
                   <motion.span
@@ -54,7 +58,7 @@ export function SiteHeader() {
             );
           })}
           <DM.Root modal={false}>
-            <DM.Trigger className="k-nav-item" data-active={more.some((m) => isActive(m, path))} aria-label="Más secciones">
+            <DM.Trigger className="k-nav-item shrink-0 lg:px-2.5 2xl:px-3.5" data-active={more.some((m) => isActive(m, path))} aria-label="Más secciones">
               <MoreHorizontal className="size-4" aria-hidden /> Más
             </DM.Trigger>
             <DM.Portal>
@@ -71,18 +75,21 @@ export function SiteHeader() {
             </DM.Portal>
           </DM.Root>
         </nav>
-        <div className="ml-auto flex items-center gap-1.5">
+        <div className={cn("ml-auto flex shrink-0 items-center gap-1.5", path === "/discover" && "max-[23rem]:gap-1")}>
           <button
             type="button"
             onClick={() => setOpen(true)}
-            className="k-btn k-btn-ghost k-btn-sm hidden w-52 justify-start !px-3 text-muted xl:inline-flex 2xl:w-64"
+            className="k-btn k-btn-ghost k-btn-sm hidden w-44 justify-start !px-3 text-muted xl:inline-flex 2xl:w-64"
             aria-keyshortcuts="Control+K /"
           >
-            <Search className="size-4" aria-hidden />
+            <Search className="size-4 shrink-0" aria-hidden />
             <span className="flex-1 text-left font-normal normal-case tracking-normal">Buscar anime…</span>
-            <kbd aria-hidden className="rounded border border-line px-1.5 font-mono text-[0.625rem]">Ctrl K</kbd>
+            <kbd aria-hidden className="hidden rounded border border-line px-1.5 font-mono text-[0.625rem] 2xl:inline-block">Ctrl K</kbd>
           </button>
-          <button type="button" onClick={() => setOpen(true)} className="k-btn k-btn-ghost k-btn-icon k-btn-sm xl:hidden" aria-label="Buscar">
+          <button type="button" onClick={() => setOpen(true)} className={cn(
+            "k-btn k-btn-ghost k-btn-icon k-btn-sm xl:hidden",
+            path === "/discover" && "max-[23rem]:hidden",
+          )} aria-label="Buscar">
             <Search className="size-[18px]" aria-hidden />
           </button>
           <a

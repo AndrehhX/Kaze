@@ -46,7 +46,7 @@ export function CommandPalette() {
   const { switchTo, overlay } = useThemeSwitch();
   const recent = useLocal((s) => s.recentSearches);
   const pushSearch = useLocal((s) => s.pushSearch);
-  const debounced = useDebounced(query.trim(), 220);
+  const debounced = useDebounced(query.trim().replace(/\s+/g, " "), 400);
   const deferred = useDeferredValue(debounced);
 
   useEffect(() => {
@@ -64,10 +64,10 @@ export function CommandPalette() {
 
 
   const search = useQuery({
-    queryKey: ["suggest", deferred],
+    queryKey: ["suggest", deferred.toLowerCase()],
     queryFn: ({ signal }) => api.suggest(deferred, signal),
     enabled: open && deferred.length >= 2,
-    staleTime: 60_000,
+    staleTime: 5 * 60_000,
   });
 
   const go = (href: string) => {

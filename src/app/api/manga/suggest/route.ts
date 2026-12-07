@@ -3,9 +3,9 @@ import { suggestManga } from "@/lib/anilist/manga-service";
 import { errorResponse, json, limitOrNull } from "@/lib/api-response";
 
 export async function GET(req: NextRequest) {
-  const limited = limitOrNull(req, "manga-suggest", 120);
+  const limited = limitOrNull(req, "manga-suggest", 35);
   if (limited) return limited;
-  const q = (req.nextUrl.searchParams.get("q") ?? "").trim().slice(0, 80);
+  const q = (req.nextUrl.searchParams.get("q") ?? "").trim().replace(/\s+/g, " ").slice(0, 80);
   if (q.length < 2) return json({ results: [] });
   try {
     const results = await suggestManga(q.toLowerCase());

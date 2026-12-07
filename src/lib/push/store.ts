@@ -1,6 +1,6 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { createClient } from "redis";
+import { getRedis } from "@/lib/redis";
 
 /**
  * Suscripciones de avisos push del navegador, guardadas en el Redis local de la VPS
@@ -15,40 +15,14 @@ export type PushSubscriptionJSON = { endpoint: string; keys: { p256dh: string; a
 const PREFIX = "kaze:push:u:";
 const MAX_PER_USER = 10;
 
-type Client = ReturnType<typeof createClient>;
-let client: Client | null = null;
-let connecting: Promise<Client | null> | null = null;
-
-async function redis(): Promise<Client | null> {
-  if (client?.isReady) return client;
-  if (connecting) return connecting;
-  connecting = (async () => {
-    try {
-      const c = createClient({
-        url: process.env.REDIS_URL || "redis://127.0.0.1:6379",
-        socket: { connectTimeout: 2000, reconnectStrategy: (n) => (n > 5 ? false : 500) },
-      });
-      c.on("error", () => {}); // sin Redis (p. ej. en local) los avisos push simplemente se desactivan
-      await c.connect();
-      client = c;
-      return c;
-    } catch {
-      return null;
-    } finally {
-      connecting = null;
-    }
-  })();
-  return connecting;
-}
-
 const field = (endpoint: string) => createHash("sha256").update(endpoint).digest("hex").slice(0, 32);
 
 export async function pushStoreAvailable() {
-  return (await redis()) !== null;
+  return (await getRedis()) !== null;
 }
 
 export async function saveSubscription(userId: string, sub: PushSubscriptionJSON) {
-  const r = await redis();
+  const r = await getRedis();
   if (!r) throw new Error("Almacén de avisos no disponible");
   const key = PREFIX + userId;
   await r.hSet(key, field(sub.endpoint), JSON.stringify({ ...sub, savedAt: Date.now() }));
@@ -66,7 +40,7 @@ export async function saveSubscription(userId: string, sub: PushSubscriptionJSON
 }
 
 export async function removeSubscription(userId: string, endpoint: string) {
-  const r = await redis();
+  const r = await getRedis();
   if (!r) return;
   await r.hDel(PREFIX + userId, field(endpoint));
 }
@@ -74,7 +48,7 @@ export async function removeSubscription(userId: string, endpoint: string) {
 /** Suscripciones de varios usuarios a la vez. */
 export async function subscriptionsFor(userIds: string[]): Promise<Map<string, PushSubscriptionJSON[]>> {
   const out = new Map<string, PushSubscriptionJSON[]>();
-  const r = await redis();
+  const r = await getRedis();
   if (!r || !userIds.length) return out;
   const unique = [...new Set(userIds)];
   for (let i = 0; i < unique.length; i += 200) {

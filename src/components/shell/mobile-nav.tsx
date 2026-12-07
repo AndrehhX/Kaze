@@ -53,7 +53,10 @@ export function MobileNav() {
 
   return (
     <>
-      <nav aria-label="Navegación móvil" className="k-nav fixed inset-x-0 bottom-0 z-50 border-t border-line pb-safe lg:hidden">
+      <nav aria-label="Navegación móvil" className={cn(
+        "k-nav fixed inset-x-0 bottom-0 z-50 border-t border-line pb-safe lg:hidden",
+        path === "/discover" && "bg-surface bg-none backdrop-filter-none",
+      )}>
         <ul className="mx-auto grid h-[var(--k-mobile-bar-h)] max-w-lg grid-cols-5 items-center px-2">
           {tabs.map((t) => {
             const inner = (

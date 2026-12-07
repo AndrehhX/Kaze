@@ -71,7 +71,7 @@ export function ScheduleView({ items }: { items: ScheduleItem[] }) {
   const active = selected ?? days[0]?.key ?? null;
   const list = active ? byDay.get(active) ?? [] : [];
   const time = new Intl.DateTimeFormat("es", { hour: "2-digit", minute: "2-digit" });
-  const tz = typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
+  const tz = now !== null && typeof Intl !== "undefined" ? Intl.DateTimeFormat().resolvedOptions().timeZone : "";
 
   return (
     <div className="container-k pt-8 pb-16">

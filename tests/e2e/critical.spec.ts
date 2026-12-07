@@ -46,7 +46,8 @@ test.describe("KAZE critical flows", () => {
   });
 
   test("demo player streams authorized HLS and saves progress", async ({ page }) => {
-    await page.goto("/watch/open-cinema/1");
+    await page.goto("/watch/open-cinema/1", { waitUntil: "domcontentloaded" });
+    await page.getByRole("button", { name: "Reproducir episodio" }).click();
     const video = page.locator("video");
     await expect(video).toBeAttached();
     await page.waitForFunction(() => {

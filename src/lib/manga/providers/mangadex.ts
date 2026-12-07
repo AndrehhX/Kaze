@@ -1,6 +1,7 @@
 import type { MangaChapter, MangaEdition, MangaVolume, ReadingAsset, ReadingAvailability } from "../catalog";
 import type { AvailabilityInput, AvailabilityProvider, ChapterCatalogProvider, ChapterContentProvider, Entitlement, MangaProviderInfo, ReadingEntitlementProvider } from "./types";
 import { getMangaDetail } from "@/lib/anilist/manga-service";
+import { BoundedTtlCache } from "@/lib/bounded-cache";
 
 const info: MangaProviderInfo = {
   id: "mangadex",
@@ -9,23 +10,30 @@ const info: MangaProviderInfo = {
   rights: "Catálogo comunitario abierto con soporte en Español Latino, Castellano e Inglés.",
 };
 
-// In-memory caches to respect MangaDex rate limits and provide instant response
-const seriesCache = new Map<number, { mangadexId: string | null; expires: number }>();
-const chaptersCache = new Map<string, { chapters: MangaChapter[]; expires: number }>();
-const pagesCache = new Map<string, { pages: ReadingAsset[]; expires: number }>();
-
 const CACHE_TTL_SERIES = 24 * 60 * 60 * 1000; // 24 hours
 // "No está en MangaDex" se vuelve a comprobar antes: las obras nuevas se suben con el tiempo.
 const CACHE_TTL_SERIES_MISS = 3 * 60 * 60 * 1000; // 3 hours
+const CACHE_TTL_CHAPTERS = 60 * 60 * 1000; // 1 hour
+// MangaDex@Home base URLs are ephemeral tokens valid for ~15 minutes; cache pages for 10 minutes max
+const CACHE_TTL_PAGES = 10 * 60 * 1000; // 10 minutes
+
+// Cachés en memoria acotadas (evitan crecimiento ilimitado del heap de Node en la VPS).
+const seriesCache = new BoundedTtlCache<number, string | null>(300, CACHE_TTL_SERIES);
+const chaptersCache = new BoundedTtlCache<string, MangaChapter[]>(120, CACHE_TTL_CHAPTERS);
+const pagesCache = new BoundedTtlCache<string, ReadingAsset[]>(100, CACHE_TTL_PAGES);
 
 /** GET a MangaDex con un reintento ante límite (429), error 5xx o timeout. */
 async function mdxFetch(url: string, timeoutMs: number, revalidate: number): Promise<Response | null> {
   for (let attempt = 0; attempt < 2; attempt++) {
-    const res = await fetch(url, {
+    const init: RequestInit & { next?: { revalidate: number } } = {
       headers: { "User-Agent": "Kaze/1.0" },
       signal: AbortSignal.timeout(timeoutMs),
-      next: { revalidate },
-    }).catch(() => null);
+    };
+    // Tokens efímeros (<= 10 min, p. ej. /at-home/server) no se escriben en fetch-cache en disco.
+    if (revalidate <= 600) init.cache = "no-store";
+    else init.next = { revalidate };
+
+    const res = await fetch(url, init).catch(() => null);
     if (res && res.ok) return res;
     if (res && res.status < 500 && res.status !== 429) return res; // 4xx real: no reintentar
     if (attempt === 0) {
@@ -35,9 +43,6 @@ async function mdxFetch(url: string, timeoutMs: number, revalidate: number): Pro
   }
   return null;
 }
-const CACHE_TTL_CHAPTERS = 60 * 60 * 1000;     // 1 hour
-// MangaDex@Home base URLs are ephemeral tokens valid for ~15 minutes; cache pages for 10 minutes max
-const CACHE_TTL_PAGES = 10 * 60 * 1000;        // 10 minutes
 
 interface MangaDexMangaItem {
   id: string;
@@ -69,14 +74,14 @@ interface MangaDexChapterItem {
  */
 async function findMangaDexId(anilistId: number): Promise<string | null> {
   const cached = seriesCache.get(anilistId);
-  if (cached && cached.expires > Date.now()) {
-    return cached.mangadexId;
+  if (cached !== undefined) {
+    return cached;
   }
 
   try {
     const detail = await getMangaDetail(anilistId);
     if (!detail) {
-      seriesCache.set(anilistId, { mangadexId: null, expires: Date.now() + CACHE_TTL_SERIES });
+      seriesCache.set(anilistId, null, CACHE_TTL_SERIES);
       return null;
     }
 
@@ -138,7 +143,7 @@ async function findMangaDexId(anilistId: number): Promise<string | null> {
 
     // Un fallo temporal de MangaDex no debe dejar la obra "sin capítulos" durante horas.
     if (matchedId || !failed) {
-      seriesCache.set(anilistId, { mangadexId: matchedId, expires: Date.now() + (matchedId ? CACHE_TTL_SERIES : CACHE_TTL_SERIES_MISS) });
+      seriesCache.set(anilistId, matchedId, matchedId ? CACHE_TTL_SERIES : CACHE_TTL_SERIES_MISS);
     }
     return matchedId;
   } catch (err) {
@@ -169,8 +174,8 @@ export const mangaDexProvider: ChapterCatalogProvider & ChapterContentProvider &
 
     const cacheKey = `${anilistId}:${opts?.language || "all"}`;
     const cached = chaptersCache.get(cacheKey);
-    if (cached && cached.expires > Date.now()) {
-      return cached.chapters;
+    if (cached !== undefined) {
+      return cached;
     }
 
     const mangadexId = await findMangaDexId(anilistId);
@@ -245,7 +250,7 @@ export const mangaDexProvider: ChapterCatalogProvider & ChapterContentProvider &
       // Sort by chapter number
       filtered.sort((a, b) => a.sortKey - b.sortKey);
 
-      chaptersCache.set(cacheKey, { chapters: filtered, expires: Date.now() + CACHE_TTL_CHAPTERS });
+      chaptersCache.set(cacheKey, filtered, CACHE_TTL_CHAPTERS);
       return filtered;
     } catch (err) {
       console.error(`[MangaDex] Error listing chapters for ${key}:`, err);
@@ -282,8 +287,8 @@ export const mangaDexProvider: ChapterCatalogProvider & ChapterContentProvider &
 
   async getPages(chapterId: string): Promise<ReadingAsset[]> {
     const cached = pagesCache.get(chapterId);
-    if (cached && cached.expires > Date.now()) {
-      return cached.pages;
+    if (cached !== undefined) {
+      return cached;
     }
 
     try {
@@ -317,7 +322,7 @@ export const mangaDexProvider: ChapterCatalogProvider & ChapterContentProvider &
         };
       });
 
-      pagesCache.set(chapterId, { pages, expires: Date.now() + CACHE_TTL_PAGES });
+      pagesCache.set(chapterId, pages, CACHE_TTL_PAGES);
       return pages;
     } catch (err) {
       console.error(`[MangaDex] Error getting pages for chapter ${chapterId}:`, err);

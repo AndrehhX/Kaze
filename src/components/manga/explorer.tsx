@@ -186,12 +186,13 @@ function FilterChip({ label, onClear }: { label: string; onClear: () => void }) 
 function SearchBox({ value, onChange, busy }: { value: string; onChange: (v: string) => void; busy: boolean }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
-  const debounced = useDebounced(value, 180);
+  const debounced = useDebounced(value, 400);
+  const normalized = debounced.trim().replace(/\s+/g, " ");
   const recent = useLocal((s) => s.recentSearches);
   const clearSearches = useLocal((s) => s.clearSearches);
   const listId = useId();
   const router = useRouter();
-  const sug = useQuery({ queryKey: ["manga-suggest", debounced.trim().toLowerCase()], enabled: debounced.trim().length >= 2, queryFn: ({ signal }) => mangaApi.suggest(debounced.trim(), signal), staleTime: 10 * 60_000 });
+  const sug = useQuery({ queryKey: ["manga-suggest", normalized.toLowerCase()], enabled: normalized.length >= 2, queryFn: ({ signal }) => mangaApi.suggest(normalized, signal), staleTime: 10 * 60_000 });
   const options = value.trim().length >= 2 ? (sug.data?.results ?? []).map((r) => ({ key: `m-${r.id}`, label: r.title.english || r.title.romaji || "", hint: [formatLabel(r.format), r.startDate.year].filter(Boolean).join(" · "), go: () => router.push(`/manga/${r.id}`) })) : recent.map((r) => ({ key: `r-${r}`, label: r, hint: "Reciente", go: () => onChange(r) }));
 
   return (

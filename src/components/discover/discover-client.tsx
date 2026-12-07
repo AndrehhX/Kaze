@@ -28,7 +28,7 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
   const [, startTransition] = useTransition();
   const params = useMemo(() => parseBrowseParams(new URLSearchParams(sp.toString())), [sp]);
   const [q, setQ] = useState(params.search ?? "");
-  const debouncedQ = useDebounced(q, 300);
+  const debouncedQ = useDebounced(q, 450);
   const [view, setView] = useState<"grid" | "list">("grid");
   const [sheet, setSheet] = useState(false);
   const desktop = useMediaQuery("(min-width: 1024px)");
@@ -92,8 +92,8 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
         </nav>
       </header>
 
-      <div className="sticky top-[var(--k-nav-h)] z-30 -mx-[var(--k-gutter)] mt-6 bg-gradient-to-b from-bg via-bg/95 to-bg/0 px-[var(--k-gutter)] pb-4 pt-2">
-        <div className="flex flex-wrap items-center gap-2">
+      <div className="sticky top-[calc(var(--k-nav-h)+1px)] z-30 -mx-[var(--k-gutter)] mt-6 border-b border-line bg-bg px-[var(--k-gutter)] py-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 lg:flex">
           <div className="relative min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3.5 top-1/2 size-5 -translate-y-1/2 text-muted" aria-hidden />
             <label htmlFor="discover-q" className="sr-only">
@@ -104,16 +104,19 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
               type="search"
               value={q}
               onChange={(e) => setQ(e.target.value)}
-              placeholder="Busca por título: en inglés, romaji o japonés"
+              placeholder="Buscar anime…"
               className="k-input !min-h-12 !pl-11 text-base"
               autoComplete="off"
             />
             {query.isFetching && !query.isFetchingNextPage && <Loader2 className="absolute right-3.5 top-1/2 size-4 -translate-y-1/2 animate-spin text-muted" aria-hidden />}
           </div>
+          <button className="k-btn k-btn-outline !min-h-12 lg:hidden" onClick={() => setSheet(true)}>
+            <SlidersHorizontal className="size-4" aria-hidden /> Filtros{count ? ` · ${count}` : ""}
+          </button>
           <label className="sr-only" htmlFor="discover-sort">
             Ordenar
           </label>
-          <select id="discover-sort" className="k-input !min-h-12 w-auto" value={params.sort ?? (params.search ? "SEARCH_MATCH" : "POPULARITY_DESC")} onChange={(e) => setParams({ sort: e.target.value as BrowseParams["sort"] })}>
+          <select id="discover-sort" className="k-input !min-h-12 min-w-0 lg:w-auto" value={params.sort ?? (params.search ? "SEARCH_MATCH" : "POPULARITY_DESC")} onChange={(e) => setParams({ sort: e.target.value as BrowseParams["sort"] })}>
             {params.search && <option value="SEARCH_MATCH">Mejor coincidencia</option>}
             {SORTS.map((s) => (
               <option key={s.value} value={s.value}>
@@ -121,10 +124,7 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
               </option>
             ))}
           </select>
-          <button className="k-btn k-btn-outline !min-h-12 lg:hidden" onClick={() => setSheet(true)}>
-            <SlidersHorizontal className="size-4" aria-hidden /> Filtros{count ? ` · ${count}` : ""}
-          </button>
-          <div className="flex rounded-[var(--k-radius-btn)] bg-[var(--k-btn-ghost)] p-1" role="group" aria-label="Layout">
+          <div className="flex justify-self-end rounded-[var(--k-radius-btn)] bg-[var(--k-btn-ghost)] p-1" role="group" aria-label="Vista de resultados">
             <button className={cn("k-btn k-btn-icon k-btn-sm", view === "grid" ? "bg-surface shadow" : "")} aria-pressed={view === "grid"} aria-label="Vista en cuadrícula" onClick={() => setView("grid")}>
               <LayoutGrid className="size-4" />
             </button>
@@ -133,11 +133,11 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
             </button>
           </div>
         </div>
-        <ActiveFilters params={params} setParams={setParams} total={total} />
       </div>
 
-      <div className="grid gap-8 lg:grid-cols-[280px_1fr]">
-        {desktop && <aside className="sticky top-[calc(var(--k-nav-h)+120px)] max-h-[calc(100dvh-var(--k-nav-h)-140px)] self-start overflow-y-auto pr-2">{filters}</aside>}
+      <ActiveFilters params={params} setParams={setParams} total={total} />
+      <div className="mt-4 grid gap-8 lg:grid-cols-[280px_1fr]">
+        {desktop && <aside className="sticky top-[calc(var(--k-nav-h)+5rem)] max-h-[calc(100dvh-var(--k-nav-h)-6rem)] self-start overflow-y-auto pr-2">{filters}</aside>}
         <div className="min-w-0" aria-live="polite" aria-busy={query.isLoading}>
           {query.isLoading && <GridSkeleton />}
           {query.isError && <ErrorPanel title="La búsqueda no está disponible" message={(query.error as Error).message} onRetry={() => query.refetch()} />}

@@ -88,19 +88,27 @@ export function Player({
   const ambientRef = useRef<HTMLCanvasElement>(null);
   const [retryKey, setRetryKey] = useState(0);
   const [isAdapting, setIsAdapting] = useState(false);
+  const isAdaptedRef = useRef(Boolean(isAdaptedCodec));
+  const adaptingSrcRef = useRef<string | null>(null);
+  useEffect(() => {
+    isAdaptedRef.current = Boolean(isAdaptedCodec);
+  }, [isAdaptedCodec]);
   const hasTriggeredFirstPlay = useRef(false);
   const hasTriggeredComplete = useRef(false);
 
   const handleCodecError = useCallback(() => {
-    if (onAdaptCodec && !isAdaptedCodec) {
+    if (onAdaptCodec && !isAdaptedRef.current) {
+      adaptingSrcRef.current = asset.src;
       setIsAdapting(true);
       onAdaptCodec();
     }
-  }, [onAdaptCodec, isAdaptedCodec]);
+  }, [onAdaptCodec, asset.src]);
 
   const { state: hs, setLevel, setAudio, setHlsSubtitle, hls } = useHls(video, asset, retryKey, handleCodecError);
   const prefs = useSettings((s) => s.player);
+  const prefsHydrated = useSettings((s) => s.hydrated);
   const setPrefs = useSettings((s) => s.setPlayer);
+  const lastNonZeroVolumeRef = useRef(prefs.volume > 0.01 ? prefs.volume : 0.9);
   const saveProgress = useProgress((s) => s.save);
   const { reduced, theme } = useKazeMotion();
 
@@ -267,12 +275,21 @@ export function Player({
     };
   }, [persistNow]);
 
+  // Mantener volumen, silencio y velocidad sincronizados incluso tras hidratación tardía,
+  // applyRemote(), cambio de códec (asset.src) o cambio de episodio.
+  useEffect(() => {
+    if (!video) return;
+    const nextVol = clamp(Number.isFinite(prefs.volume) ? prefs.volume : 0.9, 0, 1);
+    const nextMuted = Boolean(prefs.muted);
+    if (nextVol > 0.01) lastNonZeroVolumeRef.current = nextVol;
+    if (Math.abs(video.volume - nextVol) >= 0.001) video.volume = nextVol;
+    if (video.muted !== nextMuted) video.muted = nextMuted;
+    if (video.playbackRate !== prefs.rate) video.playbackRate = prefs.rate;
+  }, [video, prefsHydrated, prefs.volume, prefs.muted, prefs.rate, grant.episode.id, asset.src]);
+
   // ── Video element events ────────────────────────────────────────────
   useEffect(() => {
     if (!video) return;
-    video.volume = prefs.volume;
-    video.muted = prefs.muted;
-    video.playbackRate = prefs.rate;
     const onTime = () => {
       setTime(video.currentTime);
       if (video.currentTime > 0) {
@@ -362,14 +379,22 @@ export function Player({
       if (!grant.next && !grant.nextSeason) setShowEndCard(true);
     };
     const onError = () => {
-      if ((video.error?.code === 3 || video.error?.code === 4) && onAdaptCodec && !isAdaptedCodec) {
+      if ((video.error?.code === 3 || video.error?.code === 4) && asset.kind === "hls" && onAdaptCodec && !isAdaptedRef.current) {
+        adaptingSrcRef.current = asset.src;
         setIsAdapting(true);
         onAdaptCodec();
         return;
       }
+      setIsAdapting(false);
       if (video.error && !hls.current) setMediaError("No se pudo reproducir este video.");
     };
-    const onVolume = () => setPrefs({ volume: video.volume, muted: video.muted });
+    const onVolume = () => {
+      if (!useSettings.getState().hydrated) return;
+      const cur = useSettings.getState().player;
+      if (Math.abs(video.volume - cur.volume) < 0.001 && video.muted === cur.muted) return;
+      if (video.volume > 0.01) lastNonZeroVolumeRef.current = video.volume;
+      setPrefs({ volume: video.volume, muted: video.muted });
+    };
     const onRate = () => setPrefs({ rate: video.playbackRate });
     const onPip = () => setPip(document.pictureInPictureElement === video);
     const evs: [string, EventListener][] = [
@@ -400,8 +425,23 @@ export function Player({
     skippedMarkers.current.clear();
     setNextCountdown(null);
     setMediaError(null);
+    setIsAdapting(false);
     setWaiting(true);
   }, [grant.episode.id]);
+
+  useEffect(() => {
+    if (!isAdapting) return;
+    if (isAdaptedCodec && adaptingSrcRef.current === asset.src) {
+      setIsAdapting(false);
+      setMediaError("No se pudo reproducir este video.");
+      return;
+    }
+    const timer = setTimeout(() => {
+      setIsAdapting(false);
+      setMediaError((prev) => prev ?? "No se pudo conectar un stream compatible.");
+    }, 8000);
+    return () => clearTimeout(timer);
+  }, [isAdapting, isAdaptedCodec, asset.src]);
 
   // ── Fullscreen ─────────────────────────────────────────────────────
   // La pantalla completa se pide sobre el contenedor estable de la página ([data-player-host]),
@@ -489,11 +529,41 @@ export function Player({
     [video, locked, duration, sync],
   );
 
-  const changeVolume = (v: number) => {
-    if (!video) return;
-    video.volume = clamp(v, 0, 1);
-    video.muted = v <= 0;
-  };
+  const changeVolume = useCallback(
+    (v: number) => {
+      const next = clamp(v, 0, 1);
+      const nextMuted = next <= 0;
+      if (next > 0.01) lastNonZeroVolumeRef.current = next;
+      if (video) {
+        video.volume = next;
+        video.muted = nextMuted;
+      }
+      setPrefs({ volume: next, muted: nextMuted });
+    },
+    [video, setPrefs],
+  );
+
+  const toggleMute = useCallback(() => {
+    const currentlyMuted = Boolean(prefs.muted || prefs.volume <= 0 || video?.muted);
+    if (currentlyMuted) {
+      const restored =
+        prefs.volume > 0.01
+          ? prefs.volume
+          : lastNonZeroVolumeRef.current > 0.01
+            ? lastNonZeroVolumeRef.current
+            : 0.9;
+      if (video) {
+        video.volume = restored;
+        video.muted = false;
+      }
+      setPrefs({ volume: restored, muted: false });
+      return;
+    }
+    const curVol = video?.volume && video.volume > 0.01 ? video.volume : prefs.volume > 0.01 ? prefs.volume : 0.9;
+    lastNonZeroVolumeRef.current = curVol;
+    if (video) video.muted = true;
+    setPrefs({ volume: curVol, muted: true });
+  }, [video, prefs.muted, prefs.volume, setPrefs]);
 
   // ── Skip markers ───────────────────────────────────────────────────
   const marker: TimingMarker | undefined = (asset.markers || []).find((m) => time >= m.start && time < m.end - 1);
@@ -665,7 +735,7 @@ export function Player({
       changeVolume((video?.volume ?? 1) - 0.05);
     } else if (k === "m") {
       handled();
-      if (video) video.muted = !video.muted;
+      toggleMute();
     } else if (k === "f") {
       handled();
       toggleFullscreen();
@@ -803,7 +873,7 @@ export function Player({
                 Optimizando para tu dispositivo
               </h3>
               <p className="mt-1.5 max-w-sm text-xs text-muted leading-relaxed">
-                Configurando códec H.264 de alta fidelidad para el hardware de Apple.
+                Cambiando a un formato H.264 compatible con tu dispositivo.
               </p>
               <div className="mt-5 inline-flex items-center gap-2 rounded-full border border-line/60 bg-elevated/80 px-3.5 py-1.5 text-[0.6875rem] font-mono text-muted">
                 <Loader2 className="size-3.5 animate-spin text-primary" />
@@ -1012,7 +1082,7 @@ export function Player({
                 </CtrlButton>
               )}
               <div className="group/vol flex items-center">
-                <CtrlButton label={prefs.muted ? "Unmute (M)" : "Mute (M)"} onClick={() => video && (video.muted = !video.muted)}>
+                <CtrlButton label={prefs.muted || prefs.volume <= 0 ? "Unmute (M)" : "Mute (M)"} onClick={toggleMute}>
                   <VolumeIcon className="size-5" />
                 </CtrlButton>
                 <input
@@ -1023,7 +1093,7 @@ export function Player({
                   value={prefs.muted ? 0 : prefs.volume}
                   onChange={(e) => changeVolume(Number(e.target.value))}
                   aria-label="Volumen"
-                  className="w-0 accent-white opacity-0 transition-all duration-200 focus:w-20 focus:opacity-100 group-hover/vol:w-20 group-hover/vol:opacity-100 @max-md:hidden"
+                  className="pointer-events-none w-0 accent-white opacity-0 transition-all duration-200 focus:pointer-events-auto focus:w-20 focus:opacity-100 group-hover/vol:pointer-events-auto group-hover/vol:w-20 group-hover/vol:opacity-100 @max-md:hidden"
                 />
               </div>
               <span className="ml-1 whitespace-nowrap font-mono text-xs tabular-nums text-white/85">
