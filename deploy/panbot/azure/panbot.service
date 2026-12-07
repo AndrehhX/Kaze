@@ -1,0 +1,28 @@
+[Unit]
+Description=PanBot (Discord de Orunei)
+After=network-online.target
+Wants=network-online.target
+# Si arranca antes de tener red, que reintente en vez de quedarse muerto.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=panbot
+Group=panbot
+WorkingDirectory=/opt/panbot
+Environment=NODE_ENV=production
+# B2ats_v2 tiene 8 GB; límite prudente por si el canvas o la voz se desmadran.
+Environment=NODE_OPTIONS=--max-old-space-size=1024
+# Los secretos los lee el propio Node de /opt/panbot/.env (process.loadEnvFile),
+# así no dependemos del parseo de systemd.
+ExecStart=/usr/bin/node panbot-service.mjs
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=true
+ReadWritePaths=/opt/panbot
+
+[Install]
+WantedBy=multi-user.target

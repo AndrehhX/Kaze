@@ -23,7 +23,7 @@ Cloudflare (DNS + proxy + TLS; modo hacia el origen: Full)
    └──► Supabase (Postgres + RLS + Auth + Storage + Realtime)
 ```
 
-En la misma VPS también corre **PanBot** (`pm2` → `panbot` en `/opt/panbot`) y la copia diaria de Supabase (`/var/backups/orunei`).
+En la misma VPS corre la copia diaria de Supabase (`/var/backups/orunei`). **PanBot** ya no vive ahí: desde el 7/12/2026 corre en una VM de Azure (`deploy/panbot/azure/`, systemd `panbot`) y en la VPS queda parado como rollback.
 
 ### Estado contrastado el 4 de diciembre de 2026
 - Cloudflare muestra TLS **Full**. La regla activa `VPS Services Full SSL`, en primer lugar, aplica ese modo a `panel`, `resolver`, `www` y el dominio raíz. La regla de redirección del raíz a `www` está activa.
@@ -35,6 +35,7 @@ En la misma VPS también corre **PanBot** (`pm2` → `panbot` en `/opt/panbot`) 
 - En la muestra de políticas, `connected_account_secrets` tiene RLS sin políticas (por lo tanto el Data API no devuelve filas); las tablas `supporter_payments` y `supporter_votes` indican Data API deshabilitada. Revisar estas restricciones junto con los accesos backend antes de modificarlas.
 - VPS2 respondió durante la revisión: `orunei-web`, Caddy y Redis activos; PM2 `kaze-resolver` y `panbot` online; `/health` del resolver dio `ok` y Redis `PONG`.
 - El monitoreo de tráfico con `vnstat` descrito en notas antiguas no está instalado actualmente: en VPS2 no se encontró el ejecutable ni `vnstat.service`.
+- **7/12/2026:** PanBot se movió a una VM `Standard_B2ats_v2` de Azure for Students (Chile Central, disco de 64 GB, 2 GB de swap) para seguir 24/7 sin cargar la VPS. Cloudflare reta desde esa IP (`cf-mitigated: challenge`) cualquier petición a la web, así que `status.mjs` trata el reto como "sin datos" (ni caída ni recuperación) y la versión de la APK se lee de un archivo local que actualiza `deploy/publish-apk.ps1`.
 
 ---
 
@@ -44,7 +45,8 @@ Configurado en `~/.ssh/config` del PC local usando la llave privada `~/.ssh/vps_
 
 | Alias | Rol | IP | Usuario | Acceso | Qué corre / uso |
 | --- | --- | --- | --- | --- | --- |
-| **`vps`** (VPS 2) | **Producción principal** | No se guarda en el repo; se consulta en `~/.ssh/config` | `root` | `ssh vps` | `orunei-web` (`:3000`), `kaze-resolver` (`:3001`), `panbot`, `redis` (`:6379`), `caddy` (`:80/:443`), copias y crons (`/opt/orunei-ops`). |
+| **`vps`** (VPS 2) | **Producción principal** | No se guarda en el repo; se consulta en `~/.ssh/config` | `root` | `ssh vps` | `orunei-web` (`:3000`), `kaze-resolver` (`:3001`), `panbot` (parado: rollback), `redis` (`:6379`), `caddy` (`:80/:443`), copias y crons (`/opt/orunei-ops`). |
+| **`panbot-azure`** | VM del bot | No se guarda en el repo; se consulta en `~/.ssh/config` | `panbot` | `ssh panbot-azure` | `panbot` (systemd) en `/opt/panbot`. SSH solo desde el rango de Cloudflare WARP (`104.28.0.0/16`), autenticación únicamente por clave. |
 
 Bloque de referencia en `~/.ssh/config`:
 

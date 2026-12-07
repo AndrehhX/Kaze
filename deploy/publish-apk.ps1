@@ -9,6 +9,9 @@
 # el versionCode publicado es MAYOR que el suyo.
 param(
     [string]$Server = "vps",
+    # PanBot vive ahora en Azure (deploy/panbot/azure): se le deja el app-version.json
+    # en local porque Cloudflare le reta la petición a la web. Alias en ~/.ssh/config.
+    [string]$PanbotServer = "panbot-azure",
     [string]$Notes = "",
     [switch]$Build,
     [switch]$Required
@@ -51,5 +54,16 @@ scp $apk "${Server}:/tmp/kaze.apk"
 scp $json "${Server}:/tmp/app-version.json"
 # Primero la APK y después el JSON: así nadie recibe el aviso antes de que la APK nueva esté lista.
 ssh $Server "set -e; d=/opt/orunei-web/shared/downloads; mkdir -p `$d; install -m 644 /tmp/kaze.apk `$d/kaze.apk; install -m 644 /tmp/app-version.json `$d/app-version.json; rm -f /tmp/kaze.apk /tmp/app-version.json; sha256sum `$d/kaze.apk"
+
+# PanBot lee el JSON de un archivo local (desde Azure, Cloudflare le reta la web).
+# Es best-effort: si la máquina no responde, la publicación en la VPS ya está hecha.
+if ($PanbotServer) {
+    Write-Host "== Copiando app-version.json a PanBot ($PanbotServer)..."
+    scp $json "${PanbotServer}:/opt/panbot/app-version.json"
+    if ($LASTEXITCODE -ne 0) {
+        Write-Warning "No pude copiar el JSON a $PanbotServer. PanBot no anunciará la $name ($code) sola; usa post-apk-update.mjs si la quieres anunciar."
+    }
+}
+
 Write-Host "== Publicada. Comprobación:"
 (Invoke-WebRequest -UseBasicParsing "https://www.orunei.sbs/app-version.json?t=$(Get-Random)").Content

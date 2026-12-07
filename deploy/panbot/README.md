@@ -1,6 +1,8 @@
 # PanBot (bot de Discord de Orunei)
 
-Corre en la VPS con PM2 (`pm2 status` → `panbot`), en `/opt/panbot`.
+Corre en una VM de Azure (`azure/`, ver `azure/README.md`) con systemd
+(`systemctl status panbot`), en `/opt/panbot`. Antes vivía en la VPS con PM2;
+se movió el 7/12/2026 y ahí queda la copia parada como rollback.
 
 | Archivo | Qué hace |
 | --- | --- |
@@ -24,19 +26,24 @@ Corre en la VPS con PM2 (`pm2 status` → `panbot`), en `/opt/panbot`.
 | `panels.mjs` | Publica los paneles de reglas, roles, niveles y tickets con cabecera animada (`node panels.mjs publish [clave]`) y borra los anteriores de PanBot. Edita los textos aquí y vuelve a publicar. |
 | `cards.mjs` | Tarjeta PNG de `/nivel` (y una tarjeta estática de bienvenida que ya no se usa). Fuentes en `fonts/`. |
 | `post-apk-update.mjs` | Anuncio manual largo de una versión de la APK (ya no hace falta: el bot la anuncia sola). |
-| `.env.example` | Variables necesarias. El `.env` real vive solo en la VPS (`/opt/panbot/.env`, permisos 600). |
+| `.env.example` | Variables necesarias. El `.env` real vive solo en la máquina donde corre el bot (hoy la VM de Azure, `/opt/panbot/.env`, permisos 600). |
 
-`state.json`, `levels.json`, `panels.json` y los `*.json` de cada función (solo en la VPS, entran en `backup-*` al desplegar) recuerda qué se anunció ya: el último día de estrenos, la última versión de la APK y las salas anunciadas.
+`state.json`, `levels.json`, `panels.json` y los `*.json` de cada función (solo en la máquina del bot, entran en `/var/backups/panbot` cada día) recuerda qué se anunció ya: el último día de estrenos, la última versión de la APK y las salas anunciadas.
 
 ## Actualizar el bot
 
 ```powershell
-cd deploy\panbot
-scp panbot-service.mjs kaze-features.mjs levels.mjs logs.mjs tickets.mjs cards.mjs pixel.mjs pixel-font.mjs pixel-welcome.mjs panels.mjs post-apk-update.mjs server-setup.mjs follows.mjs birthdays.mjs status.mjs tempvoice.mjs starboard.mjs ai.mjs orunei-link.mjs channel-names.mjs vps:/opt/panbot/
-ssh vps "cd /opt/panbot && node --check panbot-service.mjs && pm2 restart panbot && pm2 logs panbot --lines 20 --nostream"
+# Copia el código, el .env y reinstala dependencias. No arranca ni reinicia nada.
+powershell -ExecutionPolicy Bypass -File deploy\panbot\azure\deploy-panbot.ps1
+ssh panbot-azure "sudo systemctl restart panbot && sudo journalctl -u panbot -n 30 --no-pager"
 ```
 
-Si cambias `package.json`: `ssh vps "cd /opt/panbot && npm ci --omit=dev && pm2 restart panbot"`.
+Usa el alias `panbot-azure` de `~/.ssh/config` (o pasa `-Ip <ip>`). Para un
+archivo suelto, `scp archivo.mjs panbot-azure:/opt/panbot/` y reinicia.
+
+El estado se copia con `-WithState` (siempre con PanBot parado para no perder
+mensajes). Rollback: `ssh panbot-azure "sudo systemctl stop panbot"` y
+`ssh vps "pm2 start panbot"`.
 
 ## Notas
 

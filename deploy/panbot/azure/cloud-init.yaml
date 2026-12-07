@@ -1,0 +1,43 @@
+#cloud-config
+# Primer arranque de la VM de PanBot en Azure (Ubuntu 24.04).
+# No contiene secretos: el .env se copia despues por scp.
+package_update: true
+package_upgrade: false
+timezone: America/Mexico_City
+ssh_pwauth: false
+
+packages:
+  - build-essential
+  - python3
+  - git
+  - rsync
+  - curl
+  - htop
+
+write_files:
+  - path: /etc/sysctl.d/99-panbot.conf
+    content: |
+      vm.swappiness=10
+  - path: /opt/panbot/README-DESPLIEGUE.txt
+    content: |
+      PanBot en Azure.
+      - Codigo en /opt/panbot (copiado por scp desde el repo).
+      - Secretos en /opt/panbot/.env (chmod 600). Nunca en git.
+      - Servicio systemd: panbot.service
+      - Logs: sudo journalctl -u panbot -f
+
+runcmd:
+  # Node 22 (discord.js y las dependencias nativas lo necesitan).
+  - curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
+  - DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs
+  # Swap de 2 GB: las B-series no traen swap y el canvas/voz pican memoria.
+  - fallocate -l 2G /swapfile || dd if=/dev/zero of=/swapfile bs=1M count=2048
+  - chmod 600 /swapfile
+  - mkswap /swapfile
+  - swapon /swapfile
+  - grep -q '/swapfile' /etc/fstab || echo '/swapfile none swap sw 0 0' >> /etc/fstab
+  - sysctl --system
+  - mkdir -p /opt/panbot
+  - chown -R panbot:panbot /opt/panbot
+  - systemctl enable --now systemd-timesyncd || true
+  - node --version > /opt/panbot/node-version.txt
