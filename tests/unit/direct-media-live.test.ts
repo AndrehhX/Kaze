@@ -63,15 +63,24 @@ async function probeBrowser(page: import('@playwright/test').Page, candidate: { 
     video.playsInline = true;
     video.preload = 'auto';
     document.body.append(video);
-    let hls: any = null;
+    type HlsInstance = {
+      attachMedia(video: HTMLVideoElement): void;
+      loadSource(url: string): void;
+      destroy?(): void;
+    };
+    type HlsConstructor = {
+      isSupported?(): boolean;
+      new (config?: object): HlsInstance;
+    };
+    let hls: HlsInstance | null = null;
     const waitEvent = (name: string, ms: number) => new Promise<void>((resolve, reject) => {
       const timer = window.setTimeout(() => reject(new Error(`${name}-timeout`)), ms);
       video.addEventListener(name, () => { clearTimeout(timer); resolve(); }, { once: true });
       video.addEventListener('error', () => { clearTimeout(timer); reject(new Error(`media-${video.error?.code || 'error'}`)); }, { once: true });
     });
     try {
-      if (kind === 'hls' && (window as unknown as { Hls?: { isSupported(): boolean; new (config?: object): any } }).Hls?.isSupported()) {
-        const Hls = (window as unknown as { Hls: new (config?: object) => any }).Hls;
+      if (kind === 'hls' && (window as unknown as { Hls?: HlsConstructor }).Hls?.isSupported?.()) {
+        const Hls = (window as unknown as { Hls: HlsConstructor }).Hls;
         hls = new Hls({ enableWorker: false, lowLatencyMode: false });
         hls.attachMedia(video);
         hls.loadSource(url);
