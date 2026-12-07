@@ -8,6 +8,7 @@ export default defineConfig({
     alias: {
       "@": fileURLToPath(new URL("./src", import.meta.url)),
       "server-only": fileURLToPath(new URL("./tests/server-only-stub.ts", import.meta.url)),
+      "discord.js": fileURLToPath(new URL("./tests/stubs/discord-js.ts", import.meta.url)),
     },
   },
   test: {
