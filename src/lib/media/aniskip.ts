@@ -1,6 +1,7 @@
 import type { TimingMarker } from './types';
+import { BoundedTtlCache } from '@/lib/bounded-cache';
 
-const skipCache = new Map<string, TimingMarker[]>();
+const skipCache = new BoundedTtlCache<string, TimingMarker[]>(300, 6 * 3600_000);
 
 export async function fetchAniSkipMarkers(
   malId: number | string,
@@ -10,8 +11,9 @@ export async function fetchAniSkipMarkers(
   if (!malId || !episodeNumber) return [];
 
   const cacheKey = `${malId}:${episodeNumber}`;
-  if (skipCache.has(cacheKey)) {
-    return skipCache.get(cacheKey)!;
+  const cached = skipCache.get(cacheKey);
+  if (cached !== undefined) {
+    return cached;
   }
 
   try {

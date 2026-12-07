@@ -1,7 +1,7 @@
 import type { NextRequest } from "next/server";
 import { z } from "zod";
 import { createPlaybackGrant } from "@/lib/media/provider";
-import { json, limitOrNull } from "@/lib/api-response";
+import { errorResponse, json, limitOrNull } from "@/lib/api-response";
 
 export const maxDuration = 15;
 
@@ -16,18 +16,22 @@ const querySchema = z.object({
 const GRANT_CDN_CACHE = "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400";
 
 async function issueGrant(parsedData: z.infer<typeof querySchema>, cacheOk?: string) {
-  const result = await createPlaybackGrant(
-    parsedData.seriesId,
-    parsedData.episodeId,
-    null,
-    parsedData.preferredAudio,
-    parsedData.preferredServer,
-    parsedData.codecPreference,
-  );
-  if (!result.ok) {
-    return json({ error: "Playback not available", reason: result.entitlement.reason }, { status: result.status, cache: "no-store" });
+  try {
+    const result = await createPlaybackGrant(
+      parsedData.seriesId,
+      parsedData.episodeId,
+      null,
+      parsedData.preferredAudio,
+      parsedData.preferredServer,
+      parsedData.codecPreference,
+    );
+    if (!result.ok) {
+      return json({ error: "Playback not available", reason: result.entitlement.reason }, { status: result.status, cache: "no-store" });
+    }
+    return json({ grant: result.grant }, { cache: cacheOk ?? "no-store" });
+  } catch (err) {
+    return errorResponse(err);
   }
-  return json({ grant: result.grant }, { cache: cacheOk ?? "no-store" });
 }
 
 /**

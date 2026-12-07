@@ -16,34 +16,44 @@ export class AnimeStreamingProvider implements MediaProvider {
     const id = Number.parseInt(seriesId, 10);
     if (!Number.isInteger(id) || id <= 0) return null;
 
-    try {
-      const media = await getMediaDetail(id);
-      if (!media || media.isAdult) return null;
+    // Dejar que errores transitorios (p. ej. 429 de AniList) se propaguen: si devolviéramos
+    // null aquí, getCachedAnimeSeries ("use cache", cacheLife("days")) envenenaría el anime 24 h.
+    const media = await getMediaDetail(id);
+    if (!media || media.isAdult) return null;
 
-      const totalEps = media.episodes || (media.nextAiringEpisode ? media.nextAiringEpisode.episode - 1 : 12) || 12;
-      const title = media.title.english || media.title.romaji || "Anime";
-      const titleRomaji = media.title.romaji || "";
+    const totalEps = media.episodes || (media.nextAiringEpisode ? media.nextAiringEpisode.episode - 1 : 12) || 12;
+    const title = media.title.english || media.title.romaji || "Anime";
+    const titleRomaji = media.title.romaji || "";
 
-      // Check if this anime is a sequel / Season 2+
-      const sInfo = parseSeasonInfo(title, titleRomaji);
-      const hasPrequel = media.relations?.edges?.some((e) => e.relationType === "PREQUEL" && e.node?.type === "ANIME");
-      const isSequel = sInfo.season > 1 || Boolean(hasPrequel);
+    // Check if this anime is a sequel / Season 2+ or standalone movie/OVA (often shares TV streamingEpisodes)
+    const sInfo = parseSeasonInfo(title, titleRomaji, media.format);
+    const hasPrequel = media.relations?.edges?.some((e) => e.relationType === "PREQUEL" && e.node?.type === "ANIME");
+    const isSequel = sInfo.season > 1 || Boolean(hasPrequel);
+    const mayHaveLeakedEpisodes = isSequel || sInfo.isMovieOrOva;
 
-      const streamMap = new Map<number, { title: string | null; thumbnail: string | null }>();
+    const streamMap = new Map<number, { title: string | null; thumbnail: string | null }>();
 
-      if (isSequel) {
-        // Fetch accurate season-specific episode titles and thumbnails from Kitsu
+    if (isSequel) {
+      // Kitsu es enriquecimiento opcional de títulos/miniaturas: nunca debe tumbar el reproductor.
+      try {
         const kitsuMap = await getKitsuSeasonEpisodes(title, titleRomaji);
         if (kitsuMap && kitsuMap.size > 0) {
           for (const [n, info] of kitsuMap.entries()) {
             streamMap.set(n, { title: info.title, thumbnail: info.thumbnail });
           }
         }
+      } catch {
+        // continuar con los datos base de AniList
       }
+    }
 
       const firstTitle = (media.streamingEpisodes?.[0]?.title || "").toLowerCase();
-      const isContaminated = isSequel && (
+      const isMovieWithTvList = sInfo.isMovieOrOva && totalEps === 1 && (media.streamingEpisodes?.length ?? 0) > 1;
+      const isContaminated = mayHaveLeakedEpisodes && (
+        isMovieWithTvList ||
+        firstTitle.includes("tragedy") ||
         firstTitle.includes("ryomen sukuna") ||
+        firstTitle.includes("end and beginning") ||
         firstTitle.includes("cruelty") ||
         firstTitle.includes("to you, 2,000 years") ||
         firstTitle.includes("operation strix") ||
@@ -122,14 +132,11 @@ export class AnimeStreamingProvider implements MediaProvider {
         },
         anilistId: media.id,
         malId: media.idMal || null,
+        format: media.format || null,
         episodes,
         demo: false,
         nextSeason,
       };
-    } catch (err) {
-      console.warn("[AnimeStreamingProvider] Error fetching series:", err);
-      return null;
-    }
   }
 
   async findByAniListId(anilistId: number): Promise<CatalogSeries | null> {

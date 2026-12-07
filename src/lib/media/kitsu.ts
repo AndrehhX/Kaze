@@ -1,5 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
+import { matchBestSlug } from "./providers/stream-resolver";
 
 export interface KitsuEpisodeInfo {
   number: number;
@@ -26,22 +27,31 @@ async function fetchKitsuEntries(
 
   for (const q of queries) {
     try {
-      const searchUrl = `https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(q)}&page[limit]=1`;
+      const searchUrl = `https://kitsu.io/api/edge/anime?filter[text]=${encodeURIComponent(q)}&page[limit]=5`;
       const res = await fetch(searchUrl, {
         headers: { "User-Agent": "Kaze/2.0" },
-        signal: AbortSignal.timeout(2500),
+        signal: AbortSignal.timeout(4000),
         next: { revalidate: 86400 },
       });
       if (!res.ok) continue;
 
       const json = await res.json();
-      const anime = json.data?.[0];
-      if (!anime?.id) continue;
+      const candidates = Array.isArray(json.data) ? json.data : [];
+      if (candidates.length === 0) continue;
 
-      const epUrl = `https://kitsu.io/api/edge/episodes?filter[mediaId]=${anime.id}&filter[mediaType]=Anime&page[limit]=100&sort=number`;
+      const bySlug = new Map<string, string>();
+      for (const item of candidates) {
+        const slug = String(item?.attributes?.slug || "").trim();
+        if (item?.id && slug) bySlug.set(slug, String(item.id));
+      }
+      const bestSlug = bySlug.size > 0 ? matchBestSlug(Array.from(bySlug.keys()), title, romajiTitle) : null;
+      const animeId = (bestSlug && bySlug.get(bestSlug)) || candidates[0]?.id;
+      if (!animeId) continue;
+
+      const epUrl = `https://kitsu.io/api/edge/episodes?filter[mediaId]=${animeId}&filter[mediaType]=Anime&page[limit]=100&sort=number`;
       const epRes = await fetch(epUrl, {
         headers: { "User-Agent": "Kaze/2.0" },
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(4500),
         next: { revalidate: 86400 },
       });
       if (!epRes.ok) continue;

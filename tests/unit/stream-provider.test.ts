@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi, afterEach } from 'vitest';
+
+vi.mock('next/cache', () => ({
+  cacheLife: vi.fn(),
+  cacheTag: vi.fn(),
+}));
 import { isAuthorizedCdnUrl, rewriteM3U8, normalizeSubtitleToVtt } from '@/lib/media/stream-policy';
 import { isMalIdDubbedInSpanish, resolveMalId, isEpisodeInDubRange } from '@/lib/media/dub-catalog';
 import { buildGenreProfile } from '@/lib/recommend';
+import { createPlaybackGrant } from '@/lib/media/provider';
+import { animeStreamingProvider } from '@/lib/media/anime-provider';
 import type { LibraryEntry } from '@/lib/library/types';
 
 describe('Stream Security Policy & SSRF Protection', () => {
@@ -139,7 +146,354 @@ describe('Stream Resolver Season Matching', () => {
     const bestS1 = matchBestSlug(candidates, 'Re:Zero kara Hajimeru Isekai Seikatsu', 'Re:Zero kara Hajimeru Isekai Seikatsu');
     expect(bestS1).toBe('re-zero-kara-hajimeru-isekai-seikatsu');
 
-    const bestS2 = matchBestSlug(candidates, 'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season', 'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season');
+    const bestS2 = matchBestSlug(candidates, 'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season', 'Re:Zero kara Hajimeru Isekatsu 2nd Season');
     expect(bestS2).toBe('rezero-kara-hajimeru-isekai-seikatsu-2nd-season');
+  });
+
+  it('detecta secuelas sin número explícito y evita falsos positivos numéricos en T1', async () => {
+    const { parseSeasonInfo } = await import('@/lib/media/providers/stream-resolver');
+    expect(parseSeasonInfo('Tokyo Ghoul √A', 'Tokyo Ghoul √A').season).toBe(2);
+    expect(parseSeasonInfo('Tokyo Ghoul:re 2', 'Tokyo Ghoul:re 2').season).toBe(2);
+    expect(parseSeasonInfo('Boku no Hero Academia 7', 'Boku no Hero Academia 7').season).toBe(7);
+    expect(parseSeasonInfo('Kaiju No. 8', 'Kaijuu 8-gou').season).toBe(1);
+    expect(parseSeasonInfo('March comes in like a lion', '3-gatsu no Lion').season).toBe(1);
+    expect(parseSeasonInfo('The Quintessential Quintuplets', '5-toubun no Hanayome').season).toBe(1);
+  });
+
+  it('resuelve correctamente todas las temporadas de Tokyo Ghoul sin confundir :re o √A con la T1', async () => {
+    const { matchBestSlug } = await import('@/lib/media/providers/stream-resolver');
+
+    const av1 = [
+      'tokyo-ghoul',
+      'tokyo-ghoulre-2nd-season',
+      'tokyo-ghoulre',
+      'tokyo-ghoul-pinto',
+      'tokyo-ghoul-jack',
+      'tokyo-ghoul-a',
+    ];
+    expect(matchBestSlug(av1, 'Tokyo Ghoul', 'Tokyo Ghoul')).toBe('tokyo-ghoul');
+    expect(matchBestSlug(av1, 'Tokyo Ghoul √A', 'Tokyo Ghoul √A')).toBe('tokyo-ghoul-a');
+    expect(matchBestSlug(av1, 'Tokyo Ghoul:re', 'Tokyo Ghoul:re')).toBe('tokyo-ghoulre');
+    expect(matchBestSlug(av1, 'Tokyo Ghoul:re 2', 'Tokyo Ghoul:re 2')).toBe('tokyo-ghoulre-2nd-season');
+
+    const jk = [
+      'tokyo-ghoul',
+      'tokyo-ghoul-2',
+      'tokyo-ghoul-jack',
+      'tokyo-ghoul-pinto',
+      'tokyo-ghoulre',
+      'tokyo-ghoulre-2nd-season',
+    ];
+    expect(matchBestSlug(jk, 'Tokyo Ghoul', 'Tokyo Ghoul')).toBe('tokyo-ghoul');
+    expect(matchBestSlug(jk, 'Tokyo Ghoul √A', 'Tokyo Ghoul √A')).toBe('tokyo-ghoul-2');
+    expect(matchBestSlug(jk, 'Tokyo Ghoul:re', 'Tokyo Ghoul:re')).toBe('tokyo-ghoulre');
+    expect(matchBestSlug(jk, 'Tokyo Ghoul:re 2', 'Tokyo Ghoul:re 2')).toBe('tokyo-ghoulre-2nd-season');
+
+    const lat = [
+      'tokyo-ghoul-latino',
+      'tokyo-ghoul-a-latino',
+      'tokyo-ghoulre-s3-latino',
+      'tokyo-ghoul-jack-y-pinto-latino',
+    ];
+    expect(matchBestSlug(lat, 'Tokyo Ghoul', 'Tokyo Ghoul')).toBe('tokyo-ghoul-latino');
+    expect(matchBestSlug(lat, 'Tokyo Ghoul √A', 'Tokyo Ghoul √A')).toBe('tokyo-ghoul-a-latino');
+    expect(matchBestSlug(lat, 'Tokyo Ghoul:re', 'Tokyo Ghoul:re')).toBe('tokyo-ghoulre-s3-latino');
+  });
+
+  it('soporta temporadas >5, sufijos numéricos finales y títulos con romaji distinto al inglés', async () => {
+    const { matchBestSlug } = await import('@/lib/media/providers/stream-resolver');
+
+    expect(
+      matchBestSlug(
+        ['kono-subarashii-sekai-ni-shukufuku-wo', 'kono-subarashii-sekai-ni-shukufuku-wo-2', 'kono-subarashii-sekai-ni-shukufuku-wo-3'],
+        'KonoSuba 2',
+        'Kono Subarashii Sekai ni Shukufuku wo! 2',
+      ),
+    ).toBe('kono-subarashii-sekai-ni-shukufuku-wo-2');
+
+    expect(
+      matchBestSlug(
+        ['boku-no-hero-academia', 'boku-no-hero-academia-7th-season', 'boku-no-hero-academia-final-season'],
+        'My Hero Academia Season 7',
+        'Boku no Hero Academia 7',
+      ),
+    ).toBe('boku-no-hero-academia-7th-season');
+
+    expect(
+      matchBestSlug(
+        ['sousou-no-frieren', 'sousou-no-frieren-2nd-season'],
+        "Frieren: Beyond Journey's End",
+        'Sousou no Frieren',
+      ),
+    ).toBe('sousou-no-frieren');
+
+    expect(
+      matchBestSlug(
+        ['sousou-no-frieren', 'sousou-no-frieren-2nd-season'],
+        "Frieren: Beyond Journey's End Season 2",
+        'Sousou no Frieren 2',
+      ),
+    ).toBe('sousou-no-frieren-2nd-season');
+
+    expect(
+      matchBestSlug(
+        ['sword-art-online', 'sword-art-online-ii', 'sword-art-online-alicization'],
+        'Sword Art Online II',
+        'Sword Art Online II',
+      ),
+    ).toBe('sword-art-online-ii');
+  });
+
+  it('descarta streamingEpisodes contaminados de T1 en secuelas como Tokyo Ghoul √A y :re', async () => {
+    const kitsuMod = await import('@/lib/media/kitsu');
+    vi.spyOn(kitsuMod, 'getKitsuSeasonEpisodes').mockResolvedValue(null);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: {
+            Media: {
+              id: 100240,
+              idMal: 36511,
+              isAdult: false,
+              episodes: 12,
+              duration: 24,
+              title: { romaji: 'Tokyo Ghoul:re', english: 'Tokyo Ghoul:re', native: '東京喰種:re' },
+              coverImage: { extraLarge: null, large: 'https://cover.test/re.jpg', color: '#111111' },
+              bannerImage: null,
+              streamingEpisodes: [{ title: 'Episode 1 - Tragedy', thumbnail: 'https://cr.test/s1-ep1.jpg', url: 'https://crunchyroll.com/1' }],
+              relations: { edges: [{ relationType: 'PREQUEL', node: { id: 20850, type: 'ANIME', title: { romaji: 'Tokyo Ghoul √A' } } }] },
+            },
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+    const series = await animeStreamingProvider.getSeries('100240');
+    expect(series?.episodes[0]?.title).toBe('Episodio 1');
+    expect(series?.episodes[0]?.thumbnail).not.toBe('https://cr.test/s1-ep1.jpg');
+    fetchSpy.mockRestore();
+  });
+
+  it('usa el formato MOVIE/OVA para priorizar películas como Jujutsu Kaisen 0 y Overlord sobre la serie TV', async () => {
+    const { parseSeasonInfo, matchBestSlug } = await import('@/lib/media/providers/stream-resolver');
+
+    expect(parseSeasonInfo('JUJUTSU KAISEN 0', 'Jujutsu Kaisen 0', 'MOVIE').isMovieOrOva).toBe(true);
+    expect(parseSeasonInfo('OVERLORD: The Sacred Kingdom', 'Overlord: Sei Oukoku-hen', 'MOVIE').isMovieOrOva).toBe(true);
+    expect(parseSeasonInfo('Jujutsu Kaisen', 'Jujutsu Kaisen', 'TV').isMovieOrOva).toBe(false);
+
+    expect(
+      matchBestSlug(
+        ['jujutsu-kaisen', 'jujutsu-kaisen-0-movie', 'jujutsu-kaisen-2nd-season'],
+        'JUJUTSU KAISEN 0',
+        'Jujutsu Kaisen 0',
+        'MOVIE',
+      ),
+    ).toBe('jujutsu-kaisen-0-movie');
+
+    expect(
+      matchBestSlug(
+        ['kaguya-sama-wa-kokurasetai', 'kaguya-sama-wa-kokurasetai-first-kiss-wa-owaranai-movie'],
+        'Kaguya-sama: Love is War -The First Kiss That Never Ends-',
+        'Kaguya-sama wa Kokurasetai: First Kiss wa Owaranai',
+        'MOVIE',
+      ),
+    ).toBe('kaguya-sama-wa-kokurasetai-first-kiss-wa-owaranai-movie');
+
+    // A regular TV entry must still reject movie slugs
+    expect(
+      matchBestSlug(
+        ['overlord-movie-1-fushisha-no-ou', 'overlord'],
+        'Overlord',
+        'Overlord',
+        'TV',
+      ),
+    ).toBe('overlord');
+
+    // Movie entry (JJK 0 prequel) discards leaked TV Season 1 streamingEpisodes ("Ryomen Sukuna")
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          data: {
+            Media: {
+              id: 131573,
+              idMal: 48561,
+              format: 'MOVIE',
+              isAdult: false,
+              episodes: 1,
+              duration: 105,
+              title: { romaji: 'Jujutsu Kaisen 0', english: 'JUJUTSU KAISEN 0', native: '呪術廻戦 0' },
+              coverImage: { extraLarge: null, large: 'https://cover.test/jjk0.jpg', color: '#111111' },
+              bannerImage: 'https://banner.test/jjk0.jpg',
+              streamingEpisodes: [{ title: 'Episode 1 - Ryomen Sukuna', thumbnail: 'https://cr.test/jjk-s1.jpg', url: 'https://crunchyroll.com/1' }],
+              relations: { edges: [{ relationType: 'SEQUEL', node: { id: 113415, type: 'ANIME', title: { romaji: 'Jujutsu Kaisen' } } }] },
+            },
+          },
+        }),
+        { status: 200 },
+      ),
+    );
+    const jjk0Series = await animeStreamingProvider.getSeries('131573');
+    expect(jjk0Series?.format).toBe('MOVIE');
+    expect(jjk0Series?.episodes[0]?.title).toBe('Episodio 1');
+    expect(jjk0Series?.episodes[0]?.thumbnail).toBe('https://banner.test/jjk0.jpg');
+    fetchSpy.mockRestore();
+  });
+
+  it('extractMP4Upload extrae <video src="...video.mp4"> sin confundir m4.css?15 por ".mp4upload"', async () => {
+    const resolverMod = (await import('@/lib/media/providers/stream-resolver')) as Record<string, unknown>;
+    const extractMP4Upload = resolverMod.extractMP4Upload as (url: string) => Promise<string | null>;
+    expect(typeof extractMP4Upload).toBe('function');
+
+    const vjs10Html = `<!DOCTYPE html><html><head>
+      <link rel="stylesheet" href="https://www.mp4upload.com/player/vjs10/m4.css?15">
+      <script type="module" src="https://www.mp4upload.com/player/vjs10/player.js?4"></script>
+    </head><body>
+      <video src="https://a1.mp4upload.com:183/d/abc123/video.mp4" preload="metadata"></video>
+    </body></html>`;
+
+    const spy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(vjs10Html, { status: 200 }));
+    expect(await extractMP4Upload('https://www.mp4upload.com/embed-tmpwu8nvan2t.html')).toBe(
+      'https://a1.mp4upload.com:183/d/abc123/video.mp4',
+    );
+    spy.mockRestore();
+
+    const brokenHtml = `<!DOCTYPE html><html><head>
+      <link rel="stylesheet" href="https://www.mp4upload.com/player/vjs10/m4.css?15">
+    </head><body>File was deleted</body></html>`;
+    const spy2 = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(brokenHtml, { status: 200 }));
+    expect(await extractMP4Upload('https://www.mp4upload.com/embed-deleted.html')).toBeNull();
+    spy2.mockRestore();
+  });
+});
+
+describe('createPlaybackGrant guards & hybrid resolver', () => {
+  const originalFetch = globalThis.fetch;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    globalThis.fetch = originalFetch;
+  });
+
+  it('permite que el resolver JSON esté en Azure pero rechaza que el grant envíe video a Azure', async () => {
+    vi.stubEnv('STREAM_RESOLVER_URL', 'https://resolver-test.azurewebsites.net/api/stream/resolve');
+    vi.stubEnv('AZURE_MEDIA_ORIGIN', 'https://video-backend.example');
+    vi.spyOn(animeStreamingProvider, 'getSeries').mockResolvedValue({
+      id: '999997', title: 'Test Anime', titleRomaji: 'Test Anime', titleJp: 'テスト', description: 'desc', banner: null, cover: null,
+      color: '#a597ff', provider: 'anime-streaming', license: { name: 'Test', url: '', attribution: '' }, anilistId: 999997,
+      malId: null, demo: false, episodes: [{ id: '1', number: 1, title: 'Episodio 1', synopsis: '', thumbnail: null,
+        asset: { id: 'a1', kind: 'hls', src: '', subtitles: [], markers: [], duration: 1440 } }],
+    });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response(JSON.stringify({
+      asset: { id: 'resolved', kind: 'mp4', src: 'https://video-backend.example/api/stream/proxy?url=https%3A%2F%2Fsource.example%2Fa.mp4', subtitles: [], markers: [], duration: 10 },
+    }), { status: 200 }));
+
+    const result = await createPlaybackGrant('999997', '1', null, 'sub');
+    expect(String(fetchSpy.mock.calls[0]?.[0])).toContain('resolver-test.azurewebsites.net');
+    expect(result).toEqual({ ok: false, entitlement: { allowed: false, reason: 'not-licensed' }, status: 404 });
+  });
+
+  it('returns 404 unknown-episode instead of throwing TypeError on missing episodeId', async () => {
+    vi.spyOn(animeStreamingProvider, 'getSeries').mockResolvedValue({
+      id: '999998',
+      title: 'Test Anime',
+      titleRomaji: 'Test Anime',
+      titleJp: 'テスト',
+      description: 'desc',
+      banner: null,
+      cover: null,
+      color: '#a597ff',
+      provider: 'anime-streaming',
+      license: { name: 'Test', url: '', attribution: '' },
+      anilistId: 999998,
+      malId: null,
+      demo: false,
+      episodes: [
+        {
+          id: '1',
+          number: 1,
+          title: 'Episodio 1',
+          synopsis: '',
+          thumbnail: null,
+          asset: { id: 'a1', kind: 'hls', src: '', subtitles: [], markers: [], duration: 1440 },
+        },
+      ],
+    });
+
+    const res = await createPlaybackGrant('999998', '999', null);
+    expect(res).toEqual({
+      ok: false,
+      entitlement: { allowed: false, reason: 'unknown-episode' },
+      status: 404,
+    });
+  });
+
+  it('respects VPS resolver notFound: true without throwing or double-scraping', async () => {
+    vi.spyOn(animeStreamingProvider, 'getSeries').mockResolvedValue({
+      id: '999999',
+      title: 'Test Anime',
+      titleRomaji: 'Test Anime',
+      titleJp: 'テスト',
+      description: 'desc',
+      banner: null,
+      cover: null,
+      color: '#a597ff',
+      provider: 'anime-streaming',
+      license: { name: 'Test', url: '', attribution: '' },
+      anilistId: 999999,
+      malId: null,
+      demo: false,
+      episodes: [
+        {
+          id: '1',
+          number: 1,
+          title: 'Episodio 1',
+          synopsis: '',
+          thumbnail: null,
+          asset: { id: 'a1', kind: 'hls', src: '', subtitles: [], markers: [], duration: 1440 },
+        },
+      ],
+    });
+
+    const resolverModule = await import('@/lib/media/providers/stream-resolver');
+    const localSpy = vi.spyOn(resolverModule, 'resolvePlayableStream');
+    globalThis.fetch = vi.fn().mockResolvedValue(
+      new Response(JSON.stringify({ notFound: true }), { status: 200 }),
+    ) as typeof fetch;
+
+    const res = await createPlaybackGrant('999999', '1', null, 'sub');
+    expect(res).toEqual({
+      ok: false,
+      entitlement: { allowed: false, reason: 'not-licensed' },
+      status: 404,
+    });
+    expect(localSpy).not.toHaveBeenCalled();
+  });
+});
+
+describe('entrega directa opt-in por proveedor', () => {
+  it.each([
+    ['zilla-hls', 'https://player.zilla-networks.com/m3u8/a1'],
+    ['jkanime-hls', 'https://jkanime.net/a1.m3u8'],
+    ['okru', 'https://cdn.ok.ru/video.mp4'],
+    ['mp4upload', 'https://a1.mp4upload.com/video.mp4'],
+    ['yourupload', 'https://cdn.yourupload.com/video.mp4'],
+  ] as const)('mantiene %s en el Worker cuando el flag está vacío', async (provider, targetUrl) => {
+    const { getClientMediaUrl } = await import('@/lib/media/providers/stream-resolver');
+    const result = getClientMediaUrl({ provider, targetUrl, referer: 'https://ref.example/' }, '');
+    expect(result).toContain('/api/stream/proxy');
+    expect(result).toContain(encodeURIComponent(targetUrl));
+  });
+
+  it('solo saca del proxy al proveedor expresamente habilitado', async () => {
+    const { getClientMediaUrl } = await import('@/lib/media/providers/stream-resolver');
+    expect(getClientMediaUrl({ provider: 'mp4upload', targetUrl: 'https://a.mp4upload.com/v.mp4' }, 'mp4upload')).toBe('https://a.mp4upload.com/v.mp4');
+    expect(getClientMediaUrl({ provider: 'yourupload', targetUrl: 'https://cdn.yourupload.com/v.mp4' }, 'mp4upload')).toContain('/api/stream/proxy');
+    expect(getClientMediaUrl({ provider: 'jkanime-hls', targetUrl: 'https://mcloud.to/video.m3u8' }, 'jkanime-hls')).toBe('https://mcloud.to/video.m3u8');
+  });
+
+  it('no permite que un flag convierta un host arbitrario en URL directa', async () => {
+    const { getClientMediaUrl } = await import('@/lib/media/providers/stream-resolver');
+    expect(getClientMediaUrl({ provider: 'mp4upload', targetUrl: 'https://attacker.example/v.mp4' }, 'mp4upload')).toContain('/api/stream/proxy');
   });
 });

@@ -17,23 +17,82 @@ export async function getCachedAnimeSeries(seriesId: string): Promise<CatalogSer
   return animeStreamingProvider.getSeries(seriesId);
 }
 
-const RESOLVER_ENDPOINT =
+const getResolverEndpoint = () =>
   process.env.STREAM_RESOLVER_URL || "https://resolver.orunei.sbs/api/stream/resolve";
+const RESOLVER_TIMEOUT_MS = 8500;
+const STREAM_HIT_TTL_MS = 3600_000;
+const STREAM_HIT_MAX = 150;
+
+const streamHitCache = new Map<string, { stream: ResolvedStream; expiresAt: number }>();
+const streamInFlight = new Map<string, Promise<ResolvedStream | null>>();
+
+/** Reject media URLs that would make the Azure application/backend carry video bytes. */
+export function isAzureMediaTarget(value: string, depth = 0): boolean {
+  if (depth > 2) return true;
+  try {
+    const url = new URL(value);
+    const host = url.hostname.toLowerCase();
+    const azureSuffixes = ['azurewebsites.net', 'azureedge.net', 'azurefd.net', 'azurestaticapps.net', 'azurecontainerapps.io', 'azure-api.net', 'blob.core.windows.net', 'cloudapp.azure.com', 'trafficmanager.net'];
+    const configuredOrigin = process.env.AZURE_MEDIA_ORIGIN?.trim();
+    if (configuredOrigin) {
+      try {
+        const configuredHost = new URL(configuredOrigin).hostname.toLowerCase();
+        if (host === configuredHost || host.endsWith(`.${configuredHost}`)) return true;
+      } catch {}
+    }
+    if (azureSuffixes.some((suffix) => host === suffix || host.endsWith(`.${suffix}`))) return true;
+    const nested = url.searchParams.get('url');
+    return nested ? isAzureMediaTarget(nested, depth + 1) : false;
+  } catch {
+    return true;
+  }
+}
+
+type VpsLookupResult =
+  | { kind: "hit"; stream: ResolvedStream }
+  | { kind: "miss" }
+  | { kind: "unavailable" };
+
+function getCachedStreamHit(key: string): ResolvedStream | null {
+  const entry = streamHitCache.get(key);
+  if (!entry) return null;
+  if (Date.now() >= entry.expiresAt) {
+    streamHitCache.delete(key);
+    return null;
+  }
+  return entry.stream;
+}
+
+function setCachedStreamHit(key: string, stream: ResolvedStream) {
+  const now = Date.now();
+  streamHitCache.delete(key);
+  streamHitCache.set(key, { stream, expiresAt: now + STREAM_HIT_TTL_MS });
+  if (streamHitCache.size > STREAM_HIT_MAX) {
+    for (const [k, v] of streamHitCache) if (v.expiresAt <= now) streamHitCache.delete(k);
+    while (streamHitCache.size > STREAM_HIT_MAX) {
+      const oldest = streamHitCache.keys().next().value;
+      if (oldest === undefined) break;
+      streamHitCache.delete(oldest);
+    }
+  }
+}
 
 /**
  * Consulta el microservicio resolver en la VPS (alta velocidad en RAM vía Redis).
- * Si la VPS no responde o da timeout, retorna null para activar el fallback local transparente.
+ * Distingue entre miss confirmado (`notFound: true`, evita re-scrapear en Next) y
+ * fallo/timeout de red (activa el fallback local transparente).
  */
 async function fetchFromVpsResolver(input: {
   anilistId: number;
   malId: number | null;
   title: string;
   titleRomaji: string;
+  format?: string;
   episodeNumber: number;
   preferredAudio: "latino" | "castellano" | "sub" | undefined;
   preferredServer: "fast" | "clean" | undefined;
   codecPreference: "av1" | "h264" | undefined;
-}): Promise<ResolvedStream | null> {
+}): Promise<VpsLookupResult> {
   try {
     const params = new URLSearchParams({
       anilistId: String(input.anilistId || 0),
@@ -45,72 +104,79 @@ async function fetchFromVpsResolver(input: {
       codec: input.codecPreference || "av1",
     });
     if (input.malId) params.set("malId", String(input.malId));
+    if (input.format) params.set("format", input.format);
 
-    const res = await fetch(`${RESOLVER_ENDPOINT}?${params.toString()}`, {
+    const res = await fetch(`${getResolverEndpoint()}?${params.toString()}`, {
       headers: {
         "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36",
-        "Accept": "application/json",
+        Accept: "application/json",
       },
-      signal: AbortSignal.timeout(4500),
+      cache: "no-store",
+      signal: AbortSignal.timeout(RESOLVER_TIMEOUT_MS),
     });
 
     if (res.ok) {
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
       if (data && data.asset && data.asset.src) {
-        return data as ResolvedStream;
+        return { kind: "hit", stream: data as ResolvedStream };
       }
+      if (data && data.notFound) {
+        return { kind: "miss" };
+      }
+      return { kind: "miss" };
     }
+    if (res.status === 404) return { kind: "miss" };
+    console.warn(`[Hybrid Resolver] Fallback to local resolver due to VPS HTTP ${res.status}`);
   } catch (err) {
     console.warn("[Hybrid Resolver] Fallback to local resolver due to VPS error/timeout:", err);
   }
-  return null;
-}
-
-async function resolveCachedStreamOrThrow(input: {
-  anilistId: number;
-  malId: number | null;
-  title: string;
-  titleRomaji: string;
-  episodeNumber: number;
-  preferredAudio: "latino" | "castellano" | "sub" | undefined;
-  preferredServer: "fast" | "clean" | undefined;
-  codecPreference: "av1" | "h264" | undefined;
-}): Promise<ResolvedStream> {
-  "use cache";
-  cacheLife("hours");
-  cacheTag(`stream:${input.anilistId}:${input.episodeNumber}`);
-
-  // 1. Intento primario: Resolver en la VPS (Redis en RAM < 3ms)
-  const vpsStream = await fetchFromVpsResolver(input);
-  if (vpsStream) return vpsStream;
-
-  // 2. Fallback de emergencia en Vercel
-  const res = await resolvePlayableStream(input);
-  if (!res) throw new Error("STREAM_MISS");
-  return res;
+  return { kind: "unavailable" };
 }
 
 /**
- * Server-cached stream resolution wrapper so repeat playback grants reuse
- * extracted HLS/MP4 URLs across invocations without caching transient misses for hours.
+ * Resuelve la fuente de video reutilizando caché en memoria (solo hits) y
+ * deduplicación en vuelo, evitando ruido `STREAM_MISS` dentro de `"use cache"`.
  */
 async function resolveCachedStream(input: {
   anilistId: number;
   malId: number | null;
   title: string;
   titleRomaji: string;
+  format?: string;
   episodeNumber: number;
   preferredAudio: "latino" | "castellano" | "sub" | undefined;
   preferredServer: "fast" | "clean" | undefined;
   codecPreference: "av1" | "h264" | undefined;
 }): Promise<ResolvedStream | null> {
+  const key = `${input.anilistId}:${input.episodeNumber}:${input.preferredAudio ?? "sub"}:${input.preferredServer ?? "fast"}:${input.codecPreference ?? "av1"}`;
+  const hit = getCachedStreamHit(key);
+  if (hit) return hit;
+
+  const existing = streamInFlight.get(key);
+  if (existing) return existing;
+
+  const task = (async () => {
+    const vps = await fetchFromVpsResolver(input);
+    if (vps.kind === "hit") {
+      setCachedStreamHit(key, vps.stream);
+      return vps.stream;
+    }
+    if (vps.kind === "miss") {
+      return null;
+    }
+    const local = await resolvePlayableStream(input);
+    if (local && local.asset?.src) {
+      setCachedStreamHit(key, local);
+      return local;
+    }
+    return null;
+  })();
+
+  streamInFlight.set(key, task);
   try {
-    return await resolveCachedStreamOrThrow(input);
-  } catch (err) {
-    if (err instanceof Error && err.message === "STREAM_MISS") return null;
-    const vpsStream = await fetchFromVpsResolver(input);
-    if (vpsStream) return vpsStream;
-    return resolvePlayableStream(input);
+    return await task;
+  } finally {
+    streamInFlight.delete(key);
   }
 }
 
@@ -149,6 +215,9 @@ export async function createPlaybackGrant(
   if (!entitlement.allowed) return { ok: false, entitlement, status: entitlement.reason === "auth-required" ? 401 : 403 };
 
   const idx = series.episodes.findIndex((e) => e.id === episodeId);
+  if (idx < 0) {
+    return { ok: false, entitlement: { allowed: false, reason: "unknown-episode" }, status: 404 };
+  }
   const ep = series.episodes[idx];
   const { asset, ...episode } = ep;
 
@@ -175,6 +244,7 @@ export async function createPlaybackGrant(
       malId: malId ? Number(malId) : null,
       title: series.title,
       titleRomaji: series.titleRomaji || "",
+      format: series.format || undefined,
       episodeNumber: Number(episodeId) || 1,
       preferredAudio: targetAudio,
       preferredServer,
@@ -188,6 +258,7 @@ export async function createPlaybackGrant(
         malId: malId ? Number(malId) : null,
         title: series.title,
         titleRomaji: series.titleRomaji || "",
+        format: series.format || undefined,
         episodeNumber: Number(episodeId) || 1,
         preferredAudio: "sub",
         preferredServer,
@@ -211,7 +282,7 @@ export async function createPlaybackGrant(
     }
   }
 
-  if (!playAsset.src) {
+  if (!playAsset.src || isAzureMediaTarget(playAsset.src)) {
     return {
       ok: false,
       entitlement: { allowed: false, reason: "not-licensed" },

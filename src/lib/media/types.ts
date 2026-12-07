@@ -42,6 +42,7 @@ export type CatalogSeries = {
   /** Present when the series corresponds to an AniList entry with confirmed rights. */
   anilistId: number | null;
   malId?: number | null;
+  format?: string | null;
   episodes: CatalogEpisode[];
   demo: boolean;
   nextSeason?: { id: string; title: string; cover?: string | null } | null;

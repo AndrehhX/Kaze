@@ -1,0 +1,11 @@
+{
+  "name": "orunei-gcore-fastedge-js",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "fastedge-build src/index.js dist/orunei-fastedge.wasm"
+  },
+  "devDependencies": {
+    "@gcoredev/fastedge-sdk-js": "2.5.2"
+  }
+}

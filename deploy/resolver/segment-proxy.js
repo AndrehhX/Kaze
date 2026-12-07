@@ -1,4 +1,5 @@
 'use strict';
+/* eslint-disable @typescript-eslint/no-require-imports -- Archivo CommonJS cargado por /opt/kaze-resolver/server.js */
 /**
  * Proxy de trozos de video (segmentos HLS) en la VPS.
  *

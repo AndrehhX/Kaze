@@ -1,0 +1,25 @@
+{
+  "queries": [
+    { "category": "anime", "q": "\"anime\" \"latino\" (api OR scraper OR extension)", "label": "Anime Latino API/Scraper" },
+    { "category": "anime", "q": "consumet OR aniwatch OR aniyomi anime extension", "label": "Ecosistema Consumet/Aniwatch/Aniyomi" },
+    { "category": "anime", "q": "stremio anime addon latino OR animeflv OR jkanime OR tioanime", "label": "Addons & Scrapers Hispanos" },
+    { "category": "anime", "q": "\"animeflv\" OR \"latanime\" OR \"monoschinos\" OR \"animeav1\" scraper", "label": "Extractores Anime Español" },
+    { "category": "manga", "q": "manga api OR mangadex OR olympus OR manhwaweb extension", "label": "Manga APIs & Extensiones ES" },
+    { "category": "manga", "q": "mihon OR aniyomi OR mangayomi extensions spanish manga", "label": "Repos Extensiones Manga" }
+  ],
+  "repos": [
+    { "category": "anime", "repo": "yuzono/anime-repo", "label": "Índice Aniyomi/Yuzono (fuentes reales)" },
+    { "category": "anime", "repo": "consumet/api.consumet.org", "label": "Consumet REST API" },
+    { "category": "anime", "repo": "ghoshRitesh12/aniwatch-api", "label": "Aniwatch / HiAnime API" },
+    { "category": "anime", "repo": "Pigamer37/AnimES", "label": "AnimES Extractor Español" },
+    { "category": "anime", "repo": "carlosfdezb/tioanime", "label": "TioAnime Scraper" },
+    { "category": "anime", "repo": "xuper-plugin/kino-plugin-latanime", "label": "LatAnime Extractor" },
+    { "category": "anime", "repo": "xuper-plugin/kino-plugin-sololatino", "label": "SoloLatino Extractor" },
+    { "category": "manga", "repo": "Ildraforge/Mangayomi-Extensions", "label": "Mangayomi Extensiones ES" },
+    { "category": "manga", "repo": "yuzono/manga-repo", "label": "Índice Yuzono Manga" },
+    { "category": "manga", "repo": "keiyoushi/extensions-source", "label": "Keiyoushi Manga Source" },
+    { "category": "manga", "repo": "Bilalmesk/mihon-extensions", "label": "Mihon Extensions" },
+    { "category": "manga", "repo": "consumet/consumet.ts", "label": "Consumet Core (Anime + Manga)" }
+  ],
+  "urls": []
+}

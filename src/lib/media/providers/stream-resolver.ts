@@ -2,11 +2,39 @@ import { isMalIdDubbedInSpanish, resolveMalId, VERIFIED_LATINO_DUB_MAP } from '.
 import { isProviderAvailable, recordProviderOutcome } from '../circuit-breaker';
 import { fetchAniSkipMarkers } from '../aniskip';
 import type { MediaAsset, ServerOption, TimingMarker } from '../types';
+import { BoundedTtlCache } from '@/lib/bounded-cache';
 
 const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const PROXY_BASE = process.env.NEXT_PUBLIC_STREAM_PROXY_URL || 'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy';
+
+export type DirectMediaProvider = 'zilla-hls' | 'jkanime-hls' | 'okru' | 'mp4upload' | 'yourupload';
+const DIRECT_PROVIDER_HOSTS: Record<DirectMediaProvider, string[]> = {
+  'zilla-hls': ['zilla-networks.com'],
+  'jkanime-hls': ['jkanime.net', 'jkdesa.com', 'ducvomes.com', 'playmudos.com', 'mcloud.to', 'vizcloud.online', 'rapid-cloud.co', 'bunnycdn.com', 'rabbitstream.net'],
+  okru: ['ok.ru', 'okcdn.ru', 'odnoklassniki.ru'],
+  mp4upload: ['mp4upload.com'],
+  yourupload: ['yourupload.com'],
+};
+
+/** Pure routing helper; opt-in is server-side and empty by default. */
+export function getClientMediaUrl(input: {
+  provider: DirectMediaProvider;
+  targetUrl: string;
+  referer?: string;
+  origin?: string;
+}, enabledProviders = process.env.ORUNEI_DIRECT_MEDIA_PROVIDERS || ''): string {
+  const enabled = new Set(enabledProviders.split(',').map((value) => value.trim().toLowerCase()).filter(Boolean));
+  try {
+    const target = new URL(input.targetUrl);
+    const allowedHost = DIRECT_PROVIDER_HOSTS[input.provider].some((host) => target.hostname === host || target.hostname.endsWith(`.${host}`));
+    if (enabled.has(input.provider) && allowedHost && target.protocol === 'https:') return input.targetUrl;
+  } catch {
+    // Keep malformed and non-HTTPS targets behind existing proxy policy.
+  }
+  return toClientProxyUrl(input.targetUrl, input.referer, input.origin);
+}
 
 /**
  * Genera la URL relativa para que el cliente acceda a través del proxy seguro de Next.js.
@@ -24,6 +52,7 @@ export interface StreamResolutionOptions {
   malId?: number | null;
   title: string;
   titleRomaji?: string;
+  format?: string | null;
   episodeNumber: number;
   preferredAudio?: 'latino' | 'castellano' | 'sub';
   preferredServer?: 'fast' | 'clean';
@@ -48,12 +77,14 @@ export interface SeasonInfo {
 /**
  * Detecta la temporada y parte a partir del título en inglés o romaji.
  */
-export function parseSeasonInfo(title = '', romajiTitle = ''): SeasonInfo {
+export function parseSeasonInfo(title = '', romajiTitle = '', format?: string | null): SeasonInfo {
   const combined = `${title} ${romajiTitle}`.toLowerCase();
 
   let season = 1;
   let part = 1;
-  const isMovieOrOva = /movie|pelicula|ova|special|gekijouban/i.test(combined);
+  const isMovieOrOva =
+    /^(?:movie|ova|special)$/i.test(String(format || '').trim()) ||
+    /movie|pelicula|ova|special|gekijouban/i.test(combined);
 
   const partMatch = combined.match(/part(?:e)?\s*(\d+)/i) || combined.match(/cour\s*(\d+)/i);
   if (partMatch) {
@@ -81,6 +112,8 @@ export function parseSeasonInfo(title = '', romajiTitle = ''): SeasonInfo {
     season = 2;
   } else if (/after story/i.test(combined)) {
     season = 2;
+  } else if (/√a|root\s*a\b/i.test(combined)) {
+    season = 2;
   } else if (/final\s+season|the\s+final\s+season|kanketsu-hen/i.test(combined)) {
     season = 4;
   }
@@ -102,12 +135,16 @@ export function parseSeasonInfo(title = '', romajiTitle = ''): SeasonInfo {
     } else if (/\bii\b/i.test(combined) || /\b2nd\b/i.test(combined)) {
       season = 2;
     } else {
-      const trailingDigit =
-        title.match(/\s+([2-9])(?:\s*:\s*.*)?$/) ||
-        romajiTitle.match(/\s+([2-9])(?:\s*:\s*.*)?$/) ||
-        combined.match(/\b([2-9])\b/);
+      const trailingDigit = [title, romajiTitle]
+        .map((raw) => {
+          const t = (raw || '').trim();
+          if (!t || /\bno\.?\s*[2-9]$/i.test(t)) return null;
+          const m = t.match(/\s([2-9])(?:\s*:\s*.*|\s+[\-–—]\s+.*)?$/);
+          return m ? m[1] : null;
+        })
+        .find(Boolean);
       if (trailingDigit) {
-        season = Number.parseInt(trailingDigit[1], 10) || 1;
+        season = Number.parseInt(trailingDigit, 10) || 1;
       }
     }
   }
@@ -130,34 +167,148 @@ function cleanSearchTitle(title: string): string {
     .trim();
 }
 
-function scoreSlug(slug: string, queryTokens: string[], seasonInfo: SeasonInfo): number {
+const ROMAN_NUMERALS: Record<number, string> = { 2: 'ii', 3: 'iii', 4: 'iv', 5: 'v' };
+const TITLE_STOP_WORDS = new Set([
+  'season', 'temporada', 'the', 'part', 'parte', 'cour',
+  'and', 'for', 'with', 'from', 'world', 'life',
+  '1st', '2nd', '3rd', '4th', '5th', '6th', '7th', '8th', '9th',
+]);
+const SLUG_NOISE_WORDS = new Set(['latino', 'castellano', 'sub', 'espanol', 'tv', ...TITLE_STOP_WORDS]);
+
+function extractTitleTokens(rawTitle: string, season: number): string[] {
+  const withoutPossessive = String(rawTitle || '').replace(/['’]s\b/gi, '');
+  const roman = ROMAN_NUMERALS[season];
+  return Array.from(
+    new Set(
+      cleanSearchTitle(withoutPossessive)
+        .split(/\s+/)
+        .filter((t) => {
+          if (!t || TITLE_STOP_WORDS.has(t)) return false;
+          if (season > 1 && (t === String(season) || (roman && t === roman) || t === `s${season}`)) {
+            return false;
+          }
+          return true;
+        })
+    )
+  );
+}
+
+function matchesTargetSeasonSlug(slugLower: string, season: number): boolean {
+  const ord = season === 2 ? '2nd' : season === 3 ? '3rd' : `${season}th`;
+  const roman = ROMAN_NUMERALS[season];
+  const parts = [`${ord}-season`, `season-${season}\\b`, `-s${season}\\b`, `-${season}\\b`];
+  if (roman) parts.push(`-${roman}\\b`);
+  if (season === 4) parts.push('the-final-season', 'final-season');
+  return new RegExp(`(?:${parts.join('|')})`, 'i').test(slugLower);
+}
+
+function hasOtherSeasonMarker(slugLower: string, targetSeason: number, queryNumbers: Set<string>): boolean {
+  for (let s = 2; s <= 9; s++) {
+    if (s === targetSeason) continue;
+    // Do not treat an inherent title number like "Kaiju No. 8" (-8-gou) as a Season 8 tag.
+    const explicitTag = new RegExp(
+      `(?:${s === 2 ? '2nd' : s === 3 ? '3rd' : `${s}th`}-season|season-${s}\\b|-s${s}\\b${ROMAN_NUMERALS[s] ? `|-${ROMAN_NUMERALS[s]}\\b` : ''})`,
+      'i'
+    );
+    if (explicitTag.test(slugLower)) return true;
+    if (!queryNumbers.has(String(s)) && new RegExp(`-${s}(?:$|-(?!gou\\b))`, 'i').test(slugLower)) return true;
+  }
+  return targetSeason !== 4 && /(?:the-final-season|final-season)/i.test(slugLower);
+}
+
+function scoreVariantTokens(
+  slugWords: string[],
+  slugCompact: string,
+  queryTokens: string[],
+  seasonMatched: boolean,
+  hasRootAAlias: boolean
+): number {
+  if (queryTokens.length === 0) return 0;
+
+  let score = 0;
+  let matchedCount = 0;
+  let exactAll = true;
+  const accountedSlugWords = new Set<string>();
+
+  for (let i = 0; i < queryTokens.length; i++) {
+    const token = queryTokens[i];
+    const prev = i > 0 ? queryTokens[i - 1] : '';
+    const next = i + 1 < queryTokens.length ? queryTokens[i + 1] : '';
+    const fusedWithPrev = prev ? `${prev}${token}` : '';
+    const fusedWithNext = next ? `${token}${next}` : '';
+
+    if (slugWords.includes(token)) {
+      score += 30;
+      matchedCount++;
+      accountedSlugWords.add(token);
+    } else if (
+      (fusedWithPrev && slugWords.includes(fusedWithPrev)) ||
+      (fusedWithNext && slugWords.includes(fusedWithNext))
+    ) {
+      score += 25;
+      matchedCount++;
+      exactAll = false;
+      if (fusedWithPrev && slugWords.includes(fusedWithPrev)) accountedSlugWords.add(fusedWithPrev);
+      if (fusedWithNext && slugWords.includes(fusedWithNext)) accountedSlugWords.add(fusedWithNext);
+    } else if (token.length >= 3 && slugCompact.includes(token)) {
+      score += 15;
+      matchedCount++;
+      exactAll = false;
+    } else if (hasRootAAlias && token === 'a' && seasonMatched) {
+      // JKanime represents "Tokyo Ghoul √A" as "tokyo-ghoul-2" rather than "tokyo-ghoul-a".
+      score += 20;
+      matchedCount++;
+      exactAll = false;
+    } else {
+      score -= 100;
+      exactAll = false;
+    }
+  }
+
+  if (matchedCount === queryTokens.length) {
+    score += exactAll ? 110 : 95;
+  }
+
+  // Penalize extra non-season words in slug (e.g. "ghoulre", "a", "alicization", "alternative")
+  for (const w of slugWords) {
+    if (SLUG_NOISE_WORDS.has(w) || accountedSlugWords.has(w)) continue;
+    if (/^(?:s?[1-9]|ii|iii|iv)$/.test(w)) continue;
+    score -= queryTokens.some((qt) => w.includes(qt)) ? 40 : 20;
+  }
+
+  return score;
+}
+
+function scoreSlug(
+  slug: string,
+  titleTokens: string[],
+  romajiTokens: string[],
+  seasonInfo: SeasonInfo,
+  hasRootAAlias: boolean
+): number {
   let score = 0;
   const slugLower = slug.toLowerCase();
 
   if (!seasonInfo.isMovieOrOva) {
-    if (/(?:break-time|petit|chibi|spin-off|mini|ova|special|movie|pelicula|gekijouban|lost-girls|kuinaki-sentaku|hyouketsu-no-kizuna|memory-snow|last-attack|the-last|el-arco-de|the-movie|kanketsu-hen|memories)/i.test(slugLower)) {
+    if (/(?:break-time|petit|chibi|spin-off|mini|ova|special|movie|pelicula|gekijouban|lost-girls|kuinaki-sentaku|hyouketsu-no-kizuna|memory-snow|last-attack|the-last|el-arco-de|the-movie|kanketsu-hen|memories|jack|pinto)/i.test(slugLower)) {
       score -= 200;
     }
+  } else if (/(?:movie|pelicula|gekijouban|the-movie|ova|special)/i.test(slugLower)) {
+    score += 80;
   }
 
-  for (const token of queryTokens) {
-    if (token.length > 2 && slugLower.includes(token)) {
-      score += 15;
-    }
-  }
-
-  // Penalizar exceso de palabras en el slug que no estén en la búsqueda
-  const slugWords = slugLower.replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter((w) => w.length > 2 && !['latino', 'castellano', 'sub', 'espanol'].includes(w));
-  for (const w of slugWords) {
-    if (!queryTokens.includes(w)) {
-      score -= 5;
-    }
-  }
+  const slugWords = slugLower
+    .replace(/[^a-z0-9]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
+  const slugCompact = slugWords.join('');
 
   const { season, part } = seasonInfo;
+  const queryNumbers = new Set([...titleTokens, ...romajiTokens].filter((t) => /^\d+$/.test(t)));
 
+  let seasonMatched = false;
   if (season === 1) {
-    if (/(?:2nd|3rd|4th|5th|6th)-season|season-[2-9]|-[2-9]-|-s[2-9]\b|\bii\b|\biii\b|\biv\b|final-season|the-final-season/i.test(slugLower)) {
+    if (hasOtherSeasonMarker(slugLower, 1, queryNumbers)) {
       score -= 100;
     } else if (/-s1\b|season-1\b/i.test(slugLower)) {
       score += 30;
@@ -165,16 +316,14 @@ function scoreSlug(slug: string, queryTokens: string[], seasonInfo: SeasonInfo):
       score += 40;
     }
   } else {
-    const seasonRegexMap: Record<number, RegExp> = {
-      2: /(?:2nd-season|season-2\b|-s2\b|-ii\b|-2-)/i,
-      3: /(?:3rd-season|season-3\b|-s3\b|-iii\b|-3-)/i,
-      4: /(?:4th-season|season-4\b|-s4\b|-iv\b|the-final-season|final-season|-4-)/i,
-      5: /(?:5th-season|season-5\b|-s5\b|-v\b|-5-)/i,
-    };
-
-    const targetRegex = seasonRegexMap[season];
-    if (targetRegex && targetRegex.test(slugLower)) {
-      score += 60;
+    seasonMatched = matchesTargetSeasonSlug(slugLower, season);
+    const hasRootAToken = hasRootAAlias && slugWords.includes('a') && !hasOtherSeasonMarker(slugLower, 2, queryNumbers);
+    if (seasonMatched) {
+      score += 80;
+    } else if (hasRootAToken) {
+      score += 65;
+    } else if (hasOtherSeasonMarker(slugLower, season, queryNumbers)) {
+      score -= 100;
     } else {
       score -= 50;
     }
@@ -190,25 +339,31 @@ function scoreSlug(slug: string, queryTokens: string[], seasonInfo: SeasonInfo):
     }
   }
 
+  const variantScores: number[] = [];
+  if (romajiTokens.length > 0) {
+    variantScores.push(scoreVariantTokens(slugWords, slugCompact, romajiTokens, seasonMatched, hasRootAAlias));
+  }
+  if (titleTokens.length > 0) {
+    variantScores.push(scoreVariantTokens(slugWords, slugCompact, titleTokens, seasonMatched, hasRootAAlias));
+  }
+  if (variantScores.length > 0) {
+    score += Math.max(...variantScores);
+  }
+
   return score;
 }
 
-export function matchBestSlug(candidates: string[], title: string, romajiTitle = ''): string | null {
+export function matchBestSlug(candidates: string[], title: string, romajiTitle = '', format?: string | null): string | null {
   if (!candidates || candidates.length === 0) return null;
 
-  const seasonInfo = parseSeasonInfo(title, romajiTitle);
-
-  const tokens = Array.from(new Set(
-    `${title} ${romajiTitle}`
-      .toLowerCase()
-      .replace(/[^a-z0-9\s]/g, ' ')
-      .split(/\s+/)
-      .filter((t) => t.length > 2 && !['season', 'the', 'part', 'and', 'for', 'with', 'from', 'world', 'life'].includes(t))
-  ));
+  const seasonInfo = parseSeasonInfo(title, romajiTitle, format);
+  const hasRootAAlias = /√a|root\s*a\b/i.test(`${title} ${romajiTitle}`);
+  const titleTokens = extractTitleTokens(title, seasonInfo.season);
+  const romajiTokens = extractTitleTokens(romajiTitle, seasonInfo.season);
 
   const scored = candidates.map((slug) => ({
     slug,
-    score: scoreSlug(slug, tokens, seasonInfo),
+    score: scoreSlug(slug, titleTokens, romajiTokens, seasonInfo, hasRootAAlias),
   }));
 
   scored.sort((a, b) => b.score - a.score);
@@ -218,26 +373,37 @@ export function matchBestSlug(candidates: string[], title: string, romajiTitle =
 function generateProviderSlugs(
   malId: string | number | null,
   animeTitle: string,
-  romajiTitle = ''
+  romajiTitle = '',
+  format?: string | null
 ): string[] {
   const malKey = malId ? String(malId) : '';
   const verified = malKey ? VERIFIED_LATINO_DUB_MAP[malKey]?.slug : null;
 
-  const seasonInfo = parseSeasonInfo(animeTitle, romajiTitle);
+  const seasonInfo = parseSeasonInfo(animeTitle, romajiTitle, format);
+  const hasRootAAlias = /√a|root\s*a\b/i.test(`${animeTitle} ${romajiTitle}`);
   const cleanRomaji = romajiTitle ? cleanSearchTitle(romajiTitle).replace(/\s+/g, '-') : '';
   const cleanTitle = cleanSearchTitle(animeTitle).replace(/\s+/g, '-');
-  const baseRomaji = cleanRomaji
-    .replace(/(?:-2nd-season|-3rd-season|-4th-season|-5th-season|-season-\d+|-s\d+|-part-\d+)/gi, '')
-    .trim();
-  const baseTitle = cleanTitle
-    .replace(/(?:-2nd-season|-3rd-season|-4th-season|-5th-season|-season-\d+|-s\d+|-part-\d+)/gi, '')
-    .trim();
+  const stripTrailingSeason = (slug: string) => {
+    let base = slug.replace(
+      /(?:-\d+(?:st|nd|rd|th)-season|-season-\d+|-s\d+|-part-\d+|-cour-\d+|-(?:ii|iii|iv)|-[2-9])$/gi,
+      ''
+    );
+    if (hasRootAAlias) {
+      base = base.replace(/(?:-root-a|-a)$/i, '');
+    }
+    return base.trim();
+  };
+  const baseRomaji = stripTrailingSeason(cleanRomaji);
+  const baseTitle = stripTrailingSeason(cleanTitle);
 
   const rawList: (string | null | undefined)[] = [verified ? `${verified}-tv` : null, verified];
 
   if (seasonInfo.season > 1) {
     const s = seasonInfo.season;
     const ord = s === 2 ? '2nd' : s === 3 ? '3rd' : `${s}th`;
+    if (cleanRomaji && cleanRomaji !== baseRomaji) {
+      rawList.push(cleanRomaji);
+    }
     if (baseRomaji) {
       if (seasonInfo.part > 1) {
         rawList.push(`${baseRomaji}-${ord}-season-part-${seasonInfo.part}`);
@@ -246,7 +412,9 @@ function generateProviderSlugs(
       rawList.push(`${baseRomaji}-${ord}-season`);
       rawList.push(`${baseRomaji}-season-${s}`);
       rawList.push(`${baseRomaji}-${s}`);
-      rawList.push(cleanRomaji);
+    }
+    if (cleanTitle && cleanTitle !== baseTitle) {
+      rawList.push(cleanTitle);
     }
     if (baseTitle) {
       if (seasonInfo.part > 1) {
@@ -254,7 +422,18 @@ function generateProviderSlugs(
       }
       rawList.push(`${baseTitle}-season-${s}`);
       rawList.push(`${baseTitle}-${ord}-season`);
+      rawList.push(`${baseTitle}-${s}`);
+    }
+  } else if (seasonInfo.isMovieOrOva) {
+    if (cleanRomaji) {
+      rawList.push(`${cleanRomaji}-movie`);
+      rawList.push(cleanRomaji);
+      rawList.push(baseRomaji);
+    }
+    if (cleanTitle) {
+      rawList.push(`${cleanTitle}-movie`);
       rawList.push(cleanTitle);
+      rawList.push(baseTitle);
     }
   } else {
     // Season 1
@@ -276,6 +455,9 @@ function generateProviderSlugs(
     result.push(item);
     if (item.includes('re-zero')) {
       result.push(item.replace(/re-zero/g, 'rezero'));
+    }
+    if (/-re(?=$|-)/.test(item)) {
+      result.push(item.replace(/-re(?=$|-)/g, 're'));
     }
   }
 
@@ -345,16 +527,18 @@ const VERIFIED_ANIMEAV1_SLUGS: Record<string, string> = {
   'kaiju no 8': 'kaijuu-8-gou',
 };
 
-const av1SlugCache = new Map<string, string>();
+const SLUG_CACHE_TTL_MS = 12 * 3600_000;
+const av1SlugCache = new BoundedTtlCache<string, string>(300, SLUG_CACHE_TTL_MS);
 
-async function resolveAnimeAV1Slug(animeTitle: string, romajiTitle = ''): Promise<string | null> {
-  const cacheKey = `${animeTitle}:${romajiTitle || ''}`;
-  if (av1SlugCache.has(cacheKey)) return av1SlugCache.get(cacheKey)!;
+async function resolveAnimeAV1Slug(animeTitle: string, romajiTitle = '', format?: string | null): Promise<string | null> {
+  const cacheKey = `${animeTitle}:${romajiTitle || ''}:${format || ''}`;
+  const cached = av1SlugCache.get(cacheKey);
+  if (cached !== undefined) return cached;
 
-  const seasonInfo = parseSeasonInfo(animeTitle, romajiTitle);
+  const seasonInfo = parseSeasonInfo(animeTitle, romajiTitle, format);
 
-  // Si es temporada 1, verificar lista fija
-  if (seasonInfo.season === 1) {
+  // Si es temporada 1 TV, verificar lista fija
+  if (seasonInfo.season === 1 && !seasonInfo.isMovieOrOva) {
     const clean = cleanSearchTitle(animeTitle);
     for (const [key, slug] of Object.entries(VERIFIED_ANIMEAV1_SLUGS)) {
       if (clean === key) {
@@ -380,7 +564,7 @@ async function resolveAnimeAV1Slug(animeTitle: string, romajiTitle = ''): Promis
         const allMatches = Array.from(html.matchAll(/\/media\/([a-zA-Z0-9_\-]+)/g)).map((m) => m[1]);
         const unique = Array.from(new Set(allMatches));
         if (unique.length > 0) {
-          const best = matchBestSlug(unique, animeTitle, romajiTitle);
+          const best = matchBestSlug(unique, animeTitle, romajiTitle, format);
           if (best) {
             av1SlugCache.set(cacheKey, best);
             return best;
@@ -405,9 +589,10 @@ async function resolveFromAnimeAV1(
   episode: number,
   preferredAudio: 'sub' | 'latino' | 'castellano' = 'sub',
   romajiTitle = '',
-  preferredServer: 'fast' | 'clean' = 'fast'
+  preferredServer: 'fast' | 'clean' = 'fast',
+  format?: string | null
 ): Promise<ResolvedStream | null> {
-  const slug = await resolveAnimeAV1Slug(animeTitle, romajiTitle);
+  const slug = await resolveAnimeAV1Slug(animeTitle, romajiTitle, format);
   if (!slug) return null;
 
   const epUrl = `https://animeav1.com/media/${slug}/${episode}`;
@@ -450,7 +635,7 @@ async function resolveFromAnimeAV1(
               asset: {
                 id: `av1-mp4-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
                 kind: 'mp4',
-                src: toClientProxyUrl(direct, 'https://www.mp4upload.com/'),
+                src: getClientMediaUrl({ provider: 'mp4upload', targetUrl: direct, referer: 'https://www.mp4upload.com/' }),
                 subtitles: [],
                 markers: [],
                 duration: 1440,
@@ -471,7 +656,7 @@ async function resolveFromAnimeAV1(
               asset: {
                 id: `av1-yu-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
                 kind: 'mp4',
-                src: toClientProxyUrl(direct, 'https://www.yourupload.com/'),
+                src: getClientMediaUrl({ provider: 'yourupload', targetUrl: direct, referer: 'https://www.yourupload.com/' }),
                 subtitles: [],
                 markers: [],
                 duration: 1440,
@@ -494,7 +679,7 @@ async function resolveFromAnimeAV1(
             asset: {
               id: `av1-hls-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
               kind: 'hls',
-              src: toClientProxyUrl(m3u8Url, playReferer, playOrigin),
+              src: getClientMediaUrl({ provider: 'zilla-hls', targetUrl: m3u8Url, referer: playReferer, origin: playOrigin }),
               subtitles: [],
               markers: [],
               duration: 1440,
@@ -517,7 +702,7 @@ async function resolveFromAnimeAV1(
             asset: {
               id: `av1-hls-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
               kind: 'hls',
-              src: toClientProxyUrl(m3u8Url, playReferer, playOrigin),
+              src: getClientMediaUrl({ provider: 'zilla-hls', targetUrl: m3u8Url, referer: playReferer, origin: playOrigin }),
               subtitles: [],
               markers: [],
               duration: 1440,
@@ -537,7 +722,7 @@ async function resolveFromAnimeAV1(
               asset: {
                 id: `av1-mp4-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
                 kind: 'mp4',
-                src: toClientProxyUrl(direct, 'https://www.mp4upload.com/'),
+                src: getClientMediaUrl({ provider: 'mp4upload', targetUrl: direct, referer: 'https://www.mp4upload.com/' }),
                 subtitles: [],
                 markers: [],
                 duration: 1440,
@@ -558,7 +743,7 @@ async function resolveFromAnimeAV1(
               asset: {
                 id: `av1-yu-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
                 kind: 'mp4',
-                src: toClientProxyUrl(direct, 'https://www.yourupload.com/'),
+                src: getClientMediaUrl({ provider: 'yourupload', targetUrl: direct, referer: 'https://www.yourupload.com/' }),
                 subtitles: [],
                 markers: [],
                 duration: 1440,
@@ -574,7 +759,7 @@ async function resolveFromAnimeAV1(
   return null;
 }
 
-const slugCache = new Map<string, string>();
+const slugCache = new BoundedTtlCache<string, string>(300, SLUG_CACHE_TTL_MS);
 
 /**
  * Resuelve el slug de Latanime buscando dinámicamente si no está en caché.
@@ -583,7 +768,8 @@ async function resolveLatanimeSlug(
   malId: string | number | null,
   animeTitle: string,
   dialect: 'latino' | 'castellano',
-  romajiTitle = ''
+  romajiTitle = '',
+  format?: string | null
 ): Promise<string | null> {
   const normDialect = dialect === 'castellano' ? 'castellano' : 'latino';
   const malKey = malId ? `${malId}:${normDialect}` : '';
@@ -591,9 +777,10 @@ async function resolveLatanimeSlug(
     return VERIFIED_LATANIME_SLUGS[malKey];
   }
 
-  const cacheKey = `latanime:${malId || ''}:${animeTitle}:${romajiTitle || ''}:${normDialect}`;
-  if (slugCache.has(cacheKey)) {
-    return slugCache.get(cacheKey)!;
+  const cacheKey = `latanime:${malId || ''}:${animeTitle}:${romajiTitle || ''}:${format || ''}:${normDialect}`;
+  const cachedSlug = slugCache.get(cacheKey);
+  if (cachedSlug !== undefined) {
+    return cachedSlug;
   }
 
   const targetDialect = normDialect === 'castellano' ? 'castellano' : 'latino';
@@ -640,7 +827,7 @@ async function resolveLatanimeSlug(
     );
     const pool = dialectMatches.length > 0 ? dialectMatches : allCandidates;
     const uniqueSlugs = Array.from(new Set(pool.map((c) => c.slug)));
-    const best = matchBestSlug(uniqueSlugs, animeTitle, romajiTitle);
+    const best = matchBestSlug(uniqueSlugs, animeTitle, romajiTitle, format);
     if (best) {
       slugCache.set(cacheKey, best);
       return best;
@@ -681,7 +868,7 @@ async function extractYourUpload(embedUrl: string): Promise<string | null> {
 /**
  * Extractor para MP4Upload directo (1080p nativo limpio sin marcas de agua).
  */
-async function extractMP4Upload(embedUrl: string): Promise<string | null> {
+export async function extractMP4Upload(embedUrl: string): Promise<string | null> {
   try {
     const res = await fetch(embedUrl, {
       headers: { 'User-Agent': USER_AGENT, Referer: 'https://www.mp4upload.com/' },
@@ -690,10 +877,15 @@ async function extractMP4Upload(embedUrl: string): Promise<string | null> {
     if (!res.ok) return null;
     const html = await res.text();
     const match =
-      html.match(/src:\s*"([^"]+\.mp4[^"]*)"/i) ||
-      html.match(/"(https?:\/\/[^"']+\.mp4[^"']*)"/i) ||
+      html.match(/<(?:video|source)[^>]+src=["'](https?:\/\/[^"']+\.mp4(?:[?&#][^"']*)?)["']/i) ||
+      html.match(/src\s*:\s*["'](https?:\/\/[^"']+\.mp4(?:[?&#][^"']*)?)["']/i) ||
+      html.match(/["'](https?:\/\/[^"'\s<>]+\.mp4(?:[?&#][^"'\s<>]*)?)["']/i) ||
       html.match(/(https?:\/\/[a-zA-Z0-9.\-_:]*mp4upload\.com:[0-9]+\/d\/[a-zA-Z0-9_\-\/]+\.mp4)/i);
-    if (match?.[1]) return match[1];
+    const candidate = match?.[1]?.trim();
+    if (!candidate) return null;
+    // Never return non-video assets (e.g. m4.css?15) that only match ".mp4" in the hostname ".mp4upload.com"
+    if (!new URL(candidate).pathname.toLowerCase().endsWith('.mp4')) return null;
+    return candidate;
   } catch {
     // ignore
   }
@@ -741,11 +933,12 @@ async function resolveFromLatanime(
   episode: number,
   dialect: 'latino' | 'castellano' = 'latino',
   preferredServer: 'fast' | 'clean' = 'fast',
-  romajiTitle = ''
+  romajiTitle = '',
+  format?: string | null
 ): Promise<ResolvedStream | null> {
   if (!isProviderAvailable('latanime')) return null;
 
-  const slug = await resolveLatanimeSlug(malId, animeTitle, dialect, romajiTitle);
+  const slug = await resolveLatanimeSlug(malId, animeTitle, dialect, romajiTitle, format);
   if (!slug) return null;
 
   const epUrl = `https://latanime.org/ver/${slug}-episodio-${episode}`;
@@ -809,7 +1002,7 @@ async function resolveFromLatanime(
             asset: {
               id: `latanime-ok-${episode}`,
               kind: isHls ? 'hls' : 'mp4',
-              src: toClientProxyUrl(direct, 'https://ok.ru/'),
+              src: getClientMediaUrl({ provider: 'okru', targetUrl: direct, referer: 'https://ok.ru/' }),
               subtitles: [],
               markers: [],
               duration: 1440,
@@ -828,7 +1021,7 @@ async function resolveFromLatanime(
             asset: {
               id: `latanime-yu-${episode}`,
               kind: 'mp4',
-              src: toClientProxyUrl(direct, 'https://www.yourupload.com/'),
+              src: getClientMediaUrl({ provider: 'yourupload', targetUrl: direct, referer: 'https://www.yourupload.com/' }),
               subtitles: [],
               markers: [],
               duration: 1440,
@@ -850,7 +1043,7 @@ async function resolveFromLatanime(
             asset: {
               id: `latanime-mp4-${episode}`,
               kind: 'mp4',
-              src: toClientProxyUrl(direct, 'https://www.mp4upload.com/'),
+              src: getClientMediaUrl({ provider: 'mp4upload', targetUrl: direct, referer: 'https://www.mp4upload.com/' }),
               subtitles: [],
               markers: [],
               duration: 1440,
@@ -867,7 +1060,7 @@ async function resolveFromLatanime(
   return null;
 }
 
-const jkSlugCache = new Map<string, string>();
+const jkSlugCache = new BoundedTtlCache<string, string>(300, SLUG_CACHE_TTL_MS);
 
 async function searchJKanimeSlugs(title: string, romaji = ''): Promise<string[]> {
   const queries = Array.from(
@@ -910,10 +1103,11 @@ async function resolveFromJKanime(
   malId: string | number | null,
   animeTitle: string,
   episode: number,
-  romajiTitle = ''
+  romajiTitle = '',
+  format?: string | null
 ): Promise<ResolvedStream | null> {
-  const cacheKey = `${malId || ''}:${animeTitle}:${romajiTitle || ''}`;
-  const directSlugs = generateProviderSlugs(malId, animeTitle, romajiTitle);
+  const cacheKey = `${malId || ''}:${animeTitle}:${romajiTitle || ''}:${format || ''}`;
+  const directSlugs = generateProviderSlugs(malId, animeTitle, romajiTitle, format);
   const cached = jkSlugCache.get(cacheKey);
   const slugsToTry = cached ? [cached, ...directSlugs.filter((s) => s !== cached)] : [...directSlugs];
 
@@ -968,7 +1162,7 @@ async function resolveFromJKanime(
           asset: {
             id: `jk-hls-${episode}`,
             kind: 'hls',
-            src: toClientProxyUrl(m3u8Url, 'https://jkanime.net/'),
+            src: getClientMediaUrl({ provider: 'jkanime-hls', targetUrl: m3u8Url, referer: 'https://jkanime.net/' }),
             subtitles: [],
             markers: [],
             duration: 1440,
@@ -989,7 +1183,7 @@ async function resolveFromJKanime(
   // Búsqueda dinámica en JKanime si fallaron los slugs directos
   const candidates = await searchJKanimeSlugs(animeTitle, romajiTitle);
   if (candidates.length > 0) {
-    const bestSlug = matchBestSlug(candidates, animeTitle, romajiTitle);
+    const bestSlug = matchBestSlug(candidates, animeTitle, romajiTitle, format);
     if (bestSlug && !slugsToTry.includes(bestSlug)) {
       const stream = await trySlug(bestSlug);
       if (stream) return stream;
@@ -1005,7 +1199,7 @@ async function resolveFromJKanime(
   return null;
 }
 
-const mcSlugCache = new Map<string, string>();
+const mcSlugCache = new BoundedTtlCache<string, string>(300, SLUG_CACHE_TTL_MS);
 
 async function searchMonosChinosSlugs(title: string, romaji = ''): Promise<string[]> {
   const queries = Array.from(
@@ -1045,10 +1239,11 @@ async function resolveFromMonosChinos(
   animeTitle: string,
   episode: number,
   romajiTitle = '',
-  preferredServer: 'fast' | 'clean' = 'clean'
+  preferredServer: 'fast' | 'clean' = 'clean',
+  format?: string | null
 ): Promise<ResolvedStream | null> {
-  const cacheKey = `${malId || ''}:${animeTitle}:${romajiTitle || ''}`;
-  const directSlugs = generateProviderSlugs(malId, animeTitle, romajiTitle);
+  const cacheKey = `${malId || ''}:${animeTitle}:${romajiTitle || ''}:${format || ''}`;
+  const directSlugs = generateProviderSlugs(malId, animeTitle, romajiTitle, format);
   const cached = mcSlugCache.get(cacheKey);
   const slugsToTry = cached ? [cached, ...directSlugs.filter((s) => s !== cached)] : [...directSlugs];
 
@@ -1088,7 +1283,7 @@ async function resolveFromMonosChinos(
             asset: {
               id: `monos-yu-${episode}`,
               kind: 'mp4',
-              src: toClientProxyUrl(direct, 'https://www.yourupload.com/'),
+              src: getClientMediaUrl({ provider: 'yourupload', targetUrl: direct, referer: 'https://www.yourupload.com/' }),
               subtitles: [],
               markers: [],
               duration: 1440,
@@ -1112,7 +1307,7 @@ async function resolveFromMonosChinos(
             asset: {
               id: `monos-mp4-${episode}`,
               kind: 'mp4',
-              src: toClientProxyUrl(direct, 'https://www.mp4upload.com/'),
+              src: getClientMediaUrl({ provider: 'mp4upload', targetUrl: direct, referer: 'https://www.mp4upload.com/' }),
               subtitles: [],
               markers: [],
               duration: 1440,
@@ -1134,7 +1329,7 @@ async function resolveFromMonosChinos(
   // Búsqueda dinámica en MonosChinos si fallaron los slugs directos
   const candidates = await searchMonosChinosSlugs(animeTitle, romajiTitle);
   if (candidates.length > 0) {
-    const bestSlug = matchBestSlug(candidates, animeTitle, romajiTitle);
+    const bestSlug = matchBestSlug(candidates, animeTitle, romajiTitle, format);
     if (bestSlug && !slugsToTry.includes(bestSlug)) {
       const stream = await trySlug(bestSlug);
       if (stream) return stream;
@@ -1157,11 +1352,12 @@ async function resolveFromAnimeFLV(
   animeTitle: string,
   episode: number,
   malId?: string | number | null,
-  romajiTitle = ''
+  romajiTitle = '',
+  format?: string | null
 ): Promise<ResolvedStream | null> {
   if (!isProviderAvailable('animeflv')) return null;
 
-  const slugsToTry = generateProviderSlugs(malId ?? null, animeTitle, romajiTitle);
+  const slugsToTry = generateProviderSlugs(malId ?? null, animeTitle, romajiTitle, format);
 
   for (const slug of slugsToTry) {
     const epUrl = `https://www3.animeflv.net/ver/${slug}-${episode}`;
@@ -1196,7 +1392,7 @@ async function resolveFromAnimeFLV(
               asset: {
                 id: `flv-yu-${episode}`,
                 kind: 'mp4',
-                src: toClientProxyUrl(direct, 'https://www.yourupload.com/'),
+                src: getClientMediaUrl({ provider: 'yourupload', targetUrl: direct, referer: 'https://www.yourupload.com/' }),
                 subtitles: [],
                 markers: [],
                 duration: 1440,
@@ -1214,7 +1410,7 @@ async function resolveFromAnimeFLV(
               asset: {
                 id: `flv-mp4-${episode}`,
                 kind: 'mp4',
-                src: toClientProxyUrl(direct, 'https://www.mp4upload.com/'),
+                src: getClientMediaUrl({ provider: 'mp4upload', targetUrl: direct, referer: 'https://www.mp4upload.com/' }),
                 subtitles: [],
                 markers: [],
                 duration: 1440,
@@ -1229,6 +1425,66 @@ async function resolveFromAnimeFLV(
   }
   recordProviderOutcome('animeflv', 'empty');
   return null;
+}
+
+/** Resolves one server for the optional live direct-delivery audit; never called by playback. */
+export async function resolveDirectProviderTestCandidate(
+  provider: DirectMediaProvider,
+  options: StreamResolutionOptions,
+): Promise<{ url: string; kind: MediaAsset['kind']; serverName: string } | null> {
+  const malId = options.malId ?? resolveMalId(options.anilistId);
+  const audio = options.preferredAudio || 'sub';
+  const candidates: Array<Promise<ResolvedStream | null>> = [];
+
+  if (provider === 'zilla-hls') {
+    candidates.push(resolveFromAnimeAV1(options.title, options.episodeNumber, 'sub', options.titleRomaji, 'fast', options.format));
+  } else if (provider === 'jkanime-hls') {
+    candidates.push(resolveFromJKanime(malId, options.title, options.episodeNumber, options.titleRomaji, options.format));
+  } else if (provider === 'okru') {
+    candidates.push(resolveFromLatanime(malId, options.title, options.episodeNumber, 'latino', 'fast', options.titleRomaji, options.format));
+  } else if (provider === 'mp4upload' || provider === 'yourupload') {
+    const targetHost = provider === 'mp4upload' ? 'mp4upload.com' : 'yourupload.com';
+    const checks: Array<() => Promise<ResolvedStream | null>> = [
+      () => resolveFromAnimeAV1(options.title, options.episodeNumber, audio, options.titleRomaji, 'clean', options.format),
+      () => resolveFromLatanime(malId, options.title, options.episodeNumber, audio === 'castellano' ? 'castellano' : 'latino', 'clean', options.titleRomaji, options.format),
+      () => resolveFromMonosChinos(malId, options.title, options.episodeNumber, options.titleRomaji, 'clean', options.format),
+      () => resolveFromAnimeFLV(options.title, options.episodeNumber, malId, options.titleRomaji, options.format),
+    ];
+    for (const check of checks) {
+      const found = await check().catch(() => null);
+      if (found && mediaUrlForProvider(found.asset.src, targetHost)) {
+        return { url: mediaUrlForProvider(found.asset.src, targetHost)!, kind: found.asset.kind, serverName: found.serverName };
+      }
+    }
+    return null;
+  }
+
+  const expectedHosts: Record<DirectMediaProvider, string[]> = {
+    'zilla-hls': ['zilla-networks.com'],
+    'jkanime-hls': ['jkanime.net', 'jkdesa.com', 'ducvomes.com', 'playmudos.com', 'mcloud.to', 'vizcloud.online', 'rapid-cloud.co', 'bunnycdn.com', 'rabbitstream.net'],
+    okru: ['ok.ru', 'okcdn.ru', 'odnoklassniki.ru'],
+    mp4upload: ['mp4upload.com'],
+    yourupload: ['yourupload.com'],
+  };
+  for (const task of candidates) {
+    const found = await task.catch(() => null);
+    if (!found) continue;
+    const url = mediaUrlForProvider(found.asset.src, expectedHosts[provider]);
+    if (url) return { url, kind: found.asset.kind, serverName: found.serverName };
+  }
+  return null;
+}
+
+function mediaUrlForProvider(value: string, expectedHosts: string | string[]): string | null {
+  try {
+    const outer = new URL(value);
+    const target = outer.searchParams.get('url') || value;
+    const parsed = new URL(target);
+    const hosts = Array.isArray(expectedHosts) ? expectedHosts : [expectedHosts];
+    return hosts.some((host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`)) ? target : null;
+  } catch {
+    return null;
+  }
 }
 
 const streamCache = new Map<string, { value: ResolvedStream | null; expiresAt: number }>();
@@ -1251,6 +1507,7 @@ export async function resolvePlayableStream(
     opts.preferredAudio ?? "default",
     opts.preferredServer ?? "fast",
     opts.codecPreference ?? "av1",
+    opts.format ?? "",
   ].join(":");
 
   const cached = streamCache.get(cacheKey);
@@ -1298,41 +1555,35 @@ async function resolvePlayableStreamUncached(
   const dialect = opts.preferredAudio === 'castellano' ? 'castellano' : 'latino';
   const serverPref: 'fast' | 'clean' = wantClean ? 'clean' : 'fast';
 
+  const tryLat = (d: 'latino' | 'castellano', srv: 'fast' | 'clean') =>
+    resolveFromLatanime(malId, opts.title, opts.episodeNumber, d, srv, opts.titleRomaji, opts.format);
+  const tryAv1 = (aud: 'sub' | 'latino' | 'castellano', srv: 'fast' | 'clean') =>
+    resolveFromAnimeAV1(opts.title, opts.episodeNumber, aud, opts.titleRomaji, srv, opts.format);
+  const tryJk = () =>
+    resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji, opts.format);
+  const tryMc = (srv: 'fast' | 'clean') =>
+    resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, srv, opts.format);
+  const tryFlv = () =>
+    resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji, opts.format);
+
   // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino o Castellano) ---
   if (isDubRequested) {
     if (wantClean) {
-      // 1) LatAnime Servidor Limpio (MP4Upload / YourUpload / OkRu directo)
-      streamResult = await resolveFromLatanime(malId, opts.title, opts.episodeNumber, dialect, 'clean', opts.titleRomaji);
-      // 2) AnimeAV1 DUB Limpio (MP4Upload H.264)
-      if (!streamResult) {
-        streamResult = await resolveFromAnimeAV1(opts.title, opts.episodeNumber, opts.preferredAudio, opts.titleRomaji, 'clean');
-      }
-      // 3) Fallback a LatAnime Rápido si no hay limpio
-      if (!streamResult) {
-        streamResult = await resolveFromLatanime(malId, opts.title, opts.episodeNumber, dialect, 'fast', opts.titleRomaji);
-      }
-      // 4) Fallback a AnimeAV1 DUB Rápido si no es forzado H.264
-      if (!streamResult && !forceH264) {
-        streamResult = await resolveFromAnimeAV1(opts.title, opts.episodeNumber, opts.preferredAudio, opts.titleRomaji, 'fast');
-      }
+      streamResult = await tryLat(dialect, 'clean');
+      if (!streamResult) streamResult = await tryAv1(opts.preferredAudio!, 'clean');
+      if (!streamResult) streamResult = await tryLat(dialect, 'fast');
+      if (!streamResult && !forceH264) streamResult = await tryAv1(opts.preferredAudio!, 'fast');
     } else {
-      // Ultra Rápido (Default Desktop/Android): consultar AnimeAV1 y LatAnime en paralelo para resolver en < 1.5s sin bloquear
       const [av1Res, latRes] = await Promise.allSettled([
-        resolveFromAnimeAV1(opts.title, opts.episodeNumber, dialect, opts.titleRomaji, 'fast'),
-        resolveFromLatanime(malId, opts.title, opts.episodeNumber, dialect, 'fast', opts.titleRomaji),
+        tryAv1(dialect, 'fast'),
+        tryLat(dialect, 'fast'),
       ]);
       streamResult =
         (av1Res.status === 'fulfilled' && av1Res.value) ? av1Res.value :
         (latRes.status === 'fulfilled' && latRes.value) ? latRes.value : null;
 
-      // 3) AnimeAV1 DUB Limpio si no hubo rápido
-      if (!streamResult) {
-        streamResult = await resolveFromAnimeAV1(opts.title, opts.episodeNumber, dialect, opts.titleRomaji, 'clean');
-      }
-      // 4) LatAnime Limpio si aún no se resolvió
-      if (!streamResult) {
-        streamResult = await resolveFromLatanime(malId, opts.title, opts.episodeNumber, dialect, 'clean', opts.titleRomaji);
-      }
+      if (!streamResult) streamResult = await tryAv1(dialect, 'clean');
+      if (!streamResult) streamResult = await tryLat(dialect, 'clean');
     }
 
     if (streamResult) {
@@ -1357,57 +1608,29 @@ async function resolvePlayableStreamUncached(
   if (isSubRequested) {
     if (forceH264) {
       if (wantClean) {
-        streamResult = await resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, 'clean');
-        if (!streamResult) {
-          streamResult = await resolveFromAnimeAV1(opts.title, opts.episodeNumber, 'sub', opts.titleRomaji, 'clean');
-        }
-        if (!streamResult) {
-          streamResult = await resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji);
-        }
-        if (!streamResult) {
-          streamResult = await resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji);
-        }
+        streamResult = await tryMc('clean');
+        if (!streamResult) streamResult = await tryAv1('sub', 'clean');
+        if (!streamResult) streamResult = await tryJk();
+        if (!streamResult) streamResult = await tryFlv();
       } else {
-        streamResult = await resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji);
-        if (!streamResult) {
-          streamResult = await resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, 'fast');
-        }
-        if (!streamResult) {
-          streamResult = await resolveFromAnimeAV1(opts.title, opts.episodeNumber, 'sub', opts.titleRomaji, 'clean');
-        }
-        if (!streamResult) {
-          streamResult = await resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji);
-        }
+        streamResult = await tryJk();
+        if (!streamResult) streamResult = await tryMc('fast');
+        if (!streamResult) streamResult = await tryAv1('sub', 'clean');
+        if (!streamResult) streamResult = await tryFlv();
       }
     } else {
       if (wantClean) {
-        streamResult = await resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, 'clean');
-        if (!streamResult) {
-          streamResult = await resolveFromAnimeAV1(opts.title, opts.episodeNumber, 'sub', opts.titleRomaji, 'clean');
-        }
-        if (!streamResult) {
-          streamResult = await resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji);
-        }
-        if (!streamResult) {
-          streamResult = await resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, 'fast');
-        }
-        if (!streamResult) {
-          streamResult = await resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji);
-        }
+        streamResult = await tryMc('clean');
+        if (!streamResult) streamResult = await tryAv1('sub', 'clean');
+        if (!streamResult) streamResult = await tryJk();
+        if (!streamResult) streamResult = await tryMc('fast');
+        if (!streamResult) streamResult = await tryFlv();
       } else {
-        streamResult = await resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji);
-        if (!streamResult) {
-          streamResult = await resolveFromAnimeAV1(opts.title, opts.episodeNumber, 'sub', opts.titleRomaji, 'fast');
-        }
-        if (!streamResult) {
-          streamResult = await resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, 'fast');
-        }
-        if (!streamResult) {
-          streamResult = await resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, 'clean');
-        }
-        if (!streamResult) {
-          streamResult = await resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji);
-        }
+        streamResult = await tryJk();
+        if (!streamResult) streamResult = await tryAv1('sub', 'fast');
+        if (!streamResult) streamResult = await tryMc('fast');
+        if (!streamResult) streamResult = await tryMc('clean');
+        if (!streamResult) streamResult = await tryFlv();
       }
     }
 
@@ -1430,20 +1653,12 @@ async function resolvePlayableStreamUncached(
 
   // --- C. CARGA POR DEFECTO (Ni DUB ni SUB especificado explícitamente) ---
   if (isDubbed) {
-    streamResult = await resolveFromLatanime(malId, opts.title, opts.episodeNumber, 'latino', serverPref, opts.titleRomaji);
-    if (!streamResult && !forceH264) {
-      streamResult = await resolveFromAnimeAV1(opts.title, opts.episodeNumber, 'latino', opts.titleRomaji, serverPref);
-    }
+    streamResult = await tryLat('latino', serverPref);
+    if (!streamResult && !forceH264) streamResult = await tryAv1('latino', serverPref);
   }
-  if (!streamResult) {
-    streamResult = await resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji);
-  }
-  if (!streamResult) {
-    streamResult = await resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, serverPref);
-  }
-  if (!streamResult) {
-    streamResult = await resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji);
-  }
+  if (!streamResult) streamResult = await tryJk();
+  if (!streamResult) streamResult = await tryMc(serverPref);
+  if (!streamResult) streamResult = await tryFlv();
 
   // --- E. Inyectar marcas AniSkip y lista de servidores disponibles ---
   if (streamResult) {
