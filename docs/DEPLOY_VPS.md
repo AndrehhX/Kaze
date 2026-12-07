@@ -1,6 +1,6 @@
 # Deploy en VPS: estado y guía de uso
 
-> Actualizado: 22 de noviembre de 2026. Plan y mediciones previas en `PLAN_MIGRACION_VPS.md`.
+> Actualizado: 4 de diciembre de 2026. Plan y mediciones históricas en `PLAN_MIGRACION_VPS.md`.
 
 ## Estado
 
@@ -9,7 +9,7 @@
 | 0. Código (`standalone`, IP real tras Cloudflare, Analytics solo en Vercel, scripts `deploy/`) | ✅ hecho |
 | 1. VPS preparada (usuario `orunei`, servicio systemd, `.env`, Caddy, auto-reinicio) | ✅ hecho |
 | 2. Primer deploy y pruebas | ✅ hecho: 18 rutas en 200, playback OK, prueba de carga OK |
-| 3. Cambiar `www` a la VPS en Cloudflare | ⏳ **te toca** (sección 3) |
+| 3. Cambiar `www` a la VPS en Cloudflare | ✅ hecho: VPS 2 (`ssh vps`) es producción |
 | 4. Vigilancia | ✅ auto-reinicio en la VPS · ⏳ monitor externo (opcional, sección 4) |
 | 5. Mudanza a otra VPS | ✅ scripts listos (sección 5) |
 
@@ -18,7 +18,7 @@
 | --- | --- |
 | 10 usuarios simultáneos, 20 s | **48,6 pet/s**, p95 291 ms, 0 errores |
 | 40 usuarios simultáneos, 15 s | **72,6 pet/s**, p95 991 ms, 0 errores |
-| RAM de Next (pico) | **208 MB** (límite del servicio: 800 MB) |
+| RAM de Next (pico) | **208 MB** (umbral `MemoryHigh`: 850 MB; máximo `MemoryMax`: 1000 MB) |
 | RAM libre de la VPS (mínimo) | **958 MB** |
 
 Tu tráfico actual ronda 0,5 pet/s de media: margen de sobra.
@@ -60,14 +60,17 @@ ssh vps "systemctl status orunei-web --no-pager; journalctl -u orunei-web -n 50 
 
 > `.env.production.local` (solo en tu PC, ignorado por git) fija `NEXT_PUBLIC_SITE_URL=https://www.orunei.sbs` para el build. Si cambias alguna variable `NEXT_PUBLIC_*`, hay que volver a compilar y desplegar. Las variables de servidor se editan en la VPS, en `/opt/orunei-web/shared/.env`, y luego se ejecuta `systemctl restart orunei-web`.
 
-## 3. Cambiar el tráfico a la VPS (te toca en Cloudflare)
+## 3. Cambio de tráfico a la VPS (histórico; ya completado)
 
-### 3.1 Mira el modo SSL
-Cloudflare → `orunei.sbs` → **SSL/TLS → Overview**.
-- **Flexible** → pasa directo al 3.2.
-- **Full** o **Full (strict)** → la VPS todavía no tiene HTTPS propio. Elige una opción:
-  - **A (rápida):** Rules → **Configuration Rules** → Create → condición `Hostname equals www.orunei.sbs` (y `orunei.sbs`) → **SSL: Flexible**. Es lo mismo que ya usan `resolver` y `panel`.
-  - **B (más segura, recomendada a la larga):** SSL/TLS → **Origin Server → Create Certificate** (15 años, gratis). Guarda el certificado y la clave como `origin.pem` y `origin.key` en tu Escritorio **sin pegarlos en el chat**, y dímelo: los instalo en Caddy con HTTPS en el 443.
+La web ya corre en VPS 2 (`ssh vps`). Esta sección se conserva como referencia para revisar DNS o volver temporalmente a Vercel; no vuelvas a cambiar registros sin una necesidad operativa concreta.
+
+### 3.1 Modo SSL vigente y comprobaciones
+Cloudflare → `orunei.sbs` → **SSL/TLS → Overview**. Revisado el **4 de diciembre de 2026**: el modo es **Full** y la regla activa `VPS Services Full SSL` aplica Full a `panel`, `resolver`, `www` y el dominio raíz, en primer lugar.
+- **Flexible** → Cloudflare conecta con Caddy por HTTP en el puerto 80.
+- **Full** → Cloudflare conecta por HTTPS en el 443; acepta el certificado interno de Caddy aunque no sea de una CA pública.
+- **Full (strict)** → requiere un certificado válido para el dominio en Caddy, como un *Origin Certificate* de Cloudflare. No cambies a este modo hasta instalar y validar ese certificado.
+
+La vista del panel confirma **Full**, no `Full (strict)`. En una futura operación vuelve a comprobar la regla y el modo global antes de cambiarlos. La página de migraciones de Supabase no registra historial CLI, así que antes de añadir una migración nueva compara el esquema en vivo con `supabase/migrations/`.
 
 ### 3.2 Cambia el DNS
 Cloudflare → **DNS → Records** → edita el registro **`www`**:
@@ -95,7 +98,7 @@ Haz lo mismo con el registro raíz `orunei.sbs` si apunta a Vercel (tu regla `ap
 | --- | --- | --- |
 | **Monitor externo** | Worker de Cloudflare `orunei-monitor` (`deploy/monitor-worker/`) | Cada 5 min comprueba la web, la portada y el resolver **desde fuera**. Si fallan 2 veces seguidas avisa a Discord, y vuelve a avisar cuando se recuperan. Sigue funcionando aunque la VPS esté apagada. Estado en KV `orunei-monitor-state`. |
 | **Vigilante local** | VPS, `/etc/cron.d/orunei-watchdog` → `/opt/orunei-ops/vps-watchdog.sh` | Cada 5 min revisa `orunei-web`, el resolver, Redis, Caddy, disco (≥85 %), memoria (<150 MB libres) y que haya copia de Supabase de las últimas 30 h. Solo avisa cuando algo cambia. |
-| **Copia de Supabase** | VPS, `/etc/cron.d/orunei-backup` (04:20) → `/opt/orunei-ops/backup-supabase.mjs` | Exporta todas las tablas (PostgREST), las cuentas de Auth y una copia espejo de Storage en `/var/backups/orunei/` (`db/AAAA-MM-DD.json.gz`, ~7 MB/día). No borra copias antiguas. Registro: `/var/log/orunei-backup.log`; resumen: `last-backup.json`. |
+| **Copia diaria de Supabase** | VPS, `/etc/cron.d/orunei-backup` (04:20) → `/opt/orunei-ops/backup-supabase.mjs` | Exporta tablas y usuarios de Auth a `/var/backups/orunei/db/AAAA-MM-DD.json.gz`; además sincroniza `profile-media` a `storage/`. El resumen del 4/12/2026 reporta 51 tablas, 10 507 filas, 301 usuarios y 36 objetos en Storage. `downloaded: 3` significa tres objetos nuevos o cambiados en esa ejecución; los otros 33 existentes no se vuelven a bajar si su tamaño coincide. Se verificaron 36 archivos locales (28 MB). La copia de plataforma de Supabase no existe; la VPS es la copia operativa. No se ha ensayado una restauración. Registro: `/var/log/orunei-backup.log`; resumen: `last-backup.json`. |
 | **Copia en el PC** | `deploy\ops\pull-backups.ps1` | Baja a `Documentos\KAZE-copias` las copias que falten. Hazlo de vez en cuando (y antes de mudarte de VPS). |
 
 - **Webhook de Discord para los avisos** (uno solo para los dos vigilantes): créalo en un canal privado (Editar canal → Integraciones → Webhooks) y ejecuta `powershell -ExecutionPolicy Bypass -File deploy\ops\set-alert-webhook.ps1`. Lo pide oculto, lo guarda en `/etc/orunei-ops/alerts.env` (VPS) y como secreto del Worker, y manda un mensaje de prueba. **Sin webhook los vigilantes funcionan pero solo escriben en el log.**
@@ -115,12 +118,12 @@ Sigue la guía completa y actualizada: **[GUIA_MUDANZA_VPS.md](GUIA_MUDANZA_VPS.
 - **Memoria (22/11/2026):** la web se caía por OOM cada ~12 min. Con heap snapshots y pruebas de 600 fichas se vio que en Next 16.4 el **`partialPrefetching`** dejaba colgados los datos de cada página (~0,6 MB por ficha). Ahora está **desactivado**, la caché ISR en memoria está apagada (`cacheMaxMemorySize: 0`, las páginas siguen en disco y en Cloudflare) y `"use cache"` usa un gestor propio con tope real en bytes (`cache-handlers/use-cache-memory.cjs`). **No reactivar `partialPrefetching` ni quitar el gestor propio sin repetir la prueba de memoria.**
 - Redirecciones del servidor: usar `publicOrigin(req)` (`src/lib/public-origin.ts`), nunca `req.nextUrl.origin`: detrás de Caddy devuelve `https://localhost:3000`.
 - Desde Git Bash, los comandos `ssh vps '/opt/...'` necesitan `MSYS_NO_PATHCONV=1` delante; si no, Git Bash convierte `/opt/...` en una ruta de Windows. PowerShell no tiene ese problema.
-- **HTTPS de origen:** Caddy escucha también en 443 con certificado propio (`tls internal`). Para cifrar el tramo Cloudflare → VPS, en Cloudflare → Rules → Configuration Rules → `VPS Services Flexible SSL` cambia **SSL: Flexible → Full**. Para `Full (strict)` hace falta un *Origin Certificate* de Cloudflare (ver `deploy/Caddyfile.example`).
+- **HTTPS de origen:** Caddy escucha también en 443 con certificado interno (`tls internal`). La configuración confirmada en el panel el 4/12/2026 es **Full**, mediante la Configuration Rule `VPS Services Full SSL`; `Flexible` usa el puerto 80 y `Full (strict)` requiere un certificado de origen válido instalado en Caddy (ver `deploy/Caddyfile.example`). Vuelve a comprobar Cloudflare antes de cambiarlo.
 - Firewall: SSH (22) abierto; **80/443 solo desde los rangos de Cloudflare** (`/opt/orunei-web/bin/ufw-cloudflare.sh`, se actualiza cada lunes por `/etc/cron.d/orunei-ufw-cloudflare`). Entrar por la IP directa da timeout: así nadie puede saltarse Cloudflare.
 - **Avisos de episodios nuevos:** `/etc/cron.d/orunei-episodes` llama cada 30 min a `POST /api/cron/episodes` (por 127.0.0.1, con `CRON_SECRET` del `.env`, generado por el bootstrap). Prueba sin enviar nada: `?dryRun=1&window=1440`.
   - **Discord (opcional):** en tu servidor de Discord → ajustes del canal → Integraciones → Webhooks → *Nuevo webhook* → copiar URL. Añádela a `/opt/orunei-web/shared/.env` como `DISCORD_EPISODES_WEBHOOK_URL=...` y reinicia (`systemctl restart orunei-web`). Publicará los estrenos populares con su portada.
   - **Avisos push en el navegador (web):** cada usuario los activa desde la campana de notificaciones. Las suscripciones se guardan en el **Redis de la VPS** (`kaze:push:u:<userId>`), no en Supabase; el navegador las reenvía en cada visita, así que si Redis se vacía se recuperan solas. Necesita en `shared/.env`: `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY` y `VAPID_SUBJECT=https://www.orunei.sbs` (sin ellas el botón no aparece). El cron de episodios envía el push junto con la notificación. Código: `src/lib/push/`, `src/app/api/push/route.ts`, `public/sw.js`.
 - Logros: la migración `supabase/migrations/20261122000000_more_achievements.sql` ya está aplicada en producción (20 logros).
 - No se tocaron `kaze-resolver`, `panbot`, Redis, CasaOS, Docker ni Samba.
-- **Reparto de trozos de video (23/11/2026):** el Worker `orunei-stream` manda 1 de cada 2 segmentos de cada playlist a la VPS (`https://resolver.orunei.sbs/api/stream/seg`), para no gastar su límite gratis de 100.000 peticiones al día. Los enlaces van firmados (HMAC del host + caducidad de 6 h) con la clave `/opt/kaze-resolver/.segment-key`, que es la misma que el secreto `SEGMENT_SIGNING_KEY` del Worker (el otro secreto es `VPS_SEGMENT_BASE`). Si el resolver no responde a `/health`, el Worker deja de repartir solo. Código: `deploy/resolver/segment-proxy.js` (en la VPS, `/opt/kaze-resolver/segment-proxy.js`) y `deploy/cloudflare-worker/orunei-stream-worker.js`. Publicar el Worker: `npx wrangler deploy orunei-stream-worker.js --name orunei-stream --compatibility-date 2024-01-01 --keep-vars`.
-- **Tráfico (24/11/2026):** `vnstat` instalado en la VPS (servicio `vnstat`). Ver con `ssh vps "vnstat -d 7; vnstat -m"`. Desde el reparto de video, la VPS envía ~25–35 GB/día (~1 TB/mes): vigilar la cuota de transferencia del plan.
+- **Reparto de trozos de video (23/11/2026):** por defecto, el Worker `orunei-stream` reparte 50 % de los segmentos a la VPS (`https://resolver.orunei.sbs/api/stream/seg`) y 50 % los sirve desde Cloudflare. `VPS_SEGMENT_WEIGHT` permite ajustar el porcentaje enviado a la VPS. Los enlaces van firmados (HMAC del host + caducidad de 6 h) con la clave `/opt/kaze-resolver/.segment-key`, igual al secreto `SEGMENT_SIGNING_KEY` del Worker; `VPS_SEGMENT_BASE` debe ser el endpoint HTTPS de la VPS. Si el resolver no responde a `/health`, el Worker deja de repartir y sirve todo él solo. Código: `deploy/resolver/segment-proxy.js` (en la VPS, `/opt/kaze-resolver/segment-proxy.js`) y `deploy/cloudflare-worker/orunei-stream-worker.js`. Publicar el Worker: `npx wrangler deploy orunei-stream-worker.js --name orunei-stream --compatibility-date 2024-01-01 --keep-vars`.
+- **Tráfico (dato histórico del 24/11/2026):** entonces se anotó `vnstat` instalado y un envío de ~25–35 GB/día. En la revisión del **4/12/2026**, `vnstat` no se encontró en el PATH y tampoco existe `vnstat.service`; por ahora no uses ese comando como monitor actual. Verifica la cuota en el panel del proveedor o instala/configura un medidor antes de basarte en estadísticas nuevas.

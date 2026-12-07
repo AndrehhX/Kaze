@@ -4,6 +4,8 @@
 > Decisiones tomadas: se mantienen CasaOS/Docker/Samba (no hace falta liberar RAM), se mantiene Node 22 (el resolver y el bot ya lo usan) y el DNS se cambia en cuanto sea posible, porque la cuenta de Vercel llegó al tope de ISR Writes.
 > Objetivo: servir `www.orunei.sbs` desde una VPS con costo fijo, detrás de Cloudflare, y poder **cambiar de VPS en minutos** (la actual dura 1 mes).
 
+> **Plan histórico:** la migración descrita aquí ya se completó y algunos pasos/configuraciones de este plan fueron reemplazados. Para el estado actual y la operación diaria, sigue [`DEPLOY_VPS.md`](DEPLOY_VPS.md); la web de producción corre como servicio systemd `orunei-web`, mientras `kaze-resolver` y PanBot se gestionan con PM2. No ejecutes este plan como procedimiento de despliegue.
+
 ## 1. Veredicto
 
 **Sí cabe, y con margen**, con tres condiciones:

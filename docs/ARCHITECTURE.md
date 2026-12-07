@@ -21,7 +21,7 @@ Supabase ────────────┴─ Postgres + RLS + triggers + 
 
 ### Rendering (Next.js 16, Cache Components)
 
-- `cacheComponents` and `partialPrefetching` are on. AniList reads are `"use cache"` functions with `cacheLife` profiles (`src/lib/anilist/service.ts`), so the home page and `/discover` prerender into the static shell and AniList sees a handful of requests per hour, not per visitor.
+- `cacheComponents` is enabled, but `partialPrefetching` is deliberately disabled in `next.config.ts`: it retained page data and caused memory pressure on the 2 GB production VPS. AniList reads are `"use cache"` functions with `cacheLife` profiles (`src/lib/anilist/service.ts`). The bounded `use cache` handler lives in `cache-handlers/use-cache-memory.cjs`; do not re-enable partial prefetching without repeating the memory check.
 - Anything that reads runtime data (`params`, `searchParams`, cookies) sits behind a `Suspense` boundary or `loading.tsx`, giving every route a skeleton.
 - Navigation chrome never waits for runtime data: `PathnameSync` (in its own Suspense boundary) mirrors `usePathname()` into a store, so the header and mobile bar render immediately and only the active highlight streams in.
 - The theme is applied by an inline script in `<head>` before first paint (`themeBootScript`), so there is no flash of the wrong theme.
@@ -38,7 +38,7 @@ Supabase ────────────┴─ Postgres + RLS + triggers + 
 | Data | Guest | Signed in |
 | --- | --- | --- |
 | Library, collections | `localStorage` (`kaze:library`) | `anime_library_entries`, `library_notes` (private), `anime_collections`, `collection_items` |
-| Watch progress | `kaze:progress` | `watch_progress` (throttled writes, flushed on pause/hide/unload) |
+| Watch progress | `kaze:progress` | `watch_progress` (coalesced write at most every 30 s; flushed on pause/end/hide/unload) |
 | Settings & theme | `kaze:settings` + `kaze:theme` | `user_settings` (debounced, newest-wins) |
 | Not-interested list | `kaze:local` | `recommendation_preferences` |
 | Achievements, seasonal goal | computed / `localStorage` | `user_achievements`, `seasonal_goals` |
