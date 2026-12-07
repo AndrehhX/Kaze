@@ -164,7 +164,7 @@ async function syncRoles(member, link) {
     if (sr) want.add(sr.id);
     const fr = sup?.founder && roleByName(guild, ROLE_FOUNDER);
     if (fr) want.add(fr.id);
-    managed.push(...[1, 2, 3].map((t) => roleByName(guild, SUPPORT[t].role)), roleByName(guild, ROLE_FOUNDER));
+    managed.push(...[...[1, 2, 3].map((t) => roleByName(guild, SUPPORT[t].role)), roleByName(guild, ROLE_FOUNDER)].filter(Boolean));
   }
   for (const r of managed) {
     const has = member.roles.cache.has(r.id);
