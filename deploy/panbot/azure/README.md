@@ -109,12 +109,15 @@ Deja la VPS con PanBot parado unos días antes de borrar nada.
 ## 5. Backups
 
 ```powershell
-ssh panbot@$ip "sudo install -m 755 /opt/panbot/azure/backup-state.sh /usr/local/bin/panbot-backup"
-ssh panbot@$ip "sudo crontab -u panbot -e"   # añade: 0 4 * * * /usr/local/bin/panbot-backup
+ssh panbot-azure "sudo install -m 755 /opt/panbot/azure/backup-state.sh /usr/local/bin/panbot-backup"
+ssh panbot-azure "sudo mkdir -p /var/backups/panbot && sudo chown panbot:panbot /var/backups/panbot"
+ssh panbot-azure "sudo -u panbot crontab -l 2>/dev/null | grep -q panbot-backup || (sudo -u panbot crontab -l 2>/dev/null; echo '0 4 * * * /usr/local/bin/panbot-backup >> /var/backups/panbot-backup.log 2>&1') | sudo -u panbot crontab -"
+ssh panbot-azure "sudo -u panbot /usr/local/bin/panbot-backup"   # prueba real
 ```
 
-Guarda los `.tgz` en `/var/backups/panbot`. Si quieres copia fuera de la VM,
-súbelos a Blob con `azcopy` o desde tu PC con `scp`.
+Guarda `.tgz` (permisos 600, 14 días) en `/var/backups/panbot`. El cron corre
+como `panbot`, así que esa carpeta tiene que ser suya. Si quieres copia fuera de
+la VM, súbelos a Blob con `azcopy` o desde tu PC con `scp`.
 
 ## Notas
 

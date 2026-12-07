@@ -11,11 +11,13 @@ mkdir -p "$DEST"
 STAMP="$(date +%Y%m%d-%H%M%S)"
 
 # Solo estado; los secretos y las dependencias no se copian.
+# Sin `|| true`: si tar falla (por ejemplo, permisos), el cron debe avisar.
 tar -C "$SRC" -czf "$DEST/state-$STAMP.tgz" \
   --exclude='node_modules' \
   --exclude='.env' \
   --exclude='*.log' \
-  . 2>/dev/null || true
+  .
+chmod 600 "$DEST/state-$STAMP.tgz"
 
 find "$DEST" -type f -name 'state-*.tgz' -mtime +"$KEEP_DAYS" -delete
 echo "backup: $DEST/state-$STAMP.tgz"
