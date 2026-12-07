@@ -7,6 +7,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { useAuth } from "@/stores/auth";
 import { Avatar } from "@/components/shell/user-menu";
+import { useMySupport, type MySupport } from "./use-supporter";
 import { cn } from "@/lib/utils";
 import { useNow } from "@/lib/hooks";
 import { CURRENT_POLL, FOUNDER_LIMIT, KOFI_MEMBERSHIP_URL, KOFI_URL, MONTHLY_COSTS, MONTHLY_GOAL, TIERS, TIER_LEVELS, type TierLevel } from "@/lib/support/tiers";
@@ -19,7 +20,6 @@ type Stats = {
   wall: { username: string; display_name: string; avatar_url: string | null; tier: number; founder: boolean; active: boolean }[];
   poll: { id: string; tally: Record<string, number> };
 };
-type Me = { supporter: { tier: number; expires_at: string | null; founder: boolean; show_on_wall: boolean } | null; activeTier: 0 | TierLevel; vote: string | null };
 
 const MESES = ["enero", "febrero", "marzo", "abril", "mayo", "junio", "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre"];
 const usd = (n: number) => `${n.toLocaleString("es", { minimumFractionDigits: n % 1 ? 2 : 0, maximumFractionDigits: 2 })} US$`;
@@ -32,14 +32,7 @@ export function SupportPage() {
   const qc = useQueryClient();
 
   const stats = useQuery({ queryKey: ["support-stats"], queryFn: async () => (await fetch("/api/support/stats")).json() as Promise<Stats>, staleTime: 60_000 });
-  const me = useQuery({
-    queryKey: ["support-me"],
-    enabled: signedIn,
-    queryFn: async () => {
-      const r = await fetch("/api/support/me");
-      return r.ok ? ((await r.json()) as Me) : null;
-    },
-  });
+  const me = useMySupport();
 
   const s = stats.data;
   const goal = s?.goal ?? MONTHLY_GOAL;
@@ -277,7 +270,7 @@ function ClaimForm({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Poll({ stats, me, onVoted }: { stats: Stats | undefined; me: Me | null; onVoted: () => void }) {
+function Poll({ stats, me, onVoted }: { stats: Stats | undefined; me: MySupport | null; onVoted: () => void }) {
   const [busy, setBusy] = useState<string | null>(null);
   const [voted, setVoted] = useState<string | null>(null);
   const tally = stats?.poll.tally ?? {};

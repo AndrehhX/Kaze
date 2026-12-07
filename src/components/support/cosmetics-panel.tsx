@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueryClient } from "@tanstack/react-query";
 import { Lock } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -9,24 +9,16 @@ import { useAuth } from "@/stores/auth";
 import { Avatar } from "@/components/shell/user-menu";
 import { Panel, Switch } from "@/components/settings/panels";
 import { SupporterBadges, SupporterName } from "./supporter-name";
+import { useMySupport } from "./use-supporter";
 import { cn } from "@/lib/utils";
 import { COMMENT_FRAMES, NAME_COLORS, NAME_GRADIENTS, PROFILE_EFFECTS, SUPPORTER_FRAMES, TIERS, type Equipped, type TierLevel } from "@/lib/support/tiers";
-
-type Me = { supporter: { tier: number; expires_at: string | null; founder: boolean; show_on_wall: boolean; equipped: Equipped } | null; activeTier: 0 | TierLevel };
 
 /** Ajustes → Apoyo: elegir los cosméticos de quien apoya (el servidor vuelve a comprobar el nivel al guardar). */
 export function SupportCosmeticsPanel() {
   const status = useAuth((s) => s.status);
   const profile = useAuth((s) => s.profile);
   const qc = useQueryClient();
-  const me = useQuery({
-    queryKey: ["support-me"],
-    enabled: status === "signed-in",
-    queryFn: async () => {
-      const r = await fetch("/api/support/me");
-      return r.ok ? ((await r.json()) as Me) : null;
-    },
-  });
+  const me = useMySupport();
   const [eq, setEq] = useState<Equipped>({});
   const [wall, setWall] = useState(true);
   const [busy, setBusy] = useState(false);

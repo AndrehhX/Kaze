@@ -25,8 +25,14 @@ export async function POST(req: NextRequest) {
   } catch {
     payload = null;
   }
-  if (!payload) return NextResponse.json({ error: "Cuerpo no válido" }, { status: 400 });
-  if (!validKofiToken(payload.verification_token)) return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  if (!payload) {
+    console.warn("[kaze] kofi webhook 400: payload inválido", req.headers.get("content-type"));
+    return NextResponse.json({ error: "Cuerpo no válido" }, { status: 400 });
+  }
+  if (!validKofiToken(payload.verification_token)) {
+    console.warn("[kaze] kofi webhook 401: token no coincide", { type: payload.type ?? null, hasToken: Boolean(payload.verification_token) });
+    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  }
   try {
     const result = await handleKofiPayment(payload);
     return NextResponse.json(result, { headers: { "Cache-Control": "no-store" } });

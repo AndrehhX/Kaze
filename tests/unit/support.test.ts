@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { json } from "@/lib/api-response";
 import { activeTier, computeStatus, parseEquipped, tierFromAmount, tierFromName, usernameFromMessage, validateEquip, visibleCosmetics } from "@/lib/support/tiers";
 
 const DAY = 86_400_000;
@@ -74,5 +75,15 @@ describe("Apoya KAZE: cosméticos", () => {
     expect(visibleCosmetics({ tier: 2, expires_at: future, founder: false, equipped }, NOW)).toEqual({ nameColor: "menta", avatarFrame: "kz-luna" });
     expect(visibleCosmetics({ tier: 3, expires_at: future, founder: false, equipped }, NOW)).toEqual({ nameGradient: "aurora", avatarFrame: "kz-luna" });
     expect(visibleCosmetics({ tier: 3, expires_at: ago(1), founder: true, equipped }, NOW)).toEqual({});
+  });
+
+  it("json() adds CDN no-store headers on private/no-store responses so Cloudflare never caches user state", () => {
+    const priv = json({ supporter: null }, { cache: "private, no-store" });
+    expect(priv.headers.get("Cache-Control")).toBe("private, no-store");
+    expect(priv.headers.get("CDN-Cache-Control")).toBe("no-store");
+    expect(priv.headers.get("Cloudflare-CDN-Cache-Control")).toBe("no-store");
+
+    const pub = json({ raised: 2 }, { cache: "public, max-age=60, s-maxage=120" });
+    expect(pub.headers.get("CDN-Cache-Control")).toBeNull();
   });
 });
