@@ -1,6 +1,6 @@
 import "server-only";
 import { cacheLife, cacheTag } from "next/cache";
-import { anilistRequest } from "./client";
+import { AniListError, anilistRequest } from "./client";
 import {
   BROWSE_QUERY,
   CHARACTER_QUERY,
@@ -14,7 +14,21 @@ import {
   SUGGEST_QUERY,
 } from "./queries";
 import type { AiringItem, BrowseParams, Character, HomeData, MediaCard, MediaDetail, MediaHero, MediaSeason, PageInfo } from "./types";
+import { BoundedTtlCache } from "@/lib/bounded-cache";
 import { seasonOf } from "@/lib/utils";
+
+const MEDIA_CARD_TTL_MS = 12 * 3600_000;
+const mediaCardCache = new BoundedTtlCache<number, MediaCard>(1000, MEDIA_CARD_TTL_MS);
+
+function warmMediaCards(cards: readonly MediaCard[]): void {
+  for (const m of cards) {
+    if (m && typeof m.id === "number") mediaCardCache.set(m.id, m);
+  }
+}
+
+export function _resetMediaServiceForTests(): void {
+  mediaCardCache.clear();
+}
 
 /* All public reads are cached server-side so AniList sees a handful of requests per hour, not per visitor. */
 
@@ -36,6 +50,14 @@ export async function getHomeData(): Promise<HomeData> {
   };
   const d = await anilistRequest<R>(HOME_QUERY, { season, year, from: nowSec - 3 * 86400, to: nowSec });
   const seen = new Set<number>();
+  warmMediaCards([
+    ...d.trending.media,
+    ...d.season.media,
+    ...d.top.media,
+    ...d.gems.media,
+    ...d.upcoming.media,
+    ...d.favourites.media,
+  ]);
   const recent = d.recent.airingSchedules.filter((a) => {
     if (!a.media || a.media.isAdult || seen.has(a.media.id)) return false;
     seen.add(a.media.id);
@@ -83,31 +105,31 @@ export function browseVariables(p: BrowseParams) {
 type BrowseResult = { pageInfo: PageInfo; media: MediaCard[] };
 
 /**
- * Búsquedas libres (`search`) casi nunca se repiten: guardarlas en caché solo genera
- * ISR Writes que no se reutilizan. Van sin caché de servidor; la respuesta HTTP de
+ * BÃºsquedas libres (`search`) casi nunca se repiten: guardarlas en cachÃ© solo genera
+ * ISR Writes que no se reutilizan. Van sin cachÃ© de servidor; la respuesta HTTP de
  * /api/anilist/browse ya lleva Cache-Control para la CDN (Cloudflare / Vercel Edge).
  */
 export async function browseMedia(params: BrowseParams): Promise<BrowseResult> {
-  if (params.search) return browseMediaUncached(params, false);
-  return browseMediaCached(params);
+  const normalizedSearch = params.search?.trim().replace(/\s+/g, " ") || undefined;
+  const clean = normalizedSearch === params.search ? params : { ...params, search: normalizedSearch };
+  if (clean.search || clean.studio) return browseMediaUncached(clean, false, "interactive");
+  return browseMediaUncached(clean, true, "background");
 }
 
-async function browseMediaCached(params: BrowseParams): Promise<BrowseResult> {
-  "use cache";
-  cacheLife("days");
-  cacheTag("anilist:browse");
-  return browseMediaUncached(params, true);
-}
-
-async function browseMediaUncached(params: BrowseParams, persist: boolean): Promise<BrowseResult> {
+async function browseMediaUncached(
+  params: BrowseParams,
+  persist: boolean,
+  priority: "interactive" | "background" = "background",
+): Promise<BrowseResult> {
   if (params.studio) {
     type S = { Studio: { id: number; name: string; media: { pageInfo: PageInfo; nodes: MediaCard[] } } | null };
-    const s = await anilistRequest<S>(STUDIO_SEARCH_QUERY, { search: params.studio, page: params.page ?? 1, perPage: params.perPage ?? 24 }, { persist });
+    const s = await anilistRequest<S>(STUDIO_SEARCH_QUERY, { search: params.studio, page: params.page ?? 1, perPage: params.perPage ?? 24 }, { persist, priority });
     if (!s.Studio) return { pageInfo: { total: 0, currentPage: 1, lastPage: 1, hasNextPage: false, perPage: 24 }, media: [] };
     return { pageInfo: s.Studio.media.pageInfo, media: s.Studio.media.nodes.filter((m) => !m.isAdult) };
   }
   type R = { Page: { pageInfo: PageInfo; media: MediaCard[] } };
-  const d = await anilistRequest<R>(BROWSE_QUERY, browseVariables(params), { persist });
+  const d = await anilistRequest<R>(BROWSE_QUERY, browseVariables(params), { persist, priority });
+  warmMediaCards(d.Page.media);
   return d.Page;
 }
 
@@ -118,14 +140,15 @@ export type Suggestion = Pick<MediaCard, "id" | "title" | "format" | "seasonYear
 const suggestMemoryCache = new Map<string, { expires: number; data: Suggestion[] }>();
 
 export async function suggestMedia(search: string): Promise<Suggestion[]> {
-  const key = search.trim().toLowerCase();
+  const key = search.trim().replace(/\s+/g, " ").toLowerCase();
+  if (key.length < 2) return [];
   const cached = suggestMemoryCache.get(key);
   if (cached && cached.expires > Date.now()) {
     return cached.data;
   }
   type R = { Page: { media: Suggestion[] } };
-  // Autocompletado: cada letra es una consulta distinta → no escribir en la Data Cache.
-  const d = await anilistRequest<R>(SUGGEST_QUERY, { search: key }, { persist: false });
+  // Autocompletado: cada letra es una consulta distinta â†’ no escribir en la Data Cache.
+  const d = await anilistRequest<R>(SUGGEST_QUERY, { search: key }, { persist: false, cacheTtlSeconds: 6 * 3600, priority: "interactive" });
   if (suggestMemoryCache.size > 200) {
     const firstKey = suggestMemoryCache.keys().next().value;
     if (firstKey) suggestMemoryCache.delete(firstKey);
@@ -136,11 +159,12 @@ export async function suggestMedia(search: string): Promise<Suggestion[]> {
 
 export async function getMediaDetail(id: number): Promise<MediaDetail | null> {
   "use cache";
-  // "days": define cada cuánto se regeneran /anime/[id] y /anime/[id]/episodes (antes cada hora).
+  // "days": define cada cuÃ¡nto se regeneran /anime/[id] y /anime/[id]/episodes (antes cada hora).
   cacheLife("days");
   cacheTag(`anilist:media:${id}`);
   try {
     const d = await anilistRequest<{ Media: MediaDetail | null }>(DETAIL_QUERY, { id });
+    if (d.Media) warmMediaCards([d.Media]);
     return d.Media;
   } catch (err) {
     if ((err as { status?: number }).status === 404) return null;
@@ -166,11 +190,30 @@ export async function getRecommendationsFor(id: number) {
 }
 
 export async function getMediaBatch(ids: number[]): Promise<MediaCard[]> {
-  "use cache";
-  cacheLife("days");
-  if (!ids.length) return [];
-  const d = await anilistRequest<{ Page: { media: MediaCard[] } }>(MEDIA_BATCH_QUERY, { ids: ids.slice(0, 50) });
-  return d.Page.media;
+  const unique = [...new Set(ids.filter((id) => Number.isInteger(id) && id > 0))].slice(0, 50);
+  if (!unique.length) return [];
+
+  const byId = new Map<number, MediaCard>();
+  const missing: number[] = [];
+  for (const id of unique) {
+    const hit = mediaCardCache.get(id);
+    if (hit) byId.set(id, hit);
+    else missing.push(id);
+  }
+
+  if (missing.length > 0) {
+    missing.sort((a, b) => a - b);
+    try {
+      const d = await anilistRequest<{ Page: { media: MediaCard[] } }>(MEDIA_BATCH_QUERY, { ids: missing });
+      warmMediaCards(d.Page.media);
+      for (const m of d.Page.media) byId.set(m.id, m);
+    } catch (err) {
+      const isRateLimit = (err instanceof AniListError && err.status === 429) || /rate limit|429/i.test((err as Error)?.message ?? "");
+      if (!(isRateLimit && byId.size > 0)) throw err;
+    }
+  }
+
+  return unique.map((id) => byId.get(id)).filter((m): m is MediaCard => Boolean(m));
 }
 
 export async function getCharacter(id: number): Promise<Character | null> {
@@ -201,6 +244,7 @@ export async function getSeason(season: MediaSeason, year: number, page = 1) {
   cacheLife("days");
   type R = { Page: { pageInfo: PageInfo; media: MediaCard[] } };
   const d = await anilistRequest<R>(BROWSE_QUERY, browseVariables({ season, year, sort: "POPULARITY_DESC", perPage: 50, page }));
+  warmMediaCards(d.Page.media);
   return d.Page;
 }
 
@@ -220,8 +264,8 @@ export type ScheduleItem = {
 };
 
 /**
- * Episodios que se emiten desde hace 12 h hasta dentro de 8 días (cubre todas las zonas
- * horarias de LatAm/España; el cliente agrupa por día local). Caché de 1 hora en servidor.
+ * Episodios que se emiten desde hace 12 h hasta dentro de 8 dÃ­as (cubre todas las zonas
+ * horarias de LatAm/EspaÃ±a; el cliente agrupa por dÃ­a local). CachÃ© de 1 hora en servidor.
  */
 export async function getWeeklySchedule(): Promise<ScheduleItem[]> {
   "use cache";

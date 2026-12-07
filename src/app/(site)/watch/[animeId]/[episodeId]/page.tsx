@@ -16,7 +16,7 @@ export function generateStaticParams() {
 
 export async function generateMetadata({ params }: PageProps<"/watch/[animeId]/[episodeId]">): Promise<Metadata> {
   const { animeId, episodeId } = await params;
-  const found = await resolveSeries(animeId);
+  const found = await resolveSeries(animeId).catch(() => null);
   const ep = found?.series.episodes.find((e) => e.id === episodeId);
   const seriesTitle = found?.series.title ?? "Anime";
   const epText = ep ? `Episodio ${ep.number} - ${ep.title}` : `Episodio ${episodeId}`;
@@ -95,7 +95,17 @@ async function CachedWatchBody({ animeId, episodeId }: { animeId: string; episod
 
 export default async function WatchPage({ params }: PageProps<"/watch/[animeId]/[episodeId]">) {
   const { animeId, episodeId } = await params;
-  const body = await CachedWatchBody({ animeId, episodeId });
-  if (!body) notFound();
-  return body;
+  try {
+    const body = await CachedWatchBody({ animeId, episodeId });
+    if (!body) notFound();
+    return body;
+  } catch {
+    // Si AniList falla temporalmente (p. ej. 429), no se cachea un falso "no licenciado":
+    // montamos el reproductor directamente para que cargue vía kaze-resolver en la VPS.
+    const id = Number.parseInt(animeId, 10);
+    if (Number.isInteger(id) && id > 0 && String(id) === animeId) {
+      return <WatchClient seriesId={animeId} episodeId={episodeId} />;
+    }
+    notFound();
+  }
 }

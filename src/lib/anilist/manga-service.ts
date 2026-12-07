@@ -40,10 +40,21 @@ export async function getMangaHome(): Promise<MangaHomeData> {
 }
 
 export async function browseManga(params: MangaBrowseParams): Promise<MangaPage> {
+  const normalizedSearch = params.search?.trim().replace(/\s+/g, " ") || undefined;
+  const clean = normalizedSearch === params.search ? params : { ...params, search: normalizedSearch };
+  if (clean.search || clean.author) return browseMangaUncached(clean, false, "interactive");
+  return browseMangaUncached(clean, true, "background");
+}
+
+async function browseMangaUncached(
+  params: MangaBrowseParams,
+  persist: boolean,
+  priority: "interactive" | "background" = "background",
+): Promise<MangaPage> {
   if (params.author) {
     type S = { Staff: { staffMedia: { pageInfo: PageInfo; nodes: MangaCard[] } } | null };
     try {
-      const s = await anilistRequest<S>(MANGA_STAFF_SEARCH_QUERY, { search: params.author, page: params.page ?? 1, perPage: Math.min(params.perPage ?? 24, 50) });
+      const s = await anilistRequest<S>(MANGA_STAFF_SEARCH_QUERY, { search: params.author, page: params.page ?? 1, perPage: Math.min(params.perPage ?? 24, 50) }, { persist, priority });
       if (!s.Staff) return { pageInfo: EMPTY_PAGE, media: [] };
       return { pageInfo: s.Staff.staffMedia.pageInfo, media: safe(s.Staff.staffMedia.nodes) };
     } catch (err) {
@@ -51,7 +62,7 @@ export async function browseManga(params: MangaBrowseParams): Promise<MangaPage>
       throw err;
     }
   }
-  const d = await anilistRequest<{ Page: MangaPage }>(MANGA_BROWSE_QUERY, mangaBrowseVariables(params));
+  const d = await anilistRequest<{ Page: MangaPage }>(MANGA_BROWSE_QUERY, mangaBrowseVariables(params), { persist, priority });
   return { pageInfo: d.Page.pageInfo, media: safe(d.Page.media) };
 }
 
@@ -71,11 +82,12 @@ export type MangaSuggestion = {
 const suggestCache = new Map<string, { expires: number; data: MangaSuggestion[] }>();
 
 export async function suggestManga(search: string): Promise<MangaSuggestion[]> {
-  const key = search.trim().toLowerCase();
+  const key = search.trim().replace(/\s+/g, " ").toLowerCase();
+  if (key.length < 2) return [];
   const hit = suggestCache.get(key);
   if (hit && hit.expires > Date.now()) return hit.data;
-  // Autocompletado: no escribir en la Data Cache (cada letra = ISR Write).
-  const d = await anilistRequest<{ Page: { media: MangaSuggestion[] } }>(MANGA_SUGGEST_QUERY, { search: key }, { persist: false });
+  // Autocompletado: Redis + memoria, sin Data Cache de Next (cada letra sería un archivo/ISR Write).
+  const d = await anilistRequest<{ Page: { media: MangaSuggestion[] } }>(MANGA_SUGGEST_QUERY, { search: key }, { persist: false, cacheTtlSeconds: 6 * 3600, priority: "interactive" });
   if (suggestCache.size > 200) {
     const first = suggestCache.keys().next().value;
     if (first) suggestCache.delete(first);

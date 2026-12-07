@@ -17,6 +17,7 @@ import {
 } from "@/components/home/sections";
 import { BecauseYouLoved, ContinueWatching, FavoriteGenres, FriendsAreWatching, LibraryNudge, RecommendedForYou } from "@/components/home/personal";
 import { RailSkeleton } from "@/components/anime/skeletons";
+import { AdsterraBanner } from "@/components/ads/adsterra-banner";
 import { SEASONS } from "@/lib/anilist/browse-params";
 
 export const metadata: Metadata = { alternates: { canonical: "/" } };
@@ -53,8 +54,7 @@ async function HomeContent() {
       <LibraryNudge />
       <RailSection id="trending-h" title="Tendencias del momento" jp="急上昇" kicker="Ahora mismo en AniList" media={d.trending} ranked href="/discover?sort=TRENDING_DESC" />
       <SeasonBento media={d.season} season={d.seasonInfo.season} year={d.seasonInfo.year} />
-      <div className="container-k my-8">
-      </div>
+      <AdsterraBanner />
       <RecommendedForYou pool={pool} />
       <RecentlyReleased items={d.recent} />
       <TopRatedEditorial media={d.top} />

@@ -21,7 +21,13 @@ export function Providers({ children }: { children: ReactNode }) {
             staleTime: 5 * 60_000,
             gcTime: 60 * 60_000,
             refetchOnWindowFocus: false,
-            retry: (count, err) => count < 2 && (err as { status?: number }).status !== 404,
+            retry: (count, err) => {
+              const status = (err as { status?: number }).status;
+              if (status === 400 || status === 401 || status === 403 || status === 404 || status === 429 || status === 503) {
+                return false;
+              }
+              return count < 1;
+            },
           },
         },
       }),

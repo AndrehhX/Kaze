@@ -4,7 +4,7 @@ import { parseBrowseParams } from "@/lib/anilist/browse-params";
 import { errorResponse, json, limitOrNull } from "@/lib/api-response";
 
 export async function GET(req: NextRequest) {
-  const limited = limitOrNull(req, "browse", 90);
+  const limited = limitOrNull(req, "browse", 45);
   if (limited) return limited;
   try {
     const params = parseBrowseParams(req.nextUrl.searchParams);

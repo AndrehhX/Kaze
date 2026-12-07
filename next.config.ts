@@ -8,7 +8,7 @@ const supabaseWs = supabaseOrigin.replace(/^http/, "ws");
 const csp = [
   "default-src 'self'",
   // Next.js injects inline bootstrap scripts; the theme script is inline too.
-  `script-src 'self' 'unsafe-inline' https://cloud.umami.is https://static.cloudflareinsights.com${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline' https://cloud.umami.is https://static.cloudflareinsights.com https://bauval.org${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   `img-src 'self' data: blob: https: https://s4.anilist.co https://img1.ak.crunchyroll.com https://img.anili.st https://i.ytimg.com ${supabaseOrigin}`.trim(),
   "font-src 'self' data:",
@@ -90,7 +90,7 @@ const nextConfig: NextConfig = {
             type: "header",
             key: "user-agent",
             value:
-              ".*(?:GoogleOther|Google-Extended|ElevenlabsCrawler|SERankingBacklinksBot|AhrefsBot|SemrushBot|MJ12bot|DotBot|Bytespider|GPTBot|ChatGPT-User|OAI-SearchBot|ClaudeBot|anthropic-ai|CCBot|Amazonbot|PetalBot|BLEXBot|DataForSeoBot|PerplexityBot|Meta-ExternalAgent|FacebookBot|YandexBot|Baiduspider|Sogou|Scrapy|SeekportBot|Barkrowler|ZoominfoBot).*",
+              ".*(?:GoogleOther|Google-Extended|ElevenlabsCrawler|SERankingBacklinksBot|AhrefsBot|SemrushBot|MJ12bot|DotBot|Bytespider|GPTBot|ChatGPT-User|OAI-SearchBot|ClaudeBot|Claude-SearchBot|Claude-User|anthropic-ai|CCBot|Amazonbot|Amzn-SearchBot|PetalBot|BLEXBot|DataForSeoBot|PerplexityBot|Perplexity-User|Meta-ExternalAgent|Meta-ExternalFetcher|meta-webindexer|FacebookBot|Applebot-Extended|DuckAssistBot|cohere-ai|Diffbot|ImagesiftBot|omgili|YandexBot|Baiduspider|Sogou|Scrapy|SeekportBot|Barkrowler|ZoominfoBot).*",
           },
         ],
         destination: "/robots.txt",
@@ -166,12 +166,7 @@ const nextConfig: NextConfig = {
           { key: "Cache-Control", value: "public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400" },
         ],
       },
-      {
-        source: "/api/anilist/:path*",
-        headers: [
-          { key: "Cache-Control", value: "public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400" },
-        ],
-      },
+      // Nota: /api/anilist/:path* define Cache-Control por ruta en 200 OK para nunca cachear errores 4xx/5xx ni 429/503.
       {
         source: "/ads/:path*",
         headers: [

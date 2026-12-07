@@ -25,6 +25,12 @@ export async function GET(req: NextRequest) {
   url.searchParams.set("response_type", "code");
   url.searchParams.set("state", state);
   const res = NextResponse.redirect(url);
-  res.cookies.set(STATE_COOKIE, `${state}.${user.id}`, { httpOnly: true, secure: req.nextUrl.protocol === "https:", sameSite: "lax", path: "/api/integrations/anilist", maxAge: 600 });
+  res.cookies.set(STATE_COOKIE, `${state}.${user.id}`, {
+    httpOnly: true,
+    secure: publicOrigin(req).startsWith("https://"),
+    sameSite: "lax",
+    path: "/api/integrations/anilist",
+    maxAge: 600,
+  });
   return res;
 }

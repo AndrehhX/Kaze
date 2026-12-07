@@ -24,7 +24,7 @@ export async function GET(req: Request, ctx: { params: Promise<{ id: string }> }
   const id = parseId((await ctx.params).id);
   if (!id) return json({ error: "Invalid id" }, { status: 400 });
   try {
-    const d = await anilistRequest<Res>(QUERY, { id }, { persist: false });
+    const d = await anilistRequest<Res>(QUERY, { id }, { persist: false, cacheTtlSeconds: 300, staleTtlSeconds: 3600 });
     const m = d.Media;
     if (!m || m.isAdult) return json({ error: "Not found" }, { status: 404 });
     return json({ status: m.status, next: m.nextAiringEpisode }, { cache: "public, max-age=300, s-maxage=900, stale-while-revalidate=3600" });
