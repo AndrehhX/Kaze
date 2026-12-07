@@ -537,7 +537,9 @@ let afkPlayer = null;
 // Vida ligera (presence.mjs): solo se desmutea la conexión AFK si va a sonar.
 const PRESENCE_SOUND_ACTIVE = process.env.PRESENCE_ENABLED === "1" && process.env.PRESENCE_SOUND === "1";
 
-/** Suena un chirp 8-bit en el AFK (la conexión sigue ensordecida: no escucha a nadie). */
+/** Suena un chirp 8-bit en el AFK. Con sonido activo la conexion va sin
+ *  ensordecir (si no, Discord no deja transmitir); aun asi el codigo nunca
+ *  se suscribe al receptor en este canal: no escucha a nadie. */
 function playAfkChirp(kind) {
   if (!afkPlayer) return false;
   try {
@@ -574,7 +576,8 @@ function connectToAfkChannel(guild) {
       channelId: afkChannel.id,
       guildId: guild.id,
       adapterCreator: guild.voiceAdapterCreator,
-      selfDeaf: true,
+      // Con sonido no puede ir ensordecida: Discord bloquea la salida de audio.
+      selfDeaf: !PRESENCE_SOUND_ACTIVE,
       selfMute: !PRESENCE_SOUND_ACTIVE
     });
 

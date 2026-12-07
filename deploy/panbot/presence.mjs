@@ -1,7 +1,9 @@
 // Vida ligera en AFK: PanBot "vive" en el canal sin molestar.
 // Cambia su estado (presencia) según la hora de México, puede sonar un chirp
 // 8-bit cuando entra alguien a AFK y, opcionalmente, renombrar el canal AFK.
-// No escucha (la conexión sigue ensordecida), no manda mensajes y no usa IA.
+// No manda mensajes ni usa IA. Con sonido activo la conexión AFK no va
+// ensordecida (Discord bloquearía la salida), pero el código nunca se
+// suscribe al receptor en ese canal: no escucha lo que hablen ahí.
 // Todo apagado por defecto: PRESENCE_ENABLED=1, PRESENCE_SOUND=1,
 // PRESENCE_CHANNEL_NAME=1 en el .env (ver .env.example).
 import { Events } from "discord.js";
