@@ -1,0 +1,87 @@
+import { isProviderAvailable, recordProviderOutcome } from '../../../circuit-breaker';
+import { extractMP4Upload, extractYourUpload } from '../extractors';
+import { USER_AGENT, getClientMediaUrl } from '../http';
+import { generateProviderSlugs } from '../slugs';
+import type { ResolvedStream } from '../types';
+
+/**
+ * Proveedor 4: AnimeFLV (Sub Español HD).
+ */
+export async function resolveFromAnimeFLV(
+  animeTitle: string,
+  episode: number,
+  malId?: string | number | null,
+  romajiTitle = '',
+  format?: string | null
+): Promise<ResolvedStream | null> {
+  if (!isProviderAvailable('animeflv')) return null;
+
+  const slugsToTry = generateProviderSlugs(malId ?? null, animeTitle, romajiTitle, format);
+
+  for (const slug of slugsToTry) {
+    const epUrl = `https://www3.animeflv.net/ver/${slug}-${episode}`;
+
+    try {
+      const res = await fetch(epUrl, {
+        headers: { 'User-Agent': USER_AGENT, Referer: 'https://www3.animeflv.net/' },
+        signal: AbortSignal.timeout(5000),
+      });
+      if (!res.ok) continue;
+
+      const html = await res.text();
+      const videoMatch = html.match(/var\s+videos\s*=\s*(\{[\s\S]*?\});/);
+      if (!videoMatch) continue;
+
+      const data = JSON.parse(videoMatch[1]);
+      const subList = Array.isArray(data?.SUB) ? data.SUB : Array.isArray(data?.sub) ? data.sub : [];
+
+      for (const item of subList) {
+        const server = (item.server || '').toLowerCase();
+        let code = item.code || '';
+        if (code.startsWith('//')) code = 'https:' + code;
+
+        if (server.includes('yourupload')) {
+          const direct = await extractYourUpload(code);
+          if (direct) {
+            recordProviderOutcome('animeflv', 'found');
+            return {
+              serverName: 'YourUpload (Sub Español)',
+              audioLanguage: 'ja',
+              quality: '1080p',
+              asset: {
+                id: `flv-yu-${episode}`,
+                kind: 'mp4',
+                src: getClientMediaUrl({ provider: 'yourupload', targetUrl: direct, referer: 'https://www.yourupload.com/' }),
+                subtitles: [],
+                markers: [],
+                duration: 1440,
+              },
+            };
+          }
+        } else if (server.includes('mp4upload')) {
+          const direct = await extractMP4Upload(code);
+          if (direct) {
+            recordProviderOutcome('animeflv', 'found');
+            return {
+              serverName: 'MP4Upload (Sub Español)',
+              audioLanguage: 'ja',
+              quality: '1080p',
+              asset: {
+                id: `flv-mp4-${episode}`,
+                kind: 'mp4',
+                src: getClientMediaUrl({ provider: 'mp4upload', targetUrl: direct, referer: 'https://www.mp4upload.com/' }),
+                subtitles: [],
+                markers: [],
+                duration: 1440,
+              },
+            };
+          }
+        }
+      }
+    } catch {
+      // continue next slug
+    }
+  }
+  recordProviderOutcome('animeflv', 'empty');
+  return null;
+}

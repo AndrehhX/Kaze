@@ -1,0 +1,155 @@
+import { describe, expect, it, vi, afterEach } from 'vitest';
+
+vi.mock('next/cache', () => ({
+  cacheLife: vi.fn(),
+  cacheTag: vi.fn(),
+}));
+
+const originalFetch = globalThis.fetch;
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  globalThis.fetch = originalFetch;
+});
+
+/**
+ * Caracterización del resolutor antes de trocear el archivo.
+ * No valida el contenido de los streams: fija el ORDEN de proveedores
+ * de la matriz audio x servidor para que el refactor no lo cambie.
+ */
+function recordFetchHosts(hosts: string[]) {
+  vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const url =
+      typeof input === 'string'
+        ? input
+        : input instanceof URL
+          ? input.toString()
+          : String((input as Request).url);
+    try {
+      hosts.push(new URL(url).hostname);
+    } catch {
+      // ignore malformed
+    }
+    return new Response('', { status: 404 });
+  });
+}
+
+function providerHosts(hosts: string[]): string[] {
+  return hosts.filter((h) => !h.includes('aniskip'));
+}
+
+function firstIndexOf(hosts: string[], host: string): number {
+  return hosts.findIndex((h) => h === host || h.endsWith(`.${host}`));
+}
+
+function expectOrder(hosts: string[], expected: string[]) {
+  const positions = expected.map((h) => firstIndexOf(hosts, h));
+  expect(positions.every((p) => p >= 0), `faltan hosts: ${JSON.stringify({ expected, hosts })}`).toBe(true);
+  expect([...positions].sort((a, b) => a - b)).toEqual(positions);
+}
+
+describe('resolvePlayableStream — orden de fallback (caracterización)', () => {
+  it('sub + fast: JKanime → AnimeAV1 → MonosChinos → AnimeFLV', async () => {
+    const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
+    const hosts: string[] = [];
+    recordFetchHosts(hosts);
+
+    const result = await resolvePlayableStream({
+      anilistId: 990001,
+      title: 'Characterization Alpha',
+      titleRomaji: 'Characterization Alpha',
+      episodeNumber: 1,
+      preferredAudio: 'sub',
+      preferredServer: 'fast',
+    });
+
+    expect(result).toBeNull();
+    expectOrder(providerHosts(hosts), ['jkanime.net', 'animeav1.com', 'monoschinos.st', 'www3.animeflv.net']);
+  });
+
+  it('sub + clean: MonosChinos → AnimeAV1 → JKanime → AnimeFLV', async () => {
+    const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
+    const hosts: string[] = [];
+    recordFetchHosts(hosts);
+
+    const result = await resolvePlayableStream({
+      anilistId: 990002,
+      title: 'Characterization Beta',
+      titleRomaji: 'Characterization Beta',
+      episodeNumber: 1,
+      preferredAudio: 'sub',
+      preferredServer: 'clean',
+    });
+
+    expect(result).toBeNull();
+    expectOrder(providerHosts(hosts), ['monoschinos.st', 'animeav1.com', 'jkanime.net', 'www3.animeflv.net']);
+  });
+
+  it('por defecto (sin idioma) y sin doblaje: JKanime → MonosChinos → AnimeFLV (sin AnimeAV1)', async () => {
+    const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
+    const hosts: string[] = [];
+    recordFetchHosts(hosts);
+
+    const result = await resolvePlayableStream({
+      anilistId: 990003,
+      title: 'Characterization Gamma',
+      titleRomaji: 'Characterization Gamma',
+      episodeNumber: 1,
+      preferredServer: 'fast',
+    });
+
+    expect(result).toBeNull();
+    expectOrder(providerHosts(hosts), ['jkanime.net', 'monoschinos.st', 'www3.animeflv.net']);
+    expect(firstIndexOf(providerHosts(hosts), 'animeav1.com')).toBe(-1);
+  });
+
+  it('doblaje explícito que no aparece: solo Latanime/AnimeAV1, nunca cae a subtitulado', async () => {
+    const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
+    const hosts: string[] = [];
+    recordFetchHosts(hosts);
+
+    // 127230 (AniList) → 44511 (MAL, Chainsaw Man), con doblaje latino verificado.
+    // Aun así, el episodio 99 no existe: debe devolver null sin probar proveedores SUB.
+    const result = await resolvePlayableStream({
+      anilistId: 127230,
+      title: 'Chainsaw Man',
+      titleRomaji: 'Chainsaw Man',
+      episodeNumber: 99,
+      preferredAudio: 'latino',
+      preferredServer: 'fast',
+    });
+
+    expect(result).toBeNull();
+    const seen = providerHosts(hosts);
+    expect(firstIndexOf(seen, 'latanime.org')).toBeGreaterThanOrEqual(0);
+    expect(firstIndexOf(seen, 'animeav1.com')).toBeGreaterThanOrEqual(0);
+    expect(firstIndexOf(seen, 'jkanime.net')).toBe(-1);
+    expect(firstIndexOf(seen, 'monoschinos.st')).toBe(-1);
+    expect(firstIndexOf(seen, 'www3.animeflv.net')).toBe(-1);
+  });
+
+  it('por defecto con doblaje conocido: Latanime → AnimeAV1 → JKanime → MonosChinos → AnimeFLV', async () => {
+    const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
+    const hosts: string[] = [];
+    recordFetchHosts(hosts);
+
+    // Sin preferredAudio: la carga por defecto intenta el doblaje primero y luego SUB.
+    const result = await resolvePlayableStream({
+      anilistId: 127231,
+      malId: 44511,
+      title: 'Chainsaw Man',
+      titleRomaji: 'Chainsaw Man',
+      episodeNumber: 99,
+      preferredServer: 'fast',
+    });
+
+    expect(result).toBeNull();
+    expectOrder(providerHosts(hosts), [
+      'latanime.org',
+      'animeav1.com',
+      'jkanime.net',
+      'monoschinos.st',
+      'www3.animeflv.net',
+    ]);
+  });
+});

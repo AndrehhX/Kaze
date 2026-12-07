@@ -1,0 +1,59 @@
+export const USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
+
+const PROXY_BASE = process.env.NEXT_PUBLIC_STREAM_PROXY_URL || 'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy';
+
+export type DirectMediaProvider = 'zilla-hls' | 'jkanime-hls' | 'okru' | 'mp4upload' | 'yourupload';
+
+export const DIRECT_PROVIDER_HOSTS: Record<DirectMediaProvider, string[]> = {
+  'zilla-hls': ['zilla-networks.com'],
+  'jkanime-hls': ['jkanime.net', 'jkdesa.com', 'ducvomes.com', 'playmudos.com', 'mcloud.to', 'vizcloud.online', 'rapid-cloud.co', 'bunnycdn.com', 'rabbitstream.net'],
+  okru: ['ok.ru', 'okcdn.ru', 'odnoklassniki.ru'],
+  mp4upload: ['mp4upload.com'],
+  yourupload: ['yourupload.com'],
+};
+
+/** Pure routing helper; opt-in is server-side and empty by default. */
+export function getClientMediaUrl(input: {
+  provider: DirectMediaProvider;
+  targetUrl: string;
+  referer?: string;
+  origin?: string;
+}, enabledProviders = process.env.ORUNEI_DIRECT_MEDIA_PROVIDERS || ''): string {
+  const enabled = new Set(enabledProviders.split(',').map((value) => value.trim().toLowerCase()).filter(Boolean));
+  try {
+    const target = new URL(input.targetUrl);
+    const allowedHost = DIRECT_PROVIDER_HOSTS[input.provider].some((host) => target.hostname === host || target.hostname.endsWith(`.${host}`));
+    if (enabled.has(input.provider) && allowedHost && target.protocol === 'https:') return input.targetUrl;
+  } catch {
+    // Keep malformed and non-HTTPS targets behind existing proxy policy.
+  }
+  return toClientProxyUrl(input.targetUrl, input.referer, input.origin);
+}
+
+/**
+ * Genera la URL relativa para que el cliente acceda a través del proxy seguro de Next.js.
+ */
+function toClientProxyUrl(targetUrl: string, referer = '', origin = ''): string {
+  const p = new URLSearchParams({ url: targetUrl });
+  if (referer) p.set('referer', referer);
+  if (origin) p.set('origin', origin);
+  const basePath = targetUrl.includes('.m3u8') ? `${PROXY_BASE}/stream.m3u8` : PROXY_BASE;
+  return `${basePath}?${p.toString()}`;
+}
+
+/**
+ * Devuelve la URL directa si pertenece al proveedor esperado; si no, null.
+ * Acepta tanto la URL directa como la URL envuelta por el proxy (`?url=`).
+ */
+export function mediaUrlForProvider(value: string, expectedHosts: string | string[]): string | null {
+  try {
+    const outer = new URL(value);
+    const target = outer.searchParams.get('url') || value;
+    const parsed = new URL(target);
+    const hosts = Array.isArray(expectedHosts) ? expectedHosts : [expectedHosts];
+    return hosts.some((host) => parsed.hostname === host || parsed.hostname.endsWith(`.${host}`)) ? target : null;
+  } catch {
+    return null;
+  }
+}
