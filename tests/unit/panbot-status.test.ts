@@ -58,8 +58,7 @@ describe("panbot status auto-reports", () => {
     expect(extractText(sent[1])).toContain("Reproductor de episodios funcionando otra vez");
   });
 
-  it("suppresses dependent sub-alerts when web or resolver is already down", async () => {
-    const sent: unknown[] = [];
+  it("suppresses dependent sub-alerts when web or resolver is already down", async () => {    const sent: unknown[] = [];
     const st: Record<string, unknown> = {};
     const probe = vi.fn(async (check: { key: string }) => {
       if (check.key === "web") return { ok: false, kind: "down", detail: "HTTP 502" };
@@ -73,5 +72,17 @@ describe("panbot status auto-reports", () => {
     expect(titles.some((t) => t.includes("La web de Orunei no está disponible"))).toBe(true);
     expect(titles.some((t) => t.includes("Buscador y catálogo de anime"))).toBe(false);
     expect(titles.some((t) => t.includes("Reproductor de episodios"))).toBe(false);
+  });
+
+  it("no alerta cuando Cloudflare reta la IP del bot (respuesta sin datos)", async () => {
+    const sent: unknown[] = [];
+    const st: Record<string, unknown> = {};
+    const probe = vi.fn(async () => ({ ok: true, unknown: true, detail: "reto de Cloudflare (HTTP 403)" }));
+
+    for (const t of [10_000, 130_000, 250_000, 400_000]) {
+      await runChecks(st, async (p: unknown) => sent.push(p), probe, () => t);
+    }
+
+    expect(sent).toHaveLength(0);
   });
 });

@@ -219,6 +219,12 @@ export async function probeCheck(check) {
       signal: AbortSignal.timeout(15_000),
       headers: { "cache-control": "no-cache", "user-agent": "PanBot-status" },
     });
+    // Cloudflare responde con un reto anti-bot a muchas IPs de centros de datos
+    // (por ejemplo, si PanBot corre en Azure). Eso NO significa que el sitio esté
+    // caído: se trata como "sin datos" para no mandar avisos falsos.
+    if (res.headers.get("cf-mitigated")) {
+      return { ok: true, unknown: true, detail: `reto de Cloudflare (HTTP ${res.status})` };
+    }
     return await check.validate(res);
   } catch (e) {
     const detail = e?.name === "TimeoutError" ? "sin respuesta en 15 s" : String(e?.message || e);
@@ -295,6 +301,16 @@ export async function runChecks(st, sendPayload, probe = probeCheck, now = () =>
     }
 
     const result = await probe(c);
+    // Sin datos (p. ej. Cloudflare reta la IP del bot): ni fallo ni recuperación.
+    if (result.unknown) {
+      if (!s.unknown) {
+        s.unknown = true;
+        log(`${c.key} sin datos: ${result.detail} (no se avisa)`);
+      }
+      continue;
+    }
+    if (s.unknown) s.unknown = false;
+
     if (!result.ok) {
       failedThisTick.add(c.key);
       s.fails++;
