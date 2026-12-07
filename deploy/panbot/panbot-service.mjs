@@ -43,6 +43,7 @@ const { registerTempVoice } = await import("./tempvoice.mjs");
 const { registerStarboard } = await import("./starboard.mjs");
 const { registerAi, AI_COMMANDS } = await import("./ai.mjs");
 const { registerOrunei, ORUNEI_COMMANDS } = await import("./orunei-link.mjs");
+const { registerPresence, chirpPcm } = await import("./presence.mjs");
 
 const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN) throw new Error("Falta DISCORD_TOKEN en /opt/panbot/.env");
@@ -530,7 +531,23 @@ async function sendLeave(member) {
 // ------------------------------------------
 let afkConnection = null;
 const afkListened = new WeakSet();
+const afkSubscribed = new WeakSet();
 let afkReconnectTimer = null;
+let afkPlayer = null;
+// Vida ligera (presence.mjs): solo se desmutea la conexión AFK si va a sonar.
+const PRESENCE_SOUND_ACTIVE = process.env.PRESENCE_ENABLED === "1" && process.env.PRESENCE_SOUND === "1";
+
+/** Suena un chirp 8-bit en el AFK (la conexión sigue ensordecida: no escucha a nadie). */
+function playAfkChirp(kind) {
+  if (!afkPlayer) return false;
+  try {
+    afkPlayer.play(createAudioResource(chirpPcm(kind), { inputType: StreamType.Raw }));
+    return true;
+  } catch (e) {
+    console.warn("[vida] no pude reproducir el chirp:", e.message);
+    return false;
+  }
+}
 /** Una sola reconexión pendiente aunque la pidan varios eventos a la vez. */
 function scheduleAfkReconnect(ms) {
   if (afkReconnectTimer) return;
@@ -550,14 +567,25 @@ function connectToAfkChannel(guild) {
       return;
     }
 
-    console.log(`💤 Conectando y anclando a PanBot en ${afkChannel.name} (Modo silencioso: ensordecida y muteada)...`);
+    console.log(`💤 Conectando y anclando a PanBot en ${afkChannel.name} (${PRESENCE_SOUND_ACTIVE ? "con vida ligera y sonido" : "Modo silencioso: ensordecida y muteada"})...`);
     afkConnection = joinVoiceChannel({
       channelId: afkChannel.id,
       guildId: guild.id,
       adapterCreator: guild.voiceAdapterCreator,
       selfDeaf: true,
-      selfMute: true
+      selfMute: !PRESENCE_SOUND_ACTIVE
     });
+
+    if (PRESENCE_SOUND_ACTIVE) {
+      if (!afkPlayer) {
+        afkPlayer = createAudioPlayer();
+        afkPlayer.on("error", (e) => console.warn("[vida] error del reproductor AFK:", e.message));
+      }
+      if (!afkSubscribed.has(afkConnection)) {
+        afkConnection.subscribe(afkPlayer);
+        afkSubscribed.add(afkConnection);
+      }
+    }
 
     // joinVoiceChannel devuelve la misma conexión si ya existe: el oyente se pone una sola vez por conexión
     // (antes se acumulaba uno en cada reconexión y cada caída disparaba varias reconexiones a la vez).
@@ -741,6 +769,7 @@ registerTempVoice(client, { guildId: GUILD_ID });
 registerStarboard(client);
 registerAi(client);
 registerOrunei(client, { guildId: GUILD_ID });
+registerPresence(client, { guildId: GUILD_ID, afkChannelId: chanAfkVoiceId, playChirp: playAfkChirp });
 // Todos los comandos se registran juntos: registrar por partes borraría los del otro módulo.
 client.once(Events.ClientReady, async () => {
   const all = [...KAZE_COMMANDS, ...LEVEL_COMMANDS, ...FOLLOW_COMMANDS, ...BIRTHDAY_COMMANDS, ...AI_COMMANDS, ...ORUNEI_COMMANDS];
