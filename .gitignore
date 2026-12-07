@@ -65,3 +65,10 @@ docs/CLAVES_Y_APIS_PRODUCCION.md
 
 # Caché local de wrangler
 .wrangler/
+
+# Artefactos de compilación Rust/wasm del proxy FastEdge
+deploy/gcore-fastedge/target/
+deploy/gcore-fastedge/js/dist/
+
+# Datos generados por el Provider Lab (capturas, BD y reportes)
+deploy/provider-lab/snapshots/
