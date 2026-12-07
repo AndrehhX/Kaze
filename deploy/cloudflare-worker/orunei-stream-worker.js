@@ -141,27 +141,65 @@ function isAuthorizedCdnUrl(urlStr) {
   }
 }
 
-// ── Reparto de segmentos con la VPS ──────────────────────────────────────────
-// El plan gratis de Workers tiene 100.000 peticiones/día y cada episodio son ~300-400 segmentos.
-// Para no agotarlo, la mitad de los segmentos de cada playlist se sirven desde la VPS
-// (resolver.orunei.sbs/api/stream/seg) con un enlace firmado. Solo se activa si existen los
-// secretos SEGMENT_SIGNING_KEY y VPS_SEGMENT_BASE y la VPS responde; si no, todo sigue por aquí.
-const SPLIT_SIGNATURE_TTL = 6 * 3600;
-let vpsHealth = { ok: false, checkedAt: 0 };
+function isAzureMediaUrl(urlStr, env = {}) {
+  try {
+    const parsed = new URL(urlStr);
+    const host = parsed.hostname.toLowerCase();
+    const configured = String(env.AZURE_MEDIA_ORIGIN || '').trim();
+    if (configured) {
+      try {
+        const configuredHost = new URL(configured).hostname.toLowerCase();
+        if (host === configuredHost || host.endsWith(`.${configuredHost}`)) return true;
+      } catch {}
+    }
+    return ['azurewebsites.net', 'azurefd.net', 'azureedge.net', 'azurestaticapps.net', 'azurecontainerapps.io', 'azure-api.net', 'blob.core.windows.net', 'cloudapp.azure.com', 'trafficmanager.net'].some((suffix) => host === suffix || host.endsWith(`.${suffix}`));
+  } catch { return true; }
+}
 
-async function vpsIsHealthy(env) {
-  if (Date.now() - vpsHealth.checkedAt < 60_000) return vpsHealth.ok;
+// ── Reparto de segmentos entre Worker y la VPS ──────────────────────────────
+const SPLIT_SIGNATURE_TTL = 6 * 3600;
+let vpsHealth = { base: '', ok: false, checkedAt: 0 };
+
+export function getVpsSegmentBase(env) {
+  if (!env?.VPS_SEGMENT_BASE) return '';
+  try {
+    const url = new URL(env.VPS_SEGMENT_BASE);
+    const host = url.hostname.toLowerCase();
+    const configuredHosts = String(env.VPS_SEGMENT_HOSTS || 'resolver.orunei.sbs').split(',').map((value) => value.trim().toLowerCase()).filter(Boolean);
+    const allowed = configuredHosts.some((allowedHost) => host === allowedHost || host.endsWith(`.${allowedHost}`));
+    if (url.protocol !== 'https:' || !allowed || isAzureMediaUrl(url.href, env)) return '';
+    if (!url.pathname.endsWith('/api/stream/seg')) return '';
+    url.search = '';
+    url.hash = '';
+    return url.href.replace(/\/+$/, '');
+  } catch {
+    return '';
+  }
+}
+
+async function vpsIsHealthy(base) {
+  if (!base) return false;
+  if (vpsHealth.base === base && Date.now() - vpsHealth.checkedAt < 60_000) return vpsHealth.ok;
   let ok = false;
   try {
-    const healthUrl = new URL(env.VPS_SEGMENT_BASE);
+    const healthUrl = new URL(base);
     healthUrl.pathname = '/health';
-    const r = await fetch(healthUrl.href, { signal: AbortSignal.timeout(1500) });
-    ok = r.ok;
-  } catch {
-    ok = false;
-  }
-  vpsHealth = { ok, checkedAt: Date.now() };
+    healthUrl.search = '';
+    const response = await fetch(healthUrl.href, { signal: AbortSignal.timeout(1500) });
+    ok = response.ok;
+  } catch {}
+  vpsHealth = { base, ok, checkedAt: Date.now() };
   return ok;
+}
+
+function chooseWeightedRoute(credits, routes) {
+  for (const route of routes) credits[route.name] += route.weight;
+  let selected = routes[0];
+  for (const route of routes) {
+    if (credits[route.name] > credits[selected.name]) selected = route;
+  }
+  credits[selected.name] -= 100;
+  return selected.name;
 }
 
 function toBase64Url(buf) {
@@ -170,18 +208,27 @@ function toBase64Url(buf) {
   return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 }
 
-/** Firma "<host>|<exp>" con HMAC-SHA256 (la VPS la comprueba con la misma clave). */
+/** Firma "<host>|<exp>" con HMAC-SHA256 (el proxy VPS valida la misma clave). */
 async function signSegmentHost(secret, host, exp) {
   const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
   const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`${host}|${exp}`));
   return toBase64Url(sig).slice(0, 32);
 }
 
+async function validSegmentSignature(secret, url, exp, signature) {
+  if (!secret || !signature || !/^\d{9,11}$/.test(exp || '') || Number(exp) * 1000 < Date.now()) return false;
+  let parsed;
+  try { parsed = new URL(url); } catch { return false; }
+  if (!isAuthorizedCdnUrl(url)) return false;
+  const expected = await signSegmentHost(secret, parsed.host, exp);
+  return signature.length === expected.length && signature === expected;
+}
+
 const SUBTITLE_EXT = /\.(vtt|webvtt|srt|ass|ssa)(?:$|\?)/i;
 
-/** Prepara el reparto para una playlist de medios: firma cada host de segmentos una sola vez. */
-async function buildSegmentSplit(env, content, baseUrl) {
-  if (!env || !env.SEGMENT_SIGNING_KEY || !env.VPS_SEGMENT_BASE) return null;
+/** Prepara el reparto Worker/VPS: firma cada host de segmentos una sola vez. */
+export async function buildSegmentSplit(env, content, baseUrl) {
+  if (!env || !env.SEGMENT_SIGNING_KEY) return null;
   const hosts = new Set();
   for (const line of String(content || '').split('\n')) {
     const t = line.trim();
@@ -189,17 +236,32 @@ async function buildSegmentSplit(env, content, baseUrl) {
     try {
       const abs = new URL(t, baseUrl);
       if (abs.href.includes('.m3u8') || abs.href.includes('/m3u8/') || SUBTITLE_EXT.test(abs.pathname)) continue;
+      if (isAzureMediaUrl(abs.href, env) || !isAuthorizedCdnUrl(abs.href)) continue;
       hosts.add(abs.host);
     } catch {}
   }
-  if (!hosts.size || !(await vpsIsHealthy(env))) return null;
+  const vpsBase = getVpsSegmentBase(env);
+  const requestedWeightRaw = env.VPS_SEGMENT_WEIGHT;
+  const parsedWeight = requestedWeightRaw == null || String(requestedWeightRaw).trim() === '' ? 50 : Number(requestedWeightRaw);
+  const requestedVpsWeight = Number.isInteger(parsedWeight) && parsedWeight >= 0 && parsedWeight <= 100 ? parsedWeight : 50;
+  const vpsHealthy = requestedVpsWeight === 0 ? false : await vpsIsHealthy(vpsBase);
+  if (!hosts.size) return null;
   const exp = Math.floor(Date.now() / 1000) + SPLIT_SIGNATURE_TTL;
   const sigs = new Map();
   for (const host of hosts) sigs.set(host, await signSegmentHost(env.SEGMENT_SIGNING_KEY, host, exp));
-  return { base: env.VPS_SEGMENT_BASE, exp, sigs };
+  const vpsWeight = vpsHealthy ? requestedVpsWeight : 0;
+  return {
+    vpsBase: vpsHealthy ? vpsBase : '',
+    weights: { worker: 100 - vpsWeight, vps: vpsWeight },
+    exp,
+    sigs
+  };
 }
 
-function rewriteM3U8(content, baseUrl, referer = '', origin = '', proxyBase = '/api/stream/proxy', split = null) {
+/**
+ * @param {null | {vpsBase?: string, weights?: {worker: number, vps: number}, exp: number, sigs: Map<string, string>}} split
+ */
+export function rewriteM3U8(content, baseUrl, referer = '', origin = '', proxyBase = '/api/stream/proxy', split = null) {
   if (typeof referer === 'object' && referer !== null) {
     const opts = referer;
     proxyBase = opts.proxyBase || proxyBase;
@@ -209,7 +271,14 @@ function rewriteM3U8(content, baseUrl, referer = '', origin = '', proxyBase = '/
 
   const cleanBase = String(proxyBase || '/api/stream/proxy').replace(/\/stream\.m3u8$/, '').replace(/\/+$/, '');
   const lines = String(content || '').split('\n');
-  let segmentIndex = 0;
+  const credits = { worker: 0, vps: 0 };
+  const weights = split?.weights || { worker: 100, vps: 0 };
+  const routes = [
+    { name: 'worker', weight: weights.worker || 0 },
+    { name: 'vps', weight: weights.vps || 0 }
+  ].filter((route) => route.weight > 0);
+  const routeTotal = routes.reduce((sum, route) => sum + route.weight, 0);
+  if (routeTotal !== 100 && routes.length) routes[routes.length - 1].weight += 100 - routeTotal;
   const rewritten = lines.map(line => {
     const trimmed = line.trim();
     if (!trimmed) return line;
@@ -235,11 +304,12 @@ function rewriteM3U8(content, baseUrl, referer = '', origin = '', proxyBase = '/
       const absoluteUrl = new URL(trimmed, baseUrl);
       const absolute = absoluteUrl.href;
       const isSubM3u8 = absolute.includes('.m3u8') || absolute.includes('/m3u8/');
-      // Segmentos de video alternos (1 de cada 2) van a la VPS con su firma.
+      // Reparte segmentos de forma uniforme según los pesos configurados.
       if (split && !isSubM3u8 && !SUBTITLE_EXT.test(absoluteUrl.pathname)) {
         const sig = split.sigs.get(absoluteUrl.host);
-        if (sig && segmentIndex++ % 2 === 1) {
-          return `${split.base}?url=${encodeURIComponent(absolute)}&referer=${encodeURIComponent(referer)}&origin=${encodeURIComponent(origin)}&exp=${split.exp}&sig=${sig}`;
+        const route = sig && routes.length ? chooseWeightedRoute(credits, routes) : 'worker';
+        if (sig && route === 'vps' && split.vpsBase) {
+          return `${split.vpsBase}?url=${encodeURIComponent(absolute)}&referer=${encodeURIComponent(referer)}&origin=${encodeURIComponent(origin)}&exp=${split.exp}&sig=${sig}`;
         }
       }
       const targetBase = isSubM3u8 ? `${cleanBase}/stream.m3u8` : cleanBase;
@@ -541,7 +611,7 @@ function normalizeSubtitleToVtt(text, sourceUrl = '') {
 
 async function handleProxy(url, referer, origin, clientRequest, env) {
   if (!url) return jsonResponse({ error: 'Falta parametro url' }, 400);
-  if (!isAuthorizedCdnUrl(url)) {
+  if (isAzureMediaUrl(url, env) || !isAuthorizedCdnUrl(url)) {
     return jsonResponse({ error: 'Destino no autorizado por política SSRF' }, 403);
   }
 
@@ -590,17 +660,30 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
   const timeoutId = setTimeout(() => controller.abort(), 14000);
 
   let upstreamResp;
+  let currentUrl = url;
   try {
-    upstreamResp = await fetch(url, {
-      method: clientRequest.method,
-      headers: upstreamHeaders,
-      signal: controller.signal
-    });
+    for (let redirects = 0; redirects <= 3; redirects++) {
+      upstreamResp = await fetch(currentUrl, {
+        method: clientRequest.method,
+        headers: upstreamHeaders,
+        redirect: 'manual',
+        signal: controller.signal
+      });
+      if (![301, 302, 303, 307, 308].includes(upstreamResp.status)) break;
+      const location = upstreamResp.headers.get('location');
+      if (!location || redirects === 3) return jsonResponse({ error: 'Redirección upstream no permitida' }, 502);
+      const redirectedUrl = new URL(location, currentUrl).href;
+      if (isAzureMediaUrl(redirectedUrl, env) || !isAuthorizedCdnUrl(redirectedUrl)) {
+        return jsonResponse({ error: 'Redirección a origen no autorizado' }, 403);
+      }
+      currentUrl = redirectedUrl;
+    }
   } catch (err) {
     return jsonResponse({ error: `CDN timeout o error de conexión: ${err.message}` }, 504);
   } finally {
     clearTimeout(timeoutId);
   }
+  if (!upstreamResp) return jsonResponse({ error: 'Origen no disponible' }, 502);
 
   if (!upstreamResp.ok && upstreamResp.status !== 206) {
     return jsonResponse({ error: `CDN error: HTTP ${upstreamResp.status}` }, upstreamResp.status);
@@ -1143,6 +1226,17 @@ export default {
     }
 
     // Endpoint: /api/stream/proxy (soporta /api/stream/proxy, /api/stream/proxy/stream.m3u8, etc.)
+    if (path === '/api/stream/seg') {
+      if (!(await validSegmentSignature(env?.SEGMENT_SIGNING_KEY, params.url, params.exp, params.sig))) {
+        return jsonResponse({ error: 'Firma inválida o caducada' }, 403);
+      }
+      try {
+        return await handleProxy(params.url, params.referer, params.origin, request, env);
+      } catch (err) {
+        return jsonResponse({ error: err.message }, 502);
+      }
+    }
+
     if (path === '/api/stream/proxy' || path.startsWith('/api/stream/proxy/') || path.startsWith('/api/stream/proxy.')) {
       try {
         return await handleProxy(params.url, params.referer, params.origin, request, env);

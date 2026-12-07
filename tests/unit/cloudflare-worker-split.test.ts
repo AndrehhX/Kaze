@@ -1,0 +1,147 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import worker, { buildSegmentSplit, getVpsSegmentBase, rewriteM3U8 } from '../../deploy/cloudflare-worker/orunei-stream-worker.js';
+
+afterEach(() => vi.restoreAllMocks());
+
+function playlist(count: number) {
+  return `#EXTM3U\n${Array.from({ length: count }, (_, index) => `segment-${index}.ts`).join('\n')}`;
+}
+
+describe('reparto HLS entre Worker y VPS', () => {
+  const split = {
+    vpsBase: 'https://resolver.orunei.sbs/api/stream/seg',
+    weights: { worker: 50, vps: 50 },
+    exp: 1_800_000_000,
+    sigs: new Map([['video.example', 'firma-de-prueba']]),
+  };
+
+  it('asigna exactamente 50/50 de cada 100 segmentos y conserva firmas', () => {
+    const rewritten = rewriteM3U8(
+      playlist(100),
+      'https://video.example/hls/index.m3u8',
+      'https://orunei.sbs/',
+      'https://orunei.sbs',
+      'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy',
+      split,
+    );
+    const lines = rewritten.split('\n').filter((line) => line.includes('segment-'));
+
+    expect(lines.filter((line) => line.startsWith(split.vpsBase))).toHaveLength(50);
+    expect(lines.filter((line) => line.startsWith('https://orunei-stream.thealex230820.workers.dev/api/stream/proxy'))).toHaveLength(50);
+    const signedLines = lines.filter((line) => line.startsWith(split.vpsBase));
+    expect(signedLines).toHaveLength(50);
+    expect(signedLines.every((line) => line.includes('exp=1800000000') && line.includes('&sig=firma-de-prueba'))).toBe(true);
+  });
+
+  it('si no hay VPS saludable, conserva todos los segmentos en el Worker', () => {
+    const rewritten = rewriteM3U8(
+      playlist(100),
+      'https://video.example/hls/index.m3u8',
+      '',
+      '',
+      'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy',
+      { ...split, vpsBase: '', weights: { worker: 50, vps: 50 } },
+    );
+    const lines = rewritten.split('\n').filter((line) => line.includes('segment-'));
+
+    expect(lines.filter((line) => line.startsWith('https://orunei-stream.thealex230820.workers.dev/api/stream/proxy'))).toHaveLength(100);
+    expect(lines.some((line) => line.startsWith(split.vpsBase))).toBe(false);
+  });
+
+  it('sin firma, mantiene la entrega por el Worker', () => {
+    const rewritten = rewriteM3U8(
+      playlist(100),
+      'https://video.example/hls/index.m3u8',
+      '',
+      '',
+      'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy',
+      { ...split, sigs: new Map(), weights: { worker: 50, vps: 50 } },
+    );
+    const lines = rewritten.split('\n').filter((line) => line.includes('segment-'));
+
+    expect(lines.filter((line) => line.startsWith('https://orunei-stream.thealex230820.workers.dev/api/stream/proxy'))).toHaveLength(100);
+    expect(lines.some((line) => line.startsWith(split.vpsBase))).toBe(false);
+  });
+
+  it('usa el endpoint de la VPS y asigna 50/50 por defecto', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
+    const base = 'https://resolver.orunei.sbs/api/stream/seg';
+    const result = await buildSegmentSplit({ SEGMENT_SIGNING_KEY: 'test', VPS_SEGMENT_BASE: base }, playlist(4), 'https://test-streams.mux.dev/index.m3u8');
+    expect(result?.weights).toEqual({ worker: 50, vps: 50 });
+    expect(result?.vpsBase).toBe(base);
+    expect(getVpsSegmentBase({ VPS_SEGMENT_BASE: base })).toBe(base);
+    expect(getVpsSegmentBase({ VPS_SEGMENT_BASE: 'https://other.example/api/stream/seg' })).toBe('');
+    expect(getVpsSegmentBase({ VPS_SEGMENT_BASE: 'https://api.azurewebsites.net/api/stream/seg', VPS_SEGMENT_HOSTS: 'azurewebsites.net' })).toBe('');
+  });
+
+  it('permite ajustar el peso de la VPS y peso inválido cae a 50', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
+    const result = await buildSegmentSplit({ SEGMENT_SIGNING_KEY: 'test', VPS_SEGMENT_BASE: 'https://resolver.orunei.sbs/api/stream/seg', VPS_SEGMENT_WEIGHT: '250' }, playlist(4), 'https://test-streams.mux.dev/index.m3u8');
+    expect(result?.weights).toEqual({ worker: 50, vps: 50 });
+  });
+
+  it.each(['https://myapp.azurewebsites.net/a.ts', 'https://media.example/a.ts'])('bloquea destinos Azure o configurados como backend: %s', async (target) => {
+    const req = new Request(`https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=${encodeURIComponent(target)}`);
+    const spy = vi.spyOn(globalThis, 'fetch');
+    const response = await worker.fetch(req, { AZURE_MEDIA_ORIGIN: target === 'https://media.example/a.ts' ? 'https://media.example' : '' });
+    expect(response.status).toBe(403);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('rechaza una redirección que termina en Azure sin solicitar el destino', async () => {
+    const source = 'https://test-streams.mux.dev/segment.ts';
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(new Response(null, {
+      status: 302,
+      headers: { location: 'https://private-api.azurewebsites.net/segment.ts' },
+    }));
+    const response = await worker.fetch(new Request(`https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=${encodeURIComponent(source)}`), {});
+    expect(response.status).toBe(403);
+    expect(vi.mocked(globalThis.fetch)).toHaveBeenCalledTimes(1);
+  });
+
+  it('conserva manifests, playlists anidadas y subtítulos fuera del reparto', () => {
+    const manifest = `#EXTM3U\n#EXT-X-MEDIA:TYPE=AUDIO,URI="audio.m3u8"\n#EXTINF:4,\nsegment.ts\ncaption.vtt`;
+    const rewritten = rewriteM3U8(manifest, 'https://video.example/hls/index.m3u8', '', '', 'https://worker.example/api/stream/proxy', split);
+    const lines = rewritten.split('\n');
+    expect(lines[0]).toBe('#EXTM3U');
+    expect(lines[1]).toContain('/stream.m3u8?url=');
+    expect(lines[2]).toBe('#EXTINF:4,');
+    expect(lines[3]).toMatch(/^https:\/\/worker\.example\/api\/stream\/proxy\?/);
+    expect(lines[4]).toMatch(/^https:\/\/worker\.example\/api\/stream\/proxy\?/);
+  });
+
+  it('permite que Gcore use el Worker como origen para /api/stream/seg', async () => {
+    const source = 'https://test-streams.mux.dev/x36xhzz/segment.ts';
+    const secret = 'test-secret';
+    const exp = String(Math.floor(Date.now() / 1000) + 60);
+    const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+    const signatureBytes = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(`test-streams.mux.dev|${exp}`)));
+    const signature = btoa(String.fromCharCode(...signatureBytes)).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '').slice(0, 32);
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(new Uint8Array([1, 2, 3]), {
+        status: 206,
+        headers: { 'content-range': 'bytes 0-2/3', 'content-type': 'video/mp2t' },
+      }),
+    );
+    const requestUrl = new URL('https://orunei-stream.thealex230820.workers.dev/api/stream/seg');
+    requestUrl.searchParams.set('url', source);
+    requestUrl.searchParams.set('exp', exp);
+    requestUrl.searchParams.set('sig', signature);
+    const request = new Request(requestUrl, { headers: { Range: 'bytes=0-2' } });
+
+    const response = await worker.fetch(request, { SEGMENT_SIGNING_KEY: secret });
+
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-range')).toBe('bytes 0-2/3');
+    expect(new Uint8Array(await response.arrayBuffer())).toEqual(new Uint8Array([1, 2, 3]));
+    expect(String(fetchSpy.mock.calls[0]?.[0])).toBe(source);
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('range')).toBe('bytes=0-2');
+  });
+
+  it('rechaza segmentos sin firma válida en la ruta de origen de Gcore', async () => {
+    const request = new Request('https://orunei-stream.thealex230820.workers.dev/api/stream/seg?url=https%3A%2F%2Ftest-streams.mux.dev%2Fx36xhzz%2Fsegment.ts');
+    const response = await worker.fetch(request, { SEGMENT_SIGNING_KEY: 'test-secret' });
+
+    expect(response.status).toBe(403);
+  });
+});
