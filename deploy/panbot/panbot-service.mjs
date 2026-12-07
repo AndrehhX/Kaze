@@ -541,7 +541,9 @@ const PRESENCE_SOUND_ACTIVE = process.env.PRESENCE_ENABLED === "1" && process.en
 function playAfkChirp(kind) {
   if (!afkPlayer) return false;
   try {
-    afkPlayer.play(createAudioResource(chirpPcm(kind), { inputType: StreamType.Raw }));
+    // Ojo: Readable.from([buffer]) deja el PCM como un bloque; el Buffer directo
+    // (o Readable.from(buffer)) entrega byte a byte como numeros y muere el encoder.
+    afkPlayer.play(createAudioResource(Readable.from([chirpPcm(kind)]), { inputType: StreamType.Raw }));
     return true;
   } catch (e) {
     console.warn("[vida] no pude reproducir el chirp:", e.message);
