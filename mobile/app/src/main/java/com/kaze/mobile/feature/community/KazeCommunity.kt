@@ -84,31 +84,31 @@ fun UserText(text: String, maxLines: Int = Int.MAX_VALUE) {
     var reveal by remember { mutableStateOf(false) }
     val annotated = remember(text, reveal, c.text) { SafeRichText.markdownLite(text, reveal, c.text, c.surfaceHigh) }
     Text(annotated, style = Kaze.type.body, color = c.text, maxLines = maxLines, overflow = TextOverflow.Ellipsis)
-    if (!reveal && SafeRichText.containsInlineSpoiler(text)) KazeButton("Reveal inline spoilers", { reveal = true }, kind = KazeButtonKind.Ghost)
+    if (!reveal && SafeRichText.containsInlineSpoiler(text)) KazeButton("Mostrar spoilers", { reveal = true }, kind = KazeButtonKind.Ghost)
 }
 
 @Composable
 private fun NeedsAccount(signedIn: Boolean, onLogin: () -> Unit, what: String): Boolean {
     if (signedIn) return false
-    EmptyState("Sign in to see $what", "Community posts live in the KAZE backend and require an account.", action = "Sign in", onAction = onLogin)
+    EmptyState("Inicia sesión para ver $what", "Los posts de la comunidad viven en el backend de KAZE y requieren una cuenta.", action = "Iniciar sesión", onAction = onLogin)
     return true
 }
 
 @Composable
 fun FriendsFeedTab(signedIn: Boolean, onLogin: () -> Unit, onOpenAnime: (Int) -> Unit, onFriends: () -> Unit, vm: FeedViewModel = hiltViewModel()) {
-    if (NeedsAccount(signedIn, onLogin, "your friends' activity")) return
+    if (NeedsAccount(signedIn, onLogin, "la actividad de tus amigos")) return
     val feed by vm.feed.collectAsStateWithLifecycle()
     when {
         feed.loading && feed.data == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { KazeSpinner() }
         feed.error != null -> ErrorState(feed.error!!.userMessage, onRetry = { vm.refresh() })
-        feed.data.orEmpty().isEmpty() -> EmptyState("Quiet in here", "Cuando tus amigos completen, califiquen o reseñen anime, aparecerá aquí. Solo se muestra la actividad compartida.", icon = Icons.Filled.Group, action = "Find friends", onAction = onFriends)
+        feed.data.orEmpty().isEmpty() -> EmptyState("Todo tranquilo por aquí", "Cuando tus amigos completen, califiquen o reseñen anime, aparecerá aquí. Solo se muestra la actividad compartida.", icon = Icons.Filled.Group, action = "Buscar amigos", onAction = onFriends)
         else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) { items(feed.data.orEmpty(), key = { it.id }) { ActivityRow(it, onOpenAnime, showUser = true) } }
     }
 }
 
 @Composable
 fun KazeReviewsTab(signedIn: Boolean, onLogin: () -> Unit, onOpenAnime: (Int) -> Unit, onOpenUser: (String) -> Unit, vm: KazeReviewsViewModel = hiltViewModel()) {
-    if (NeedsAccount(signedIn, onLogin, "KAZE reviews")) return
+    if (NeedsAccount(signedIn, onLogin, "las reseñas de KAZE")) return
     val reviews by vm.reviews.collectAsStateWithLifecycle()
     val liked by vm.liked.collectAsStateWithLifecycle()
     var reporting by remember { mutableStateOf<Review?>(null) }
@@ -118,7 +118,7 @@ fun KazeReviewsTab(signedIn: Boolean, onLogin: () -> Unit, onOpenAnime: (Int) ->
         when {
             reviews.loading && reviews.data == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { KazeSpinner() }
             reviews.error != null -> ErrorState(reviews.error!!.userMessage, onRetry = { vm.refresh() })
-            reviews.data.orEmpty().isEmpty() -> EmptyState("No KAZE reviews yet", "Abre cualquier anime y toca «Escribir una reseña».", icon = Icons.Filled.RateReview)
+            reviews.data.orEmpty().isEmpty() -> EmptyState("Aún no hay reseñas de KAZE", "Abre cualquier anime y toca «Escribir una reseña».", icon = Icons.Filled.RateReview)
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
                 items(reviews.data.orEmpty(), key = { it.id }) { r ->
                     KazeCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)) {
@@ -129,7 +129,7 @@ fun KazeReviewsTab(signedIn: Boolean, onLogin: () -> Unit, onOpenAnime: (Int) ->
                                     Text(r.animeTitle, style = Kaze.type.titleSmall, color = Kaze.colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 2.dp))
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Avatar(r.author, 20); Spacer(Modifier.width(6.dp))
-                                        Text("${r.author?.name ?: "KAZE user"} · ${relativeTime(r.createdAt)}", style = Kaze.type.bodySmall, color = Kaze.colors.textMuted,
+                                        Text("${r.author?.name ?: "Usuario de KAZE"} · ${relativeTime(r.createdAt)}", style = Kaze.type.bodySmall, color = Kaze.colors.textMuted,
                                             modifier = Modifier.padding(end = 4.dp))
                                     }
                                 }
@@ -141,8 +141,8 @@ fun KazeReviewsTab(signedIn: Boolean, onLogin: () -> Unit, onOpenAnime: (Int) ->
                                 KazeIconButton(if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (isLiked) "Ya no me gusta" else "Me gusta", { vm.like(r) }, tint = if (isLiked) Kaze.colors.accent else Kaze.colors.textMuted)
                                 Text("${r.likeCount}", style = Kaze.type.label, color = Kaze.colors.textMuted)
                                 Spacer(Modifier.weight(1f))
-                                KazeButton("Open anime", { onOpenAnime(r.animeId) }, kind = KazeButtonKind.Ghost)
-                                r.author?.let { a -> KazeButton("Profile", { onOpenUser(a.id) }, kind = KazeButtonKind.Ghost) }
+                                KazeButton("Abrir anime", { onOpenAnime(r.animeId) }, kind = KazeButtonKind.Ghost)
+                                r.author?.let { a -> KazeButton("Perfil", { onOpenUser(a.id) }, kind = KazeButtonKind.Ghost) }
                                 KazeIconButton(Icons.Filled.Flag, "Reportar reseña", { reporting = r }, tint = Kaze.colors.textMuted)
                             }
                         }
@@ -157,7 +157,7 @@ fun KazeReviewsTab(signedIn: Boolean, onLogin: () -> Unit, onOpenAnime: (Int) ->
 
 @Composable
 fun DiscussionsTab(signedIn: Boolean, onLogin: () -> Unit, onOpen: (String) -> Unit, vm: DiscussionsViewModel = hiltViewModel()) {
-    if (NeedsAccount(signedIn, onLogin, "discussions")) return
+    if (NeedsAccount(signedIn, onLogin, "las discusiones")) return
     val list by vm.discussions.collectAsStateWithLifecycle()
     val error by vm.error.collectAsStateWithLifecycle()
     var composing by rememberSaveable { mutableStateOf(false) }
@@ -167,14 +167,14 @@ fun DiscussionsTab(signedIn: Boolean, onLogin: () -> Unit, onOpen: (String) -> U
         when {
             list.loading && list.data == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { KazeSpinner() }
             list.error != null -> ErrorState(list.error!!.userMessage, onRetry = { vm.refresh() })
-            list.data.orEmpty().isEmpty() -> EmptyState("Start the first discussion", "Theories, favourite scenes, seasonal hype — mark spoilers and they stay hidden.", icon = Icons.Filled.Forum, action = "New discussion", onAction = { composing = true })
+            list.data.orEmpty().isEmpty() -> EmptyState("Inicia la primera discusión", "Teorías, escenas favoritas, hype de temporada — marca los spoilers y quedarán ocultos.", icon = Icons.Filled.Forum, action = "Nueva discusión", onAction = { composing = true })
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 160.dp)) {
                 items(list.data.orEmpty(), key = { it.id }) { d ->
-                    KazeCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), onClick = { onOpen(d.id) }, onClickLabel = "Open discussion ${d.title}") {
+                    KazeCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp), onClick = { onOpen(d.id) }, onClickLabel = "Abrir discusión ${d.title}") {
                         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Avatar(d.author, 24); Spacer(Modifier.width(8.dp))
-                                Text("${d.author?.name ?: "KAZE user"} · ${relativeTime(d.lastActivityAt ?: d.createdAt)}", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.weight(1f))
+                                Text("${d.author?.name ?: "Usuario de KAZE"} · ${relativeTime(d.lastActivityAt ?: d.createdAt)}", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.weight(1f))
                                 if (d.hasSpoilers) Pill("Spoilers", color = c.warning)
                             }
                             Text(d.title, style = Kaze.type.title, color = c.text)
@@ -262,7 +262,7 @@ fun DiscussionDetailScreen(onBack: () -> Unit, onOpenUser: (String) -> Unit, vm:
                             KazeIconButton(Icons.AutoMirrored.Filled.Reply, "Reply to ${cm.author?.name ?: "comment"}", { replyTo = cm }, tint = c.textMuted)
                             if (cm.userId == vm.myId) KazeIconButton(Icons.Filled.Delete, "Eliminar mi comentario", { vm.delete(cm) }, tint = c.textMuted)
                             else KazeIconButton(Icons.Filled.Flag, "Reportar comentario", { reporting = "comment" to cm.id }, tint = c.textMuted)
-                            cm.author?.let { a -> KazeButton("Profile", { onOpenUser(a.id) }, kind = KazeButtonKind.Ghost) }
+                            cm.author?.let { a -> KazeButton("Perfil", { onOpenUser(a.id) }, kind = KazeButtonKind.Ghost) }
                         }
                     }
                 }

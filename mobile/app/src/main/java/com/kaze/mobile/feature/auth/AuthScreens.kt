@@ -151,7 +151,7 @@ fun LoginScreen(onBack: () -> Unit, onRegister: () -> Unit, onForgot: () -> Unit
             KazeButton("Iniciar sesión", { vm.signIn(email, password) }, loading = form.busy, enabled = vm.isConfigured, modifier = Modifier.fillMaxWidth())
             KazeButton("¿Olvidaste tu contraseña?", onForgot, kind = KazeButtonKind.Ghost, enabled = vm.isConfigured)
             KazeButton("Crear una cuenta", onRegister, kind = KazeButtonKind.Secondary, enabled = vm.isConfigured, modifier = Modifier.fillMaxWidth())
-            Text("Guest mode keeps working without an account: browsing, demo playback, your local library and themes.", style = Kaze.type.bodySmall, color = Kaze.colors.textMuted)
+            Text("El modo invitado funciona sin cuenta: explorar, reproducción demo, tu biblioteca local y temas.", style = Kaze.type.bodySmall, color = Kaze.colors.textMuted)
         }
     }
 }

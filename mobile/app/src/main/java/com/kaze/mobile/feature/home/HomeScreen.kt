@@ -324,7 +324,7 @@ private fun HeroCarousel(
                         Text(listOfNotNull(a.formatLabel, a.episodes?.let { "$it episodes" }, a.studios.firstOrNull()).joinToString("  ·  "), style = Kaze.type.bodySmall, color = c.textMuted, maxLines = 1)
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), maxLines = 1) {
-                        a.genres.take(3).forEach { KazeChip(it) }
+                        a.genres.take(3).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) }
                     }
                     val synopsis = remember(a.id) { SafeRichText.htmlToPlain(a.description) }
                     if (synopsis.isNotEmpty()) Text(synopsis, style = Kaze.type.bodySmall, color = c.text.copy(alpha = 0.82f), maxLines = 3, overflow = TextOverflow.Ellipsis)
@@ -334,7 +334,7 @@ private fun HeroCarousel(
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 KazeButton("Ver", { onWatch(current) }, icon = Icons.Filled.PlayArrow, modifier = Modifier.weight(1f))
                 val listed = inLibrary(current.id)
-                KazeButton(if (listed) "In list" else "My list", { onToggleList(current) }, icon = if (listed) Icons.Filled.Check else Icons.Filled.Add, kind = KazeButtonKind.Secondary)
+                KazeButton(if (listed) "En mi lista" else "Mi lista", { onToggleList(current) }, icon = if (listed) Icons.Filled.Check else Icons.Filled.Add, kind = KazeButtonKind.Secondary)
                 if (current.trailer?.url != null) KazeIconButton(Icons.Filled.Theaters, "Ver tráiler", { onTrailer(current) }, background = c.surfaceHigh)
             }
             Spacer(Modifier.height(14.dp))

@@ -89,11 +89,11 @@ fun SectionHeader(
         }
         if (onSeeAll != null) {
             Row(
-                Modifier.clip(style.chipShape).clickable(role = Role.Button, onClickLabel = "See all $title", onClick = onSeeAll)
+                Modifier.clip(style.chipShape).clickable(role = Role.Button, onClickLabel = "Ver todo $title", onClick = onSeeAll)
                     .defaultMinSize(minHeight = 40.dp).padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(if (style.uppercaseLabels) "ALL" else "See all", style = Kaze.type.label, color = c.primary)
+                Text(if (style.uppercaseLabels) "TODO" else "Ver todo", style = Kaze.type.label, color = c.primary)
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = c.primary, modifier = Modifier.size(16.dp))
             }
         }

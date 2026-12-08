@@ -308,7 +308,7 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
             s.error?.let { Text(it.userMessage, style = Kaze.type.bodySmall, color = c.error) }
             Text("Genres", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AniListCatalog.genres.filterNot { it == "Ecchi" }.forEach { g -> KazeChip(g, selected = g in s.genres, onClick = { vm.toggleGenre(g) }) }
+                AniListCatalog.genres.filterNot { it == "Ecchi" }.forEach { g -> KazeChip(com.kaze.mobile.domain.model.genreLabel(g), selected = g in s.genres, onClick = { vm.toggleGenre(g) }) }
             }
             Text("Format", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {

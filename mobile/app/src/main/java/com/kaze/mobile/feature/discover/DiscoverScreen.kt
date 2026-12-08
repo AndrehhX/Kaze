@@ -98,13 +98,13 @@ fun DiscoverScreen(
         }
         items(tools.size, span = { i -> GridItemSpan(if (i == 0 && columns > 1) 2.coerceAtMost(columns) else 1) }) { i ->
             val t = tools[i]
-            KazeCard(Modifier.fillMaxWidth().height(132.dp).staggeredReveal(i), onClick = t.onClick, onClickLabel = t.title, highlighted = i == 0) {
+            KazeCard(Modifier.fillMaxWidth().height(164.dp).staggeredReveal(i), onClick = t.onClick, onClickLabel = t.title, highlighted = i == 0) {
                 Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.SpaceBetween) {
                     Box(Modifier.size(40.dp).clip(Kaze.style.chipShape).background(c.primary.copy(alpha = 0.16f)), contentAlignment = Alignment.Center) {
                         Icon(t.icon, null, tint = c.primary)
                     }
                     Column {
-                        Text(t.title, style = Kaze.type.title, color = c.text, maxLines = 1)
+                        Text(t.title, style = Kaze.type.title, color = c.text, maxLines = 2)
                         Text(t.subtitle, style = Kaze.type.bodySmall, color = c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
                 }
@@ -127,10 +127,10 @@ private fun GenreTile(genre: String, onClick: () -> Unit) {
     Box(
         Modifier.fillMaxWidth().aspectRatio(2.2f).clip(Kaze.style.cardShape)
             .background(Brush.linearGradient(listOf(tint.copy(alpha = 0.55f), c.primary.copy(alpha = 0.25f), c.surface)))
-            .clickable(role = Role.Button, onClickLabel = "Explorar $genre", onClick = onClick)
+            .clickable(role = Role.Button, onClickLabel = "Explorar ${com.kaze.mobile.domain.model.genreLabel(genre)}", onClick = onClick)
             .padding(14.dp),
         contentAlignment = Alignment.BottomStart,
     ) {
-        Text(if (Kaze.style.uppercaseLabels) genre.uppercase() else genre, style = Kaze.type.title, color = c.text)
+        Text(if (Kaze.style.uppercaseLabels) com.kaze.mobile.domain.model.genreLabel(genre).uppercase() else com.kaze.mobile.domain.model.genreLabel(genre), style = Kaze.type.title, color = c.text)
     }
 }

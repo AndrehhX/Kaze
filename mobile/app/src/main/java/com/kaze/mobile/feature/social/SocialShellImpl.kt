@@ -108,12 +108,12 @@ class SocialShellImpl @Inject constructor() : SocialShell {
     override fun HomeFriendsRail(onOpenAnime: (Int) -> Unit, onFriends: () -> Unit) {
         val auth by session().auth.collectAsStateWithLifecycle()
         Column {
-            SectionHeader("Friends are watching", index = 10)
+            SectionHeader("Tus amigos están viendo", index = 10)
             if (auth !is AuthState.SignedIn) {
                 KazeCard(Modifier.fillMaxWidth().padding(horizontal = 20.dp), onClick = onFriends) {
                     Text(
                         if (configured) "Inicia sesión y añade amigos para ver lo que están viendo — solo actividad compartida."
-                        else "Friends need a KAZE backend. This build runs in guest mode, so no social activity is shown.",
+                        else "Los amigos necesitan el backend de KAZE. Esta versión va en modo invitado, sin actividad social.",
                         style = Kaze.type.body, color = Kaze.colors.textMuted,
                     )
                 }
@@ -121,7 +121,7 @@ class SocialShellImpl @Inject constructor() : SocialShell {
                 val feed: FeedViewModel = hiltViewModel()
                 val state by feed.feed.collectAsStateWithLifecycle()
                 val items = state.data.orEmpty().take(6)
-                if (items.isEmpty()) Text("No shared activity from friends yet.", style = Kaze.type.body, color = Kaze.colors.textMuted, modifier = Modifier.padding(horizontal = 20.dp))
+                if (items.isEmpty()) Text("Aún no hay actividad compartida de amigos.", style = Kaze.type.body, color = Kaze.colors.textMuted, modifier = Modifier.padding(horizontal = 20.dp))
                 items.forEach { ActivityRow(it, onOpenAnime, showUser = true) }
             }
         }
@@ -135,22 +135,22 @@ class SocialShellImpl @Inject constructor() : SocialShell {
         val c = Kaze.colors
         when (val s = auth) {
             is AuthState.SignedIn -> Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KazeChip("Friends", icon = Icons.Filled.Group, onClick = { nav.navigate(FriendsRoute) })
-                KazeChip("Requests $incoming", icon = Icons.Filled.PersonAdd, selected = incoming > 0, onClick = { nav.navigate(FriendRequestsRoute) })
-                KazeChip("Inbox", icon = Icons.Filled.Notifications, onClick = { nav.navigate(NotificationsRoute) })
-                KazeChip("Parties", icon = Icons.Filled.Theaters, onClick = { nav.navigate(PartiesRoute()) })
-                if (!s.emailVerified) Text("Verify email", style = Kaze.type.label, color = c.warning)
+                KazeChip("Amigos", icon = Icons.Filled.Group, onClick = { nav.navigate(FriendsRoute) })
+                KazeChip("Solicitudes $incoming", icon = Icons.Filled.PersonAdd, selected = incoming > 0, onClick = { nav.navigate(FriendRequestsRoute) })
+                KazeChip("Bandeja", icon = Icons.Filled.Notifications, onClick = { nav.navigate(NotificationsRoute) })
+                KazeChip("Salas", icon = Icons.Filled.Theaters, onClick = { nav.navigate(PartiesRoute()) })
+                if (!s.emailVerified) Text("Verifica tu correo", style = Kaze.type.label, color = c.warning)
             }
             else -> KazeCard(Modifier.fillMaxWidth().padding(16.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Make KAZE social", style = Kaze.type.title, color = c.text)
+                    Text("Haz KAZE social", style = Kaze.type.title, color = c.text)
                     Text(
                         if (configured) "Crea una cuenta para sincronizar tu biblioteca, añadir amigos, reseñar animes y crear salas compartidas."
-                        else "This build has no KAZE backend configured, so you're in guest mode: everything local works offline.",
+                        else "Esta versión no tiene backend de KAZE configurado, así que estás en modo invitado: todo lo local funciona sin conexión.",
                         style = Kaze.type.bodySmall, color = c.textMuted,
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (configured) KazeButton("Sign in", { nav.navigate(LoginRoute) })
+                        if (configured) KazeButton("Iniciar sesión", { nav.navigate(LoginRoute) })
                         KazeButton("Sala compartida de prueba", { nav.navigate(PartiesRoute()) }, kind = com.kaze.mobile.core.designsystem.components.KazeButtonKind.Secondary)
                     }
                 }
@@ -169,9 +169,9 @@ class SocialShellImpl @Inject constructor() : SocialShell {
     }
 
     override fun communityTabs(nav: NavHostController): List<CommunityTab> = listOf(
-        CommunityTab("Friends") { val s by session().auth.collectAsStateWithLifecycle(); FriendsFeedTab(s is AuthState.SignedIn, { nav.navigate(LoginRoute) }, { nav.navigate(AnimeRoute(it)) }, { nav.navigate(FriendsRoute) }) },
-        CommunityTab("KAZE reviews") { val s by session().auth.collectAsStateWithLifecycle(); KazeReviewsTab(s is AuthState.SignedIn, { nav.navigate(LoginRoute) }, { nav.navigate(AnimeRoute(it)) }, { nav.navigate(UserProfileRoute(it)) }) },
-        CommunityTab("Discussions") { val s by session().auth.collectAsStateWithLifecycle(); DiscussionsTab(s is AuthState.SignedIn, { nav.navigate(LoginRoute) }, { nav.navigate(DiscussionRoute(it)) }) },
+        CommunityTab("Amigos") { val s by session().auth.collectAsStateWithLifecycle(); FriendsFeedTab(s is AuthState.SignedIn, { nav.navigate(LoginRoute) }, { nav.navigate(AnimeRoute(it)) }, { nav.navigate(FriendsRoute) }) },
+        CommunityTab("Reseñas KAZE") { val s by session().auth.collectAsStateWithLifecycle(); KazeReviewsTab(s is AuthState.SignedIn, { nav.navigate(LoginRoute) }, { nav.navigate(AnimeRoute(it)) }, { nav.navigate(UserProfileRoute(it)) }) },
+        CommunityTab("Discusiones") { val s by session().auth.collectAsStateWithLifecycle(); DiscussionsTab(s is AuthState.SignedIn, { nav.navigate(LoginRoute) }, { nav.navigate(DiscussionRoute(it)) }) },
         CommunityTab("Salas compartidas") { PartiesEntry(nav) },
     )
 
@@ -218,7 +218,7 @@ class SocialShellImpl @Inject constructor() : SocialShell {
         }
         screen<DiscussionsRoute> {
             val s by session().auth.collectAsStateWithLifecycle()
-            Column { com.kaze.mobile.core.designsystem.components.KazeTopBar("Discussions", back); DiscussionsTab(s is AuthState.SignedIn, { nav.navigate(LoginRoute) }, { nav.navigate(DiscussionRoute(it)) }) }
+            Column { com.kaze.mobile.core.designsystem.components.KazeTopBar("Discusiones", back); DiscussionsTab(s is AuthState.SignedIn, { nav.navigate(LoginRoute) }, { nav.navigate(DiscussionRoute(it)) }) }
         }
         screen<DiscussionRoute> { DiscussionDetailScreen(back, { nav.navigate(UserProfileRoute(it)) }) }
         screen<WriteReviewRoute> { val s by session().auth.collectAsStateWithLifecycle(); WriteReviewScreen(back, s is AuthState.SignedIn, { nav.navigate(LoginRoute) }) }

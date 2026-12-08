@@ -106,7 +106,7 @@ fun ProfileScreen(
     val activity by vm.activity.collectAsStateWithLifecycle()
     val c = Kaze.colors
     val p = prefs ?: return
-    val id = identity ?: ProfileIdentity(p.localDisplayName.ifBlank { "Guest" }, null, p.localBio, null, null, p.profileTheme, isGuest = true)
+    val id = identity ?: ProfileIdentity(p.localDisplayName.ifBlank { "Invitado" }, null, p.localBio, null, null, p.profileTheme, isGuest = true)
 
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
         item(key = "header") { ProfileHeader(id, onSettings, onEdit, stats = listOf(
@@ -136,23 +136,23 @@ fun ProfileScreen(
         item(key = "genres-h") { SectionHeader("Géneros favoritos", subtitle = if (genres.isEmpty()) "De tus preferencias" else "De tu biblioteca") }
         item(key = "genres") {
             FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                (genres.map { it.first }.ifEmpty { p.favoriteGenres.toList() }).take(8).forEach { KazeChip(it) }
+                (genres.map { it.first }.ifEmpty { p.favoriteGenres.toList() }).take(8).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) }
                 if (genres.isEmpty() && p.favoriteGenres.isEmpty()) Text("Sin géneros aún.", style = Kaze.type.bodySmall, color = c.textMuted)
             }
         }
         dna?.takeIf { it.totalTitles > 0 }?.let { d ->
             item(key = "dna") {
-                KazeCard(Modifier.fillMaxWidth().padding(16.dp), onClick = onStats, onClickLabel = "Open statistics") {
+                KazeCard(Modifier.fillMaxWidth().padding(16.dp), onClick = onStats, onClickLabel = "Abrir estadísticas") {
                     Column {
                         Text("ANIME DNA", style = Kaze.type.overline, color = c.accentText)
                         Text(d.archetype, style = Kaze.type.headline, color = c.text)
-                        Text("${d.completed} completed · avg score ${d.averageScore?.let { "%.0f".format(it) } ?: "—"} · ~${d.estimatedHours}h estimated", style = Kaze.type.bodySmall, color = c.textMuted)
+                        Text("${d.completed} completados · nota media ${d.averageScore?.let { "%.0f".format(it) } ?: "—"} · ~${d.estimatedHours}h estimadas", style = Kaze.type.bodySmall, color = c.textMuted)
                     }
                 }
             }
         }
         if (p.gamificationEnabled && achievements.any { it.unlockedAt != null }) {
-            item(key = "ach-h") { SectionHeader("Achievements", onSeeAll = onAchievements) }
+            item(key = "ach-h") { SectionHeader("Logros", onSeeAll = onAchievements) }
             item(key = "ach") {
                 LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(achievements.filter { it.unlockedAt != null }, key = { it.def.id }) { AchievementBadge(it) }
@@ -161,7 +161,7 @@ fun ProfileScreen(
         }
         item(key = "activity-h") { SectionHeader("Actividad reciente", subtitle = "Privado — en este dispositivo") }
         if (activity.isEmpty()) item(key = "activity-empty") {
-            Text("Add, rate or finish an anime and it will show up here.", style = Kaze.type.body, color = c.textMuted, modifier = Modifier.padding(horizontal = 20.dp))
+            Text("Agrega, califica o termina un anime y aparecerá aquí.", style = Kaze.type.body, color = c.textMuted, modifier = Modifier.padding(horizontal = 20.dp))
         }
         items(activity.take(15), key = { "act-${it.id}" }) { e ->
             Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -227,7 +227,7 @@ private fun ProfileHeader(id: ProfileIdentity, onSettings: () -> Unit, onEdit: (
             Spacer(Modifier.height(10.dp))
             Text(id.displayName, style = Kaze.type.headline, color = c.text, modifier = Modifier.semantics { heading() }.graphicsLayer { translationY = (1 - reveal.value) * 30f; alpha = reveal.value })
             id.username?.let { Text("@$it", style = Kaze.type.bodySmall, color = c.textMuted) }
-            if (id.isGuest) Text("Guest profile · stored on this device", style = Kaze.type.bodySmall, color = c.textMuted)
+            if (id.isGuest) Text("Perfil de invitado · guardado en este dispositivo", style = Kaze.type.bodySmall, color = c.textMuted)
             if (id.bio.isNotBlank()) Text(id.bio, style = Kaze.type.body, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.padding(horizontal = 32.dp, vertical = 6.dp))
             Spacer(Modifier.height(12.dp))
             Row(Modifier.fillMaxWidth().padding(horizontal = 16.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
@@ -299,22 +299,22 @@ fun EditLocalProfileScreen(onBack: () -> Unit, vm: ProfileViewModel = hiltViewMo
     var genres by rememberSaveable { mutableStateOf(p.favoriteGenres) }
     val c = Kaze.colors
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        KazeTopBar("Edit profile", onBack, subtitle = "Guest profile — stays on this device")
+        KazeTopBar("Editar perfil", onBack, subtitle = "Perfil de invitado — se queda en este dispositivo")
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Field("Display name", name, { name = it.take(40) })
-            Field("Bio", bio, { bio = it.take(300) }, singleLine = false)
+            Field("Nombre visible", name, { name = it.take(40) })
+            Field("Biografía", bio, { bio = it.take(300) }, singleLine = false)
             Text("Color de tu perfil", style = Kaze.type.title, color = c.text)
             Text("Solo cambia cómo ven tu perfil. El tema de la app está en Ajustes → Apariencia.", style = Kaze.type.bodySmall, color = c.textMuted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                KazeChip("Match app", selected = theme == null, onClick = { theme = null })
+                KazeChip("Igual que la app", selected = theme == null, onClick = { theme = null })
                 KazeThemeId.entries.forEach { t -> KazeChip(t.label, selected = theme == t, onClick = { theme = t }) }
             }
-            Text("Favourite genres", style = Kaze.type.title, color = c.text)
+            Text("Géneros favoritos", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AniListCatalog.genres.forEach { g -> KazeChip(g, selected = g in genres, onClick = { genres = if (g in genres) genres - g else genres + g }) }
+                AniListCatalog.genres.forEach { g -> KazeChip(com.kaze.mobile.domain.model.genreLabel(g), selected = g in genres, onClick = { genres = if (g in genres) genres - g else genres + g }) }
             }
-            KazeButton("Save", { vm.saveLocal(name, bio, theme); vm.setFavoriteGenres(genres); onBack() }, modifier = Modifier.fillMaxWidth())
-            KazeButton("Cancel", onBack, kind = KazeButtonKind.Ghost, modifier = Modifier.fillMaxWidth())
+            KazeButton("Guardar", { vm.saveLocal(name, bio, theme); vm.setFavoriteGenres(genres); onBack() }, modifier = Modifier.fillMaxWidth())
+            KazeButton("Cancelar", onBack, kind = KazeButtonKind.Ghost, modifier = Modifier.fillMaxWidth())
         }
     }
 }

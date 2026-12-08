@@ -137,7 +137,7 @@ fun SearchScreen(
 
         if (state.filters.activeCount > 0) {
             FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                state.filters.genres.forEach { g -> KazeChip(g, selected = true, icon = Icons.Filled.Close, onClick = { vm.setFilters(state.filters.copy(genres = state.filters.genres - g)) }) }
+                state.filters.genres.forEach { g -> KazeChip(com.kaze.mobile.domain.model.genreLabel(g), selected = true, icon = Icons.Filled.Close, onClick = { vm.setFilters(state.filters.copy(genres = state.filters.genres - g)) }) }
                 state.filters.excludedGenres.forEach { g -> KazeChip("Not $g", icon = Icons.Filled.Close, onClick = { vm.setFilters(state.filters.copy(excludedGenres = state.filters.excludedGenres - g)) }) }
                 state.filters.tags.forEach { t -> KazeChip("#$t", selected = true, icon = Icons.Filled.Close, onClick = { vm.setFilters(state.filters.copy(tags = state.filters.tags - t)) }) }
                 listOfNotNull(state.filters.season?.let(::prettyEnum), state.filters.year?.toString(), state.filters.format?.let(::prettyEnum), state.filters.status?.let(::prettyEnum), state.filters.minScore?.let { "≥ $it%" })
@@ -185,7 +185,7 @@ private fun SearchSuggestions(saved: List<String>, genres: List<String>, onPick:
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         if (saved.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Recent searches", style = Kaze.type.title, color = c.text, modifier = Modifier.weight(1f))
+                Text("Búsquedas recientes", style = Kaze.type.title, color = c.text, modifier = Modifier.weight(1f))
                 KazeButton("Limpiar", onClearHistory, kind = KazeButtonKind.Ghost)
             }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -194,7 +194,7 @@ private fun SearchSuggestions(saved: List<String>, genres: List<String>, onPick:
         }
         Text("Explorar por género", style = Kaze.type.title, color = c.text)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            genres.forEach { KazeChip(it, onClick = { onGenre(it) }) }
+            genres.forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it), onClick = { onGenre(it) }) }
         }
         Spacer(Modifier.windowInsetsPadding(WindowInsets.navigationBars).height(80.dp))
     }
@@ -216,14 +216,14 @@ fun AdvancedFiltersSheet(
     val thisYear = LocalDate.now().year
     ModalBottomSheet(onDismissRequest = onDismiss, sheetState = sheet, containerColor = c.surface, shape = Kaze.style.sheetShape) {
         Column(Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp).padding(bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            Text("Advanced filters", style = Kaze.type.headline, color = c.text)
+            Text("Filtros avanzados", style = Kaze.type.headline, color = c.text)
             Text("Toca un género para incluirlo, de nuevo para excluirlo, o una tercera vez para limpiarlo.", style = Kaze.type.bodySmall, color = c.textMuted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 genres.forEach { g ->
                     val included = g in f.genres
                     val excluded = g in f.excludedGenres
                     KazeChip(
-                        if (excluded) "Not $g" else g,
+                        if (excluded) "No ${com.kaze.mobile.domain.model.genreLabel(g)}" else com.kaze.mobile.domain.model.genreLabel(g),
                         selected = included,
                         icon = if (excluded) Icons.Filled.Remove else null,
                         onClick = {
@@ -237,7 +237,7 @@ fun AdvancedFiltersSheet(
                 }
             }
             if (tags.isNotEmpty()) {
-                Text("Tags", style = Kaze.type.title, color = c.text)
+                Text("Etiquetas", style = Kaze.type.title, color = c.text)
                 Row(Modifier.fillMaxWidth().height(44.dp).background(c.surfaceHigh, Kaze.style.chipShape).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
                         if (tagQuery.isEmpty()) Text("Find a tag (e.g. Time Travel)", style = Kaze.type.bodySmall, color = c.textMuted)

@@ -134,7 +134,7 @@ fun describeActivity(a: Activity): String = when (a.type) {
 private fun SignedOutNotice(onLogin: () -> Unit, configured: Boolean) {
     Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         if (!configured) BackendNotConfiguredCard()
-        else EmptyState("Sign in to use friends", "Friends, requests and activity are stored in your KAZE account.", icon = Icons.Filled.Group, action = "Sign in", onAction = onLogin)
+        else EmptyState("Inicia sesión para usar amigos", "Amigos, solicitudes y actividad se guardan en tu cuenta KAZE.", icon = Icons.Filled.Group, action = "Iniciar sesión", onAction = onLogin)
     }
 }
 
@@ -153,31 +153,31 @@ fun FriendsScreen(onBack: () -> Unit, onOpenUser: (String) -> Unit, onRequests: 
     val c = Kaze.colors
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-            item { KazeTopBar("Friends", onBack, actions = { KazeIconButton(Icons.Filled.PersonAdd, "Friend requests (${incoming.data?.size ?: 0})", onRequests) }) }
+            item { KazeTopBar("Amigos", onBack, actions = { KazeIconButton(Icons.Filled.PersonAdd, "Solicitudes de amistad (${incoming.data?.size ?: 0})", onRequests) }) }
             if (!signedIn) { item { SignedOutNotice(onLogin, configured) }; return@LazyColumn }
             item {
-                Column(Modifier.padding(horizontal = 16.dp)) { AuthField("Find people by username", query, { query = it.take(24) }) }
+                Column(Modifier.padding(horizontal = 16.dp)) { AuthField("Busca personas por usuario", query, { query = it.take(24) }) }
             }
             if (query.length >= 2) {
                 item { SectionHeader("Resultados de búsqueda") }
                 if (search.loading) item { Box(Modifier.fillMaxWidth().padding(16.dp), contentAlignment = Alignment.Center) { KazeSpinner() } }
                 items(search.data.orEmpty(), key = { "s-${it.id}" }) { p ->
-                    PersonRow(p, { onOpenUser(p.id) }) { KazeIconButton(Icons.Filled.PersonAdd, "Send friend request to ${p.name}", { vm.send(p) }, tint = c.primary) }
+                    PersonRow(p, { onOpenUser(p.id) }) { KazeIconButton(Icons.Filled.PersonAdd, "Enviar solicitud de amistad a ${p.name}", { vm.send(p) }, tint = c.primary) }
                 }
-                if (!search.loading && search.data.orEmpty().isEmpty()) item { Text("No users match \"$query\".", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.padding(horizontal = 20.dp)) }
+                if (!search.loading && search.data.orEmpty().isEmpty()) item { Text("Ningún usuario coincide con \"$query\".", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.padding(horizontal = 20.dp)) }
             }
             (incoming.data?.size ?: 0).takeIf { it > 0 }?.let { n ->
-                item { KazeCard(Modifier.fillMaxWidth().padding(16.dp), onClick = onRequests) { Text("$n pending friend request${if (n > 1) "s" else ""} →", style = Kaze.type.title, color = c.primary) } }
+                item { KazeCard(Modifier.fillMaxWidth().padding(16.dp), onClick = onRequests) { Text(if (n == 1) "1 solicitud de amistad pendiente →" else "$n solicitudes de amistad pendientes →", style = Kaze.type.title, color = c.primary) } }
             }
-            item { SectionHeader("Your friends", subtitle = friends.data?.let { "${it.size} friends" }) }
+            item { SectionHeader("Tus amigos", subtitle = friends.data?.let { "${it.size} amigos" }) }
             when {
                 friends.loading && friends.data == null -> item { Box(Modifier.fillMaxWidth().padding(24.dp), contentAlignment = Alignment.Center) { KazeSpinner() } }
                 friends.error != null -> item { ErrorState(friends.error!!.userMessage, onRetry = { vm.refresh() }, offline = friends.error is KazeError.Offline) }
-                friends.data.orEmpty().isEmpty() -> item { EmptyState("No friends yet", "Busca personas arriba y envía una solicitud.", icon = Icons.Filled.Group) }
+                friends.data.orEmpty().isEmpty() -> item { EmptyState("Aún no tienes amigos", "Busca personas arriba y envía una solicitud.", icon = Icons.Filled.Group) }
                 else -> items(friends.data.orEmpty(), key = { it.id }) { p ->
                     PersonRow(p, { onOpenUser(p.id) }) {
-                        KazeIconButton(Icons.Filled.PersonRemove, "Remove ${p.name}", { confirm = "remove" to p }, tint = c.textMuted)
-                        KazeIconButton(Icons.Filled.Block, "Block ${p.name}", { confirm = "block" to p }, tint = c.error)
+                        KazeIconButton(Icons.Filled.PersonRemove, "Quitar a ${p.name}", { confirm = "remove" to p }, tint = c.textMuted)
+                        KazeIconButton(Icons.Filled.Block, "Bloquear a ${p.name}", { confirm = "block" to p }, tint = c.error)
                     }
                 }
             }
@@ -187,10 +187,10 @@ fun FriendsScreen(onBack: () -> Unit, onOpenUser: (String) -> Unit, onRequests: 
     confirm?.let { (action, p) ->
         AlertDialog(
             onDismissRequest = { confirm = null },
-            title = { Text(if (action == "block") "Block ${p.name}?" else "Remove ${p.name}?") },
-            text = { Text(if (action == "block") "They won't be able to see your profile, reviews or send you requests. This also removes the friendship." else "You can send a new request later.") },
-            confirmButton = { TextButton({ if (action == "block") vm.block(p) else vm.remove(p); confirm = null }) { Text(if (action == "block") "Block" else "Remove", color = c.error) } },
-            dismissButton = { TextButton({ confirm = null }) { Text("Cancel") } },
+            title = { Text(if (action == "block") "¿Bloquear a ${p.name}?" else "¿Quitar a ${p.name}?") },
+            text = { Text(if (action == "block") "No podrá ver tu perfil ni tus reseñas ni enviarte solicitudes. También se elimina la amistad." else "Puedes enviarle una nueva solicitud después.") },
+            confirmButton = { TextButton({ if (action == "block") vm.block(p) else vm.remove(p); confirm = null }) { Text(if (action == "block") "Bloquear" else "Quitar", color = c.error) } },
+            dismissButton = { TextButton({ confirm = null }) { Text("Cancelar") } },
             containerColor = c.surface,
         )
     }
@@ -204,33 +204,33 @@ fun FriendRequestsScreen(onBack: () -> Unit, onOpenUser: (String) -> Unit, vm: F
     var tab by rememberSaveable { mutableIntStateOf(0) }
     val c = Kaze.colors
     Column(Modifier.fillMaxSize()) {
-        KazeTopBar("Friend requests", onBack)
+        KazeTopBar("Solicitudes de amistad", onBack)
         Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            KazeChip("Received ${incoming.data?.size ?: 0}", selected = tab == 0, onClick = { tab = 0 })
-            KazeChip("Sent ${outgoing.data?.size ?: 0}", selected = tab == 1, onClick = { tab = 1 })
-            KazeChip("Blocked", selected = tab == 2, onClick = { tab = 2 })
+            KazeChip("Recibidas ${incoming.data?.size ?: 0}", selected = tab == 0, onClick = { tab = 0 })
+            KazeChip("Enviadas ${outgoing.data?.size ?: 0}", selected = tab == 1, onClick = { tab = 1 })
+            KazeChip("Bloqueadas", selected = tab == 2, onClick = { tab = 2 })
         }
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
             when (tab) {
                 0 -> {
-                    if (incoming.data.orEmpty().isEmpty() && !incoming.loading) item { EmptyState("No requests", "When someone adds you, it shows up here.") }
+                    if (incoming.data.orEmpty().isEmpty() && !incoming.loading) item { EmptyState("Sin solicitudes", "Cuando alguien te agregue, aparecerá aquí.") }
                     items(incoming.data.orEmpty(), key = { it.id }) { r ->
                         r.sender?.let { p -> PersonRow(p, { onOpenUser(p.id) }) {
-                            KazeIconButton(Icons.Filled.Check, "Accept ${p.name}", { vm.accept(r) }, tint = c.success)
-                            KazeIconButton(Icons.Filled.Close, "Decline ${p.name}", { vm.reject(r) }, tint = c.error)
+                            KazeIconButton(Icons.Filled.Check, "Aceptar a ${p.name}", { vm.accept(r) }, tint = c.success)
+                            KazeIconButton(Icons.Filled.Close, "Rechazar a ${p.name}", { vm.reject(r) }, tint = c.error)
                         } }
                     }
                 }
                 1 -> {
-                    if (outgoing.data.orEmpty().isEmpty() && !outgoing.loading) item { EmptyState("Nothing pending", "Requests you send appear here until answered.") }
+                    if (outgoing.data.orEmpty().isEmpty() && !outgoing.loading) item { EmptyState("Nada pendiente", "Las solicitudes que envíes aparecen aquí hasta que respondan.") }
                     items(outgoing.data.orEmpty(), key = { it.id }) { r ->
-                        r.receiver?.let { p -> PersonRow(p, { onOpenUser(p.id) }) { KazeButton("Cancel", { vm.cancel(r) }, kind = KazeButtonKind.Ghost) } }
+                        r.receiver?.let { p -> PersonRow(p, { onOpenUser(p.id) }) { KazeButton("Cancelar", { vm.cancel(r) }, kind = KazeButtonKind.Ghost) } }
                     }
                 }
                 else -> {
-                    if (blocked.data.orEmpty().isEmpty() && !blocked.loading) item { EmptyState("No one blocked", "People you block can't see your profile or contact you.") }
+                    if (blocked.data.orEmpty().isEmpty() && !blocked.loading) item { EmptyState("Nadie bloqueado", "Quienes bloquees no podrán ver tu perfil ni contactarte.") }
                     items(blocked.data.orEmpty(), key = { it.blockedId }) { b ->
-                        b.blocked?.let { p -> PersonRow(p, {}) { KazeButton("Unblock", { vm.unblock(p.id) }, kind = KazeButtonKind.Ghost) } }
+                        b.blocked?.let { p -> PersonRow(p, {}) { KazeButton("Desbloquear", { vm.unblock(p.id) }, kind = KazeButtonKind.Ghost) } }
                     }
                 }
             }
@@ -252,7 +252,7 @@ fun UserProfileScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onOpenUser
     val c = Kaze.colors
     Box(Modifier.fillMaxSize()) {
         LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
-            item { KazeTopBar(profile.data?.name ?: "Profile", onBack, actions = { KazeIconButton(Icons.Filled.Flag, "Report profile", { reporting = true }) }) }
+            item { KazeTopBar(profile.data?.name ?: "Perfil", onBack, actions = { KazeIconButton(Icons.Filled.Flag, "Reportar perfil", { reporting = true }) }) }
             val p = profile.data
             if (p == null) {
                 item { if (profile.error != null) ErrorState(profile.error!!.userMessage) else Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { KazeSpinner() } }
@@ -264,35 +264,35 @@ fun UserProfileScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onOpenUser
                     Text(p.name, style = Kaze.type.headline, color = c.text)
                     Text("@${p.username}", style = Kaze.type.bodySmall, color = c.textMuted)
                     if (p.bio.isNotBlank()) Text(p.bio, style = Kaze.type.body, color = c.text)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { p.favoriteGenres.take(6).forEach { KazeChip(it) } }
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { p.favoriteGenres.take(6).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) } }
                     val r = rel.data
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         when {
                             r == null -> Unit
-                            r.blockedByMe -> KazeButton("Unblock", vm::unblock, kind = KazeButtonKind.Secondary)
-                            r.isFriend -> { KazeButton("Friends ✓", {}, kind = KazeButtonKind.Secondary, enabled = false); KazeButton("Remove", vm::removeFriend, kind = KazeButtonKind.Ghost) }
-                            r.incoming != null -> KazeButton("Accept request", { vm.accept(r.incoming) })
+                            r.blockedByMe -> KazeButton("Desbloquear", vm::unblock, kind = KazeButtonKind.Secondary)
+                            r.isFriend -> { KazeButton("Amigos ✓", {}, kind = KazeButtonKind.Secondary, enabled = false); KazeButton("Quitar", vm::removeFriend, kind = KazeButtonKind.Ghost) }
+                            r.incoming != null -> KazeButton("Aceptar solicitud", { vm.accept(r.incoming) })
                             r.outgoing != null -> KazeButton("Cancelar solicitud", { vm.cancel(r.outgoing) }, kind = KazeButtonKind.Secondary)
-                            else -> KazeButton("Add friend", vm::addFriend, icon = Icons.Filled.PersonAdd)
+                            else -> KazeButton("Agregar amigo", vm::addFriend, icon = Icons.Filled.PersonAdd)
                         }
-                        if (r != null && !r.blockedByMe) KazeButton("Block", vm::block, icon = Icons.Filled.Block, kind = KazeButtonKind.Ghost)
+                        if (r != null && !r.blockedByMe) KazeButton("Bloquear", vm::block, icon = Icons.Filled.Block, kind = KazeButtonKind.Ghost)
                     }
                 }
             }
             if (mutuals.data.orEmpty().isNotEmpty()) {
-                item { SectionHeader("Mutual friends", subtitle = "${mutuals.data!!.size} in common") }
+                item { SectionHeader("Amigos en común", subtitle = "${mutuals.data!!.size} en común") }
                 items(mutuals.data.orEmpty(), key = { "m-${it.id}" }) { m -> PersonRow(m, { onOpenUser(m.id) }) }
             }
-            item { SectionHeader("Recent activity") }
+            item { SectionHeader("Actividad reciente") }
             val acts = activity.data.orEmpty()
             if (acts.isEmpty()) item {
-                Text(if (p.isPrivate || !p.showActivity) "${p.name} keeps their activity private." else "Nothing to show yet — activity is visible to friends only.", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.padding(horizontal = 20.dp))
+                Text(if (p.isPrivate || !p.showActivity) "${p.name} mantiene su actividad privada." else "Nada que mostrar todavía — la actividad solo es visible para amigos.", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.padding(horizontal = 20.dp))
             }
             items(acts, key = { it.id }) { a -> ActivityRow(a, onOpenAnime) }
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(bottom = 96.dp))
     }
-    if (reporting) ReportDialog("Report profile", onSend = { vm.report(it); reporting = false }, onDismiss = { reporting = false })
+    if (reporting) ReportDialog("Reportar perfil", onSend = { vm.report(it); reporting = false }, onDismiss = { reporting = false })
 }
 
 @Composable
@@ -304,7 +304,7 @@ fun ActivityRow(a: Activity, onOpenAnime: (Int) -> Unit, showUser: Boolean = fal
     ) {
         if (showUser) { Avatar(a.user, 36); Spacer(Modifier.width(10.dp)) }
         Column(Modifier.weight(1f)) {
-            Text((if (showUser) (a.user?.name ?: "A friend") + " " else "") + describeActivity(a), style = Kaze.type.body, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
+            Text((if (showUser) (a.user?.name ?: "Un amigo") + " " else "") + describeActivity(a), style = Kaze.type.body, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(relativeTime(a.createdAt), style = Kaze.type.bodySmall, color = c.textMuted)
         }
         a.animeCover?.let { Box(Modifier.size(40.dp, 56.dp).clip(Kaze.style.posterShape)) { AnimeImage(it, null, Modifier.fillMaxSize()) } }
@@ -321,13 +321,13 @@ fun ReportDialog(title: String, onSend: (String) -> Unit, onDismiss: () -> Unit)
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    listOf("Spam", "Harassment", "Unmarked spoilers", "Hate speech", "Inappropriate").forEach { r -> KazeChip(r, selected = reason == r, onClick = { reason = r }) }
+                    listOf("Spam", "Acoso", "Spoilers sin marcar", "Discurso de odio", "Inapropiado").forEach { r -> KazeChip(r, selected = reason == r, onClick = { reason = r }) }
                 }
-                Field("Details (optional)", reason, { reason = it.take(500) }, singleLine = false)
+                Field("Detalles (opcional)", reason, { reason = it.take(500) }, singleLine = false)
             }
         },
-        confirmButton = { TextButton({ onSend(reason) }, enabled = reason.length >= 3) { Text("Send report", color = c.error) } },
-        dismissButton = { TextButton(onDismiss) { Text("Cancel") } },
+        confirmButton = { TextButton({ onSend(reason) }, enabled = reason.length >= 3) { Text("Enviar reporte", color = c.error) } },
+        dismissButton = { TextButton(onDismiss) { Text("Cancelar") } },
         containerColor = c.surface,
     )
 }
@@ -339,19 +339,19 @@ fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: 
     val items by vm.items.collectAsStateWithLifecycle()
     val c = Kaze.colors
     Column(Modifier.fillMaxSize()) {
-        KazeTopBar("Notifications", onBack, actions = { if (signedIn) KazeIconButton(Icons.Filled.DoneAll, "Mark all as read", { vm.markRead(null) }) })
+        KazeTopBar("Notificaciones", onBack, actions = { if (signedIn) KazeIconButton(Icons.Filled.DoneAll, "Marcar todo como leído", { vm.markRead(null) }) })
         if (!signedIn) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!configured) BackendNotConfiguredCard()
-                Text("New-episode alerts for anime you're watching work without an account (Settings → Notifications). Social notifications need sign-in.", style = Kaze.type.body, color = c.textMuted)
-                if (configured) KazeButton("Sign in", onLogin)
+                Text("Los avisos de episodios nuevos de los animes que sigues funcionan sin cuenta (Ajustes → Notificaciones). Las notificaciones sociales necesitan iniciar sesión.", style = Kaze.type.body, color = c.textMuted)
+                if (configured) KazeButton("Iniciar sesión", onLogin)
             }
             return@Column
         }
         when {
             items.loading && items.data == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { KazeSpinner() }
             items.error != null -> ErrorState(items.error!!.userMessage, onRetry = { vm.refresh() })
-            items.data.orEmpty().isEmpty() -> EmptyState("All caught up", "Friend requests, replies, reactions and party invites appear here — live.", icon = Icons.Filled.Notifications)
+            items.data.orEmpty().isEmpty() -> EmptyState("Estás al día", "Solicitudes de amistad, respuestas, reacciones e invitaciones a salas aparecen aquí — en vivo.", icon = Icons.Filled.Notifications)
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
                 items(items.data.orEmpty(), key = { it.id }) { n ->
                     Row(
@@ -388,7 +388,7 @@ fun EditProfileScreen(onBack: () -> Unit, vm: EditProfileViewModel = hiltViewMod
     val p = profile.data
     if (state.done) { LaunchedEffect(Unit) { onBack() } }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        KazeTopBar("Edit profile", onBack, subtitle = "Visible to other KAZE users")
+        KazeTopBar("Editar perfil", onBack, subtitle = "Visible para otros usuarios de KAZE")
         if (p == null) { if (profile.error != null) ErrorState(profile.error!!.userMessage) else Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { KazeSpinner() }; return@Column }
         var name by rememberSaveable { mutableStateOf(p.displayName) }
         var username by rememberSaveable { mutableStateOf(p.username) }
@@ -399,20 +399,20 @@ fun EditProfileScreen(onBack: () -> Unit, vm: EditProfileViewModel = hiltViewMod
         var genres by rememberSaveable { mutableStateOf(p.favoriteGenres.toSet()) }
         val c = Kaze.colors
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Field("Display name", name, { name = it.take(40) })
-            Field("Username", username, { username = it.take(24) })
-            Field("Bio", bio, { bio = it.take(300) }, singleLine = false)
-            Field("Avatar image URL (https)", avatar, { avatar = it.take(500) })
-            Field("Banner image URL (https)", banner, { banner = it.take(500) })
+            Field("Nombre visible", name, { name = it.take(40) })
+            Field("Usuario", username, { username = it.take(24) })
+            Field("Biografía", bio, { bio = it.take(300) }, singleLine = false)
+            Field("URL de imagen de avatar (https)", avatar, { avatar = it.take(500) })
+            Field("URL de imagen de banner (https)", banner, { banner = it.take(500) })
             Text("Color de tu perfil", style = Kaze.type.title, color = c.text)
             Text("Solo cambia cómo ven tu perfil. El tema de la app está en Ajustes → Apariencia.", style = Kaze.type.bodySmall, color = c.textMuted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                KazeChip("None", selected = theme == null, onClick = { theme = null })
+                KazeChip("Ninguno", selected = theme == null, onClick = { theme = null })
                 KazeThemeId.entries.forEach { t -> KazeChip(t.label, selected = theme == t.name, onClick = { theme = t.name }) }
             }
-            Text("Favourite genres", style = Kaze.type.title, color = c.text)
+            Text("Géneros favoritos", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AniListCatalog.genres.forEach { g -> KazeChip(g, selected = g in genres, onClick = { genres = if (g in genres) genres - g else genres + g }) }
+                AniListCatalog.genres.forEach { g -> KazeChip(com.kaze.mobile.domain.model.genreLabel(g), selected = g in genres, onClick = { genres = if (g in genres) genres - g else genres + g }) }
             }
             state.error?.let { Text(it, color = c.error, style = Kaze.type.bodySmall) }
             KazeButton("Guardar perfil", { vm.save(name, username, bio, avatar, banner, theme, genres.toList()) }, loading = state.busy, modifier = Modifier.fillMaxWidth())
@@ -426,17 +426,17 @@ fun PrivacyScreen(onBack: () -> Unit, signedIn: Boolean, vm: EditProfileViewMode
     val state by vm.state.collectAsStateWithLifecycle()
     val c = Kaze.colors
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        KazeTopBar("Privacy", onBack)
+        KazeTopBar("Privacidad", onBack)
         Text(
-            "Your on-device library, history and DNA never leave this phone unless you sync them. These settings control what other KAZE users can see; the database enforces them with row-level security.",
+            "Tu biblioteca, historial y ADN en este dispositivo nunca salen del teléfono salvo que los sincronices. Estos ajustes controlan qué pueden ver otros usuarios de KAZE; la base de datos lo impone con seguridad por filas (RLS).",
             style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.padding(horizontal = 20.dp),
         )
         val p = profile.data
-        if (!signedIn) { Text("Sign in to manage profile visibility.", style = Kaze.type.body, color = c.text, modifier = Modifier.padding(20.dp)); return@Column }
+        if (!signedIn) { Text("Inicia sesión para gestionar la visibilidad de tu perfil.", style = Kaze.type.body, color = c.text, modifier = Modifier.padding(20.dp)); return@Column }
         if (p == null) { Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { KazeSpinner() }; return@Column }
-        ToggleRow("Private profile", "Only friends can see your library and collections", p.isPrivate, { vm.savePrivacy(it, p.showActivity, p.showOnline) })
-        ToggleRow("Compartir actividad con amigos", "Completions, ratings and reviews in their feed", p.showActivity, { vm.savePrivacy(p.isPrivate, it, p.showOnline) })
-        ToggleRow("Show when I'm online", "Tus amigos ven tu presencia en las salas", p.showOnline, { vm.savePrivacy(p.isPrivate, p.showActivity, it) })
+        ToggleRow("Perfil privado", "Solo tus amigos pueden ver tu biblioteca y colecciones", p.isPrivate, { vm.savePrivacy(it, p.showActivity, p.showOnline) })
+        ToggleRow("Compartir actividad con amigos", "Episodios completados, calificaciones y reseñas en su feed", p.showActivity, { vm.savePrivacy(p.isPrivate, it, p.showOnline) })
+        ToggleRow("Mostrar cuándo estoy en línea", "Tus amigos ven tu presencia en las salas", p.showOnline, { vm.savePrivacy(p.isPrivate, p.showActivity, it) })
         state.info?.let { Text(it, color = c.success, style = Kaze.type.bodySmall, modifier = Modifier.padding(20.dp)) }
         state.error?.let { Text(it, color = c.error, style = Kaze.type.bodySmall, modifier = Modifier.padding(20.dp)) }
     }
@@ -459,26 +459,26 @@ fun ConnectedAccountsScreen(onBack: () -> Unit, vm: ConnectedAccountsViewModel =
     val c = Kaze.colors
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-            KazeTopBar("Connected accounts", onBack)
+            KazeTopBar("Cuentas conectadas", onBack)
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 KazeCard(Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("AniList", style = Kaze.type.title, color = c.text)
                         when {
-                            !vm.anilistConfigured -> Text("Set ANILIST_CLIENT_ID in local.properties and register kaze://anilist-callback as the redirect URL in your AniList developer settings (docs/BACKEND.md).", style = Kaze.type.bodySmall, color = c.textMuted)
+                            !vm.anilistConfigured -> Text("Configura ANILIST_CLIENT_ID en local.properties y registra kaze://anilist-callback como URL de redirección en tus ajustes de desarrollador de AniList (docs/BACKEND.md).", style = Kaze.type.bodySmall, color = c.textMuted)
                             account == null -> {
-                                Text("Import your AniList lists and favourites, and sync progress back. Sign-in happens on anilist.co in your browser; KAZE never sees your password.", style = Kaze.type.bodySmall, color = c.textMuted)
-                                KazeButton("Connect AniList", { vm.connect(context) })
+                                Text("Importa tus listas y favoritos de AniList y sincroniza tu progreso. El inicio de sesión ocurre en anilist.co en tu navegador; KAZE nunca ve tu contraseña.", style = Kaze.type.bodySmall, color = c.textMuted)
+                                KazeButton("Conectar AniList", { vm.connect(context) })
                             }
                             else -> {
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Box(Modifier.size(40.dp).clip(CircleShape)) { AnimeImage(account!!.avatar, null, Modifier.fillMaxSize()) }
                                     Spacer(Modifier.width(10.dp))
-                                    Text("Connected as ${account!!.name}", style = Kaze.type.body, color = c.text, modifier = Modifier.weight(1f))
+                                    Text("Conectado como ${account!!.name}", style = Kaze.type.body, color = c.text, modifier = Modifier.weight(1f))
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    KazeButton("Preview sync", vm::loadPreview, loading = preview?.loading == true)
-                                    KazeButton("Disconnect", vm::disconnect, kind = KazeButtonKind.Ghost)
+                                    KazeButton("Vista previa", vm::loadPreview, loading = preview?.loading == true)
+                                    KazeButton("Desconectar", vm::disconnect, kind = KazeButtonKind.Ghost)
                                 }
                             }
                         }
@@ -489,18 +489,18 @@ fun ConnectedAccountsScreen(onBack: () -> Unit, vm: ConnectedAccountsViewModel =
                     pv.data?.let { data ->
                         SyncPlanCard(data.plan, choices, vm::choose)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            KazeButton("Import only", { vm.apply(push = false) }, kind = KazeButtonKind.Secondary, loading = busy)
-                            KazeButton("Import & send changes", { vm.apply(push = true) }, loading = busy, modifier = Modifier.weight(1f))
+                            KazeButton("Solo importar", { vm.apply(push = false) }, kind = KazeButtonKind.Secondary, loading = busy)
+                            KazeButton("Importar y enviar cambios", { vm.apply(push = true) }, loading = busy, modifier = Modifier.weight(1f))
                         }
                     }
                 }
                 KazeCard(Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("KAZE cloud library", style = Kaze.type.title, color = c.text)
+                        Text("Biblioteca en la nube de KAZE", style = Kaze.type.title, color = c.text)
                         if (auth !is com.kaze.mobile.data.backend.AuthState.SignedIn) Text("Inicia sesión para sincronizar tu biblioteca en la nube y compartirla con la versión web.", style = Kaze.type.bodySmall, color = c.textMuted)
                         else {
-                            Text("Two-way sync with your account. Conflicting edits are shown to you first.", style = Kaze.type.bodySmall, color = c.textMuted)
-                            KazeButton("Preview cloud sync", vm::loadCloudPreview, loading = cloud?.loading == true)
+                            Text("Sincronización en dos sentidos con tu cuenta. Los cambios en conflicto se te muestran primero.", style = Kaze.type.bodySmall, color = c.textMuted)
+                            KazeButton("Vista previa en la nube", vm::loadCloudPreview, loading = cloud?.loading == true)
                         }
                     }
                 }
@@ -508,7 +508,7 @@ fun ConnectedAccountsScreen(onBack: () -> Unit, vm: ConnectedAccountsViewModel =
                     cp.error?.let { Text(it.userMessage, color = c.error, style = Kaze.type.bodySmall) }
                     cp.data?.let { plan ->
                         SyncPlanCard(plan, choices, vm::choose)
-                        KazeButton("Apply cloud sync", vm::applyCloud, loading = busy, modifier = Modifier.fillMaxWidth())
+                        KazeButton("Aplicar sincronización", vm::applyCloud, loading = busy, modifier = Modifier.fillMaxWidth())
                     }
                 }
                 result?.let { Text(it, style = Kaze.type.body, color = c.success) }
@@ -523,10 +523,10 @@ private fun SyncPlanCard(plan: SyncPlan, choices: Map<Int, ConflictChoice>, onCh
     val c = Kaze.colors
     KazeCard(Modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Sync preview", style = Kaze.type.title, color = c.text)
-            Text("• ${plan.pull.size} to import  • ${plan.push.size} to send  • ${plan.alreadyInSync.size} already match  • ${plan.conflicts.size} conflicts", style = Kaze.type.bodySmall, color = c.text)
+            Text("Vista previa de sincronización", style = Kaze.type.title, color = c.text)
+            Text("• ${plan.pull.size} por importar  • ${plan.push.size} por enviar  • ${plan.alreadyInSync.size} ya coinciden  • ${plan.conflicts.size} conflictos", style = Kaze.type.bodySmall, color = c.text)
             if (plan.conflicts.isNotEmpty()) {
-                Text("Both sides changed these. Choose which version to keep — unresolved ones stay untouched.", style = Kaze.type.bodySmall, color = c.warning)
+                Text("Ambos lados cambiaron esto. Elige qué versión conservar — lo no resuelto no se toca.", style = Kaze.type.bodySmall, color = c.warning)
                 plan.conflicts.forEach { cf -> ConflictRow(cf, choices[cf.local.animeId], onChoose) }
             }
         }
@@ -540,8 +540,8 @@ private fun ConflictRow(cf: SyncConflict, choice: ConflictChoice?, onChoose: (In
         Text(cf.local.title, style = Kaze.type.titleSmall, color = c.text)
         cf.differences.forEach { Text(it, style = Kaze.type.bodySmall, color = c.textMuted) }
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            KazeChip("Keep this device", selected = choice == ConflictChoice.KEEP_LOCAL, onClick = { onChoose(cf.local.animeId, ConflictChoice.KEEP_LOCAL) })
-            KazeChip("Use remote", selected = choice == ConflictChoice.USE_REMOTE, onClick = { onChoose(cf.local.animeId, ConflictChoice.USE_REMOTE) })
+            KazeChip("Conservar este dispositivo", selected = choice == ConflictChoice.KEEP_LOCAL, onClick = { onChoose(cf.local.animeId, ConflictChoice.KEEP_LOCAL) })
+            KazeChip("Usar la nube", selected = choice == ConflictChoice.USE_REMOTE, onClick = { onChoose(cf.local.animeId, ConflictChoice.USE_REMOTE) })
         }
     }
     Spacer(Modifier.height(2.dp))
