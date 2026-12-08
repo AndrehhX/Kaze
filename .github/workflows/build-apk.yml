@@ -71,6 +71,23 @@ jobs:
           name: kaze-apk
           path: mobile/app/build/outputs/apk/release/app-release.apk
           retention-days: 7
+      - name: Iniciar sesión en Azure
+        if: ${{ inputs.deploy }}
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          APP_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.appId')
+          APP_SECRET=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.password')
+          TENANT_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.tenant')
+          az login --service-principal -u "$APP_ID" -p "$APP_SECRET" --tenant "$TENANT_ID"
+      - name: Abrir SSH temporal solo para este runner
+        if: ${{ inputs.deploy }}
+        run: |
+          IP=$(curl -s https://api.ipify.org)
+          NSG=$(az network nsg list -g RG-PANBOT --query "[0].name" -o tsv)
+          echo "NSG_NAME=$NSG" >> "$GITHUB_ENV"
+          az network nsg rule create -g RG-PANBOT --nsg-name "$NSG" --name gh-actions-deploy --priority 100 --access Allow --protocol Tcp --direction Inbound --source-address-prefixes "$IP/32" --destination-port-ranges 22
+          sleep 10
       - name: Publicar en VPS y avisar a PanBot (Azure)
         if: ${{ inputs.deploy }}
         env:
@@ -110,4 +127,7 @@ jobs:
         if: ${{ inputs.deploy }}
         env:
           APP_CODE: ${{ steps.ver.outputs.code }}
-        run: python3 -c "import json,os,urllib.request; d=json.load(urllib.request.urlopen('https://www.orunei.sbs/app-version.json?t=1', timeout=20)); assert d['versionCode']==int(os.environ['APP_CODE']), d; print('app-version.json OK:', d['versionCode'])"
+        run: python3 -c "import json,os,urllib.request; req=urllib.request.Request('https://www.orunei.sbs/app-version.json?t=1', headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'}); d=json.load(urllib.request.urlopen(req, timeout=20)); assert d['versionCode']==int(os.environ['APP_CODE']), d; print('app-version.json OK:', d['versionCode'])"
+      - name: Cerrar regla temporal del NSG
+        if: ${{ always() && inputs.deploy }}
+        run: az network nsg rule delete -g RG-PANBOT --nsg-name "$NSG_NAME" --name gh-actions-deploy || true
