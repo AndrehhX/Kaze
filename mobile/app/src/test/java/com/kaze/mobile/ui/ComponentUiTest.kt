@@ -74,7 +74,7 @@ class ComponentUiTest {
     @Test fun themePreview_selectionCallback() {
         var picked: KazeThemeId? = null
         rule.setContent { KazeTheme(KazeThemeId.MIDNIGHT_NEON, reducedMotion = true) { ThemePreviewCard(KazeThemeId.SAKURA_DREAM, selected = false) { picked = KazeThemeId.SAKURA_DREAM } } }
-        rule.onNodeWithContentDescription("Sakura Dream: Modern Japanese pastel").performClick()
+        rule.onNodeWithContentDescription("Sakura Dream: Pastel japonés moderno").performClick()
         assertEquals(KazeThemeId.SAKURA_DREAM, picked)
     }
 
@@ -86,10 +86,10 @@ class ComponentUiTest {
                 KazeBottomBar(selected, { clicks += it; selected = it.ordinal })
             }
         }
-        rule.onNodeWithText("LIBRARY").performClick()
+        rule.onNodeWithText("MIS LISTAS").performClick()
         rule.waitForIdle()
         assertEquals(listOf(TopLevel.LIBRARY), clicks)
-        rule.onNodeWithText("LIBRARY").assertIsSelected()
+        rule.onNodeWithText("MIS LISTAS").assertIsSelected()
     }
 
     @Test fun errorState_offersRetry() {

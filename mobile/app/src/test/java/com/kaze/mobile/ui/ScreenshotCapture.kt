@@ -54,15 +54,15 @@ class ScreenshotCapture {
     }
 
     private fun enter(themeLabel: String) {
-        waitFor("Your Anime Universe")
+        waitFor("Tu universo de anime")
         shot("00_onboarding_welcome")
-        rule.onNodeWithText("Continue", ignoreCase = true).performClick()
-        waitFor("Choose your world")
+        rule.onNodeWithText("Continuar", ignoreCase = true).performClick()
+        waitFor("Elige tu estilo visual")
         rule.onAllNodes(hasContentDescription(themeLabel, substring = true)).onFirst().performClick()
         shot("01_onboarding_themes")
-        rule.onNodeWithText("Continue", ignoreCase = true).performClick()
-        waitFor("What do you love?")
-        rule.onNodeWithText("Enter KAZE", ignoreCase = true).performClick()
+        rule.onNodeWithText("Continuar", ignoreCase = true).performClick()
+        waitFor("¿Qué te apasiona ver?")
+        rule.onNodeWithText("Entrar a KAZE", ignoreCase = true).performClick()
         waitFor("#1 TRENDING", 60_000)
     }
 
@@ -72,23 +72,23 @@ class ScreenshotCapture {
         shot("${theme}_home_hero")
         rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(3)
         shot("${theme}_home_rails")
-        rule.onNodeWithText("Discover", ignoreCase = true).performClick()
-        waitFor("Mood Explorer")
+        rule.onNodeWithText("Explorar").performClick()
+        waitFor("Encuentra tu próxima obsesión")
         shot("${theme}_discover")
-        rule.onNodeWithText("Search 20,000+ anime on AniList", ignoreCase = true).performClick()
-        rule.onNodeWithContentDescription("Search anime").performTextInput("Frieren")
-        rule.onNodeWithContentDescription("Search anime").performImeAction()
+        rule.onNodeWithText("Buscar entre más de 20,000 animes").performClick()
+        rule.onNodeWithContentDescription("Buscar anime").performTextInput("Frieren")
+        rule.onNodeWithContentDescription("Buscar anime").performImeAction()
         rule.waitUntil(45_000) { rule.onAllNodes(hasContentDescription("Frieren", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         shot("${theme}_search")
         rule.onAllNodes(hasContentDescription("Frieren", substring = true)).onFirst().performClick()
-        waitFor("Watch EP")
+        waitFor("Empezar a ver", 60_000)
         shot("${theme}_detail")
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Characters & voice cast", ignoreCase = true))
+        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Personajes", ignoreCase = true))
         shot("${theme}_detail_characters")
-        rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithContentDescription("Back").performClick()
-        rule.onNodeWithText("Profile", ignoreCase = true).performClick()
-        waitFor("Guest profile")
+        rule.onNodeWithContentDescription("Atrás", substring = true).performClick()
+        rule.onNodeWithContentDescription("Atrás", substring = true).performClick()
+        rule.onNodeWithText("Perfil").performClick()
+        waitFor("Invitado")
         shot("${theme}_profile")
     }
 
@@ -97,4 +97,3 @@ class ScreenshotCapture {
     @Test fun cyberPulse() = journey("cyber", "Cyber Pulse")
     @Test fun zenStudio() = journey("zen", "Zen Studio")
 }
-
