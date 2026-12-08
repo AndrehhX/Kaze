@@ -106,7 +106,7 @@ fun ThemePreviewCard(id: KazeThemeId, selected: Boolean, modifier: Modifier = Mo
             .graphicsLayer { scaleX = scale; scaleY = scale }
             .clip(Kaze.style.cardShape)
             .border(if (selected) 3.dp else 1.dp, if (selected) outer.primary else outer.outline, Kaze.style.cardShape)
-            .clickable(role = Role.RadioButton, onClickLabel = "Use ${id.label} theme", onClick = onSelect)
+            .clickable(role = Role.RadioButton, onClickLabel = "Usar el tema ${id.label}", onClick = onSelect)
             .semantics { this.selected = selected; contentDescription = "${id.label}: ${id.tagline}" }
     ) {
         KazeTheme(themeId = id, ambientEffects = false) {

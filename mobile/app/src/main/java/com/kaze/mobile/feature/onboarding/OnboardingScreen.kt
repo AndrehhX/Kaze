@@ -92,7 +92,7 @@ fun OnboardingScreen(onDone: () -> Unit, vm: SettingsViewModel = hiltViewModel()
                     Text("Elige tus géneros favoritos para personalizar tus recomendaciones. Se guardan de forma privada en tu dispositivo.", style = Kaze.type.body, color = c.textMuted)
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         AniListCatalog.genres.filterNot { it == "Ecchi" }.forEach { g ->
-                            KazeChip(g, selected = g in genres, onClick = { genres = if (g in genres) genres - g else genres + g })
+                            KazeChip(com.kaze.mobile.domain.model.genreLabel(g), selected = g in genres, onClick = { genres = if (g in genres) genres - g else genres + g })
                         }
                     }
                 }

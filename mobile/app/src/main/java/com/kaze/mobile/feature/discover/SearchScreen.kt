@@ -108,7 +108,7 @@ fun SearchScreen(
             Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            KazeIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+            KazeIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", onBack)
             Row(
                 Modifier.weight(1f).height(48.dp).background(c.surfaceHigh, Kaze.style.chipShape).border(1.dp, c.outline, Kaze.style.chipShape).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -131,7 +131,7 @@ fun SearchScreen(
                 if (state.filters.query.isNotEmpty()) KazeIconButton(Icons.Filled.Close, "Borrar búsqueda", { vm.setQuery("") })
             }
             BadgedBox(badge = { if (state.filters.activeCount > 0) Badge { Text("${state.filters.activeCount}") } }) {
-                KazeIconButton(Icons.Filled.Tune, "Advanced filters", { showFilters = true })
+                KazeIconButton(Icons.Filled.Tune, "Filtros avanzados", { showFilters = true })
             }
         }
 
@@ -142,14 +142,14 @@ fun SearchScreen(
                 state.filters.tags.forEach { t -> KazeChip("#$t", selected = true, icon = Icons.Filled.Close, onClick = { vm.setFilters(state.filters.copy(tags = state.filters.tags - t)) }) }
                 listOfNotNull(state.filters.season?.let(::prettyEnum), state.filters.year?.toString(), state.filters.format?.let(::prettyEnum), state.filters.status?.let(::prettyEnum), state.filters.minScore?.let { "≥ $it%" })
                     .forEach { KazeChip(it, selected = true) }
-                KazeChip("Clear", onClick = vm::clearFilters)
+                KazeChip("Limpiar", onClick = vm::clearFilters)
             }
         }
 
         when {
             !state.searched && state.filters.isEmpty -> SearchSuggestions(saved, genres, onPick = vm::setQuery, onGenre = { vm.setFilters(state.filters.copy(genres = setOf(it))) }, onClearHistory = { vm.clearHistory() })
             state.error != null && state.results.isEmpty() -> ErrorState(state.error!!.userMessage, onRetry = vm::submit, offline = state.error is KazeError.Offline)
-            state.searched && state.results.isEmpty() && !state.loading -> EmptyState("No matches", "Try fewer filters or a different spelling. AniList searches romaji, English and native titles.", icon = Icons.Filled.Search)
+            state.searched && state.results.isEmpty() && !state.loading -> EmptyState("Sin resultados", "Prueba con menos filtros o con otra escritura. AniList busca por título romaji, inglés y nativo.", icon = Icons.Filled.Search)
             else -> LazyVerticalGrid(
                 columns = GridCells.Fixed(columns),
                 state = grid,

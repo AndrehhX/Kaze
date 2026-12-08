@@ -15,14 +15,14 @@ enum class Mood(
     val excluded: Set<String>,
     val explanation: String,
 ) {
-    ROMANTIC("Romantic", "♡", setOf("Romance"), emptySet(), setOf("Horror"), "Romance, sorted by community score, without horror."),
-    EMOTIONAL("Emotional", "☔", setOf("Drama"), setOf("Tragedy"), setOf("Ecchi"), "Drama with tragic themes — keep tissues nearby."),
-    RELAXING("Relaxing", "☕", setOf("Slice of Life"), setOf("Iyashikei"), setOf("Horror", "Thriller"), "Slice of life and iyashikei (healing) stories."),
-    EXCITING("Exciting", "⚡", setOf("Action"), emptySet(), emptySet(), "High-energy action, highest rated first."),
-    MYSTERIOUS("Mysterious", "✷", setOf("Mystery"), emptySet(), emptySet(), "Mysteries with twists to unravel."),
-    DARK("Dark", "☾", setOf("Psychological"), emptySet(), setOf("Slice of Life"), "Psychological stories with a darker edge."),
-    COMFORTING("Comforting", "☀", setOf("Comedy"), setOf("Found Family"), setOf("Horror"), "Warm comedies and found-family stories."),
-    EPIC("Epic", "⚔", setOf("Adventure", "Fantasy"), emptySet(), emptySet(), "Grand adventures across fantasy worlds.");
+    ROMANTIC("Romántico", "♡", setOf("Romance"), emptySet(), setOf("Horror"), "Romance, ordenado por puntuación de la comunidad y sin horror."),
+    EMOTIONAL("Emotivo", "☔", setOf("Drama"), setOf("Tragedy"), setOf("Ecchi"), "Drama con temas trágicos: ten pañuelos cerca."),
+    RELAXING("Relajante", "☕", setOf("Slice of Life"), setOf("Iyashikei"), setOf("Horror", "Thriller"), "Historias de vida cotidiana e iyashikei (sanadoras)."),
+    EXCITING("Emocionante", "⚡", setOf("Action"), emptySet(), emptySet(), "Acción de alta energía, mejor valorados primero."),
+    MYSTERIOUS("Misterioso", "✷", setOf("Mystery"), emptySet(), emptySet(), "Misterios con giros por descubrir."),
+    DARK("Oscuro", "☾", setOf("Psychological"), emptySet(), setOf("Slice of Life"), "Historias psicológicas con un lado más oscuro."),
+    COMFORTING("Reconfortante", "☀", setOf("Comedy"), setOf("Found Family"), setOf("Horror"), "Comedias cálidas y de familia encontrada."),
+    EPIC("Épico", "⚔", setOf("Adventure", "Fantasy"), emptySet(), emptySet(), "Grandes aventuras en mundos de fantasía.");
 
     fun toFilters(): SearchFilters = SearchFilters(genres = genres, tags = tags, excludedGenres = excluded, sort = SearchSort.SCORE_DESC)
     /** Relaxed variant when the tag combination is too narrow. */

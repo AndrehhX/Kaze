@@ -108,7 +108,7 @@ fun KazeTopBar(
         modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 4.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        if (onBack != null) KazeIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onBack)
+        if (onBack != null) KazeIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", onBack)
         else Spacer(Modifier.size(16.dp))
         Column(Modifier.weight(1f).padding(horizontal = 4.dp)) {
             Text(title, style = Kaze.type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)

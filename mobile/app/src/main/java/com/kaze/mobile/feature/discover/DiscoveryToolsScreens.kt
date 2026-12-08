@@ -164,14 +164,14 @@ fun MoodScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm: Mo
     val s by vm.state.collectAsStateWithLifecycle()
     val c = Kaze.colors
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
-        item { KazeTopBar("Mood Explorer", onBack, subtitle = "How do you want to feel tonight?") }
+        item { KazeTopBar("Explorador de emociones", onBack, subtitle = "¿Cómo quieres sentirte esta noche?") }
         item {
             FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 4) {
                 Mood.entries.forEach { m ->
                     val selected = s.mood == m
                     KazeCard(
                         Modifier.width(80.dp).height(92.dp),
-                        onClick = { vm.pick(m) }, onClickLabel = "Choose ${m.label} mood",
+                        onClick = { vm.pick(m) }, onClickLabel = "Estado de ánimo ${m.label}",
                         highlighted = selected, padding = PaddingValues(8.dp),
                     ) {
                         Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
@@ -184,19 +184,19 @@ fun MoodScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm: Mo
         }
         val mood = s.mood
         if (mood == null) {
-            item { EmptyState("Choose a mood", "Each mood maps to AniList genres and tags. We'll show you exactly which ones.") }
+            item { EmptyState("Elige un estado de ánimo", "Cada estado se traduce a géneros y etiquetas de AniList. Te mostraremos exactamente cuáles.") }
         } else {
             item {
                 KazeCard(Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp)) {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Why these picks", style = Kaze.type.overline, color = c.accentText)
+                        Text("Por qué estas recomendaciones", style = Kaze.type.overline, color = c.accentText)
                         Text(mood.explanation, style = Kaze.type.body, color = c.text)
                         Text(
-                            "Genres: ${mood.genres.joinToString()}" + (if (mood.tags.isNotEmpty() && !s.relaxed) " · Tags: ${mood.tags.joinToString()}" else "") +
-                                (if (mood.excluded.isNotEmpty()) " · Excluding: ${mood.excluded.joinToString()}" else ""),
+                            "Géneros: ${mood.genres.joinToString { com.kaze.mobile.domain.model.genreLabel(it) }}" + (if (mood.tags.isNotEmpty() && !s.relaxed) " · Etiquetas: ${mood.tags.joinToString()}" else "") +
+                                (if (mood.excluded.isNotEmpty()) " · Excluyendo: ${mood.excluded.joinToString { com.kaze.mobile.domain.model.genreLabel(it) }}" else ""),
                             style = Kaze.type.bodySmall, color = c.textMuted,
                         )
-                        if (s.relaxed) Text("Few titles matched the tag, so we widened to genres only.", style = Kaze.type.bodySmall, color = c.warning)
+                        if (s.relaxed) Text("Pocos títulos coincidieron con la etiqueta, así que ampliamos solo a los géneros.", style = Kaze.type.bodySmall, color = c.warning)
                     }
                 }
             }
@@ -205,7 +205,7 @@ fun MoodScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm: Mo
                 s.error != null -> item { ErrorState(s.error!!.userMessage, onRetry = { vm.pick(mood) }) }
                 else -> items(s.items, key = { it.id }) { a ->
                     AnimeListRow(a, { onOpenAnime(a, "mood-${a.id}") }, sharedKey = "mood-${a.id}",
-                        trailing = "Matches ${(a.genres intersect mood.genres).joinToString().ifEmpty { mood.label.lowercase() }}")
+                        trailing = "Coincide con ${(a.genres intersect mood.genres).joinToString { com.kaze.mobile.domain.model.genreLabel(it) }.ifEmpty { mood.label.lowercase() }}")
                 }
             }
         }
