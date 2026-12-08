@@ -43,7 +43,14 @@ jobs:
           ENV_PROD: ${{ secrets.ENV_PRODUCTION_LOCAL }}
         run: printf '%s\n' "$ENV_PROD" > .env.production.local
       - run: npm ci
-      - run: npm run build
+      - name: Compilar (reintento por rate limit de AniList)
+        run: |
+          for intento in 1 2 3; do
+            if npm run build; then exit 0; fi
+            echo "La compilacion fallo (intento $intento); espero 75s por si fue el rate limit de AniList..."
+            sleep 75
+          done
+          exit 1
       - name: Empaquetar standalone
         run: |
           rm -rf .next/standalone/.next/static .next/standalone/public
