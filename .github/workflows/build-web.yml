@@ -80,11 +80,11 @@ jobs:
           scp -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new dist/orunei-web.tgz "$VPS_USER@$VPS_HOST:/tmp/orunei-web-$RELEASE.tgz"
           ssh -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" "/opt/orunei-web/bin/activate-release.sh $RELEASE /tmp/orunei-web-$RELEASE.tgz"
       - name: Purgar caché de Cloudflare (si hay token)
-        if: ${{ secrets.CF_PURGE_TOKEN != '' }}
         env:
           CF_PURGE_TOKEN: ${{ secrets.CF_PURGE_TOKEN }}
           CF_ZONE_ID: ef54c9f98805bd8d6d0dc1f414fc88fd
         run: |
+          if [ -z "$CF_PURGE_TOKEN" ]; then echo "Sin token de Cloudflare; se omite la purga."; exit 0; fi
           curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
             -H "Authorization: Bearer $CF_PURGE_TOKEN" -H "Content-Type: application/json" \
             -d '{"purge_everything":true}' | head -c 300; echo
