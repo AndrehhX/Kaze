@@ -20,6 +20,17 @@ jobs:
       - uses: actions/checkout@v4
       - name: Empaquetar código de PanBot
         run: tar -czf panbot-code.tgz --exclude=node_modules --exclude=.env --exclude='*.bak-*' --exclude=presence-avatars -C deploy/panbot .
+      - name: Iniciar sesión en Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+      - name: Abrir SSH temporal solo para este runner
+        run: |
+          IP=$(curl -s https://api.ipify.org)
+          NSG=$(az network nsg list -g RG-PANBOT --query "[0].name" -o tsv)
+          echo "NSG_NAME=$NSG" >> "$GITHUB_ENV"
+          az network nsg rule create -g RG-PANBOT --nsg-name "$NSG" --name gh-actions-deploy --priority 100 --access Allow --protocol Tcp --direction Inbound --source-address-prefixes "$IP/32" --destination-port-ranges 22
+          sleep 10
       - name: Desplegar en la VM de Azure y reiniciar
         env:
           PANBOT_SSH_KEY: ${{ secrets.PANBOT_SSH_KEY }}
@@ -32,3 +43,6 @@ jobs:
           SSH="ssh -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new"
           scp -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new panbot-code.tgz "$PANBOT_USER@$PANBOT_HOST:/tmp/panbot-code.tgz"
           $SSH "$PANBOT_USER@$PANBOT_HOST" "set -e; tar xzf /tmp/panbot-code.tgz -C /opt/panbot; rm -f /tmp/panbot-code.tgz; cd /opt/panbot; npm ci --omit=dev; node --check panbot-service.mjs; sudo cp azure/panbot.service /etc/systemd/system/panbot.service; sudo systemctl daemon-reload; sudo systemctl enable panbot; sudo systemctl restart panbot; sleep 8; systemctl is-active panbot; journalctl -u panbot -n 5 --no-pager | tail -5"
+      - name: Cerrar regla temporal del NSG
+        if: always()
+        run: az network nsg rule delete -g RG-PANBOT --nsg-name "$NSG_NAME" --name gh-actions-deploy || true
