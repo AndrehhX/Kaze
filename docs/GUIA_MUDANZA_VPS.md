@@ -127,7 +127,7 @@ ssh vps-nueva "journalctl -u orunei-web --since '-5 min' --no-pager | tail -5; s
 ```
 
 ## 11. Dejar todo ordenado
-1. En `C:\Users\Andreh\.ssh\config`, cambia el `HostName` de `Host vps` por la IP nueva. A partir de ahí `ssh vps` y `deploy-vps.ps1` (sin `-Server`) apuntan a la nueva (actualiza también el secreto `VPS_HOST` de GitHub Actions).
+1. En `~/.ssh/config`, cambia el `HostName` de `Host vps` por la IP nueva. A partir de ahí `ssh vps` y `deploy-vps.ps1` (sin `-Server`) apuntan a la nueva (actualiza también el secreto `VPS_HOST` de GitHub Actions).
 2. Deja la VPS vieja **encendida 1–2 días** por si hay que volver atrás. Después ya puede caducar.
 3. Borra los paquetes temporales con secretos (paso 5).
 4. Opcional: crea de nuevo la contraseña del panel en la VPS nueva con `ssh -t vps caddy hash-password` y actualiza el `Caddyfile`.

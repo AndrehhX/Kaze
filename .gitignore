@@ -72,3 +72,11 @@ deploy/gcore-fastedge/js/dist/
 
 # Datos generados por el Provider Lab (capturas, BD y reportes)
 deploy/provider-lab/snapshots/
+
+# Artefactos locales de trabajo y llaves de firma (nunca al repo)
+/scratch/
+deploy/panbot/presence-avatars/
+*.jks
+*.keystore
+keystore.properties
+*.p12
