@@ -21,9 +21,13 @@ jobs:
       - name: Empaquetar código de PanBot
         run: tar -czf panbot-code.tgz --exclude=node_modules --exclude=.env --exclude='*.bak-*' --exclude=presence-avatars -C deploy/panbot .
       - name: Iniciar sesión en Azure
-        uses: azure/login@v2
-        with:
-          creds: ${{ secrets.AZURE_CREDENTIALS }}
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          APP_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.appId')
+          APP_SECRET=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.password')
+          TENANT_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.tenant')
+          az login --service-principal -u "$APP_ID" -p "$APP_SECRET" --tenant "$TENANT_ID"
       - name: Abrir SSH temporal solo para este runner
         run: |
           IP=$(curl -s https://api.ipify.org)
