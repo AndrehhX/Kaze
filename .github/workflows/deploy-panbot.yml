@@ -1,0 +1,34 @@
+name: Deploy PanBot (Azure)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Escribe DEPLOY para desplegar y reiniciar PanBot (sale del AFK unos segundos)'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm == 'DEPLOY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Empaquetar código de PanBot
+        run: tar -czf panbot-code.tgz --exclude=node_modules --exclude=.env --exclude='*.bak-*' --exclude=presence-avatars -C deploy/panbot .
+      - name: Desplegar en la VM de Azure y reiniciar
+        env:
+          PANBOT_SSH_KEY: ${{ secrets.PANBOT_SSH_KEY }}
+          PANBOT_HOST: ${{ secrets.PANBOT_HOST }}
+          PANBOT_USER: ${{ secrets.PANBOT_USER }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$PANBOT_SSH_KEY" > ~/.ssh/id_key
+          chmod 600 ~/.ssh/id_key
+          SSH="ssh -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new"
+          scp -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new panbot-code.tgz "$PANBOT_USER@$PANBOT_HOST:/tmp/panbot-code.tgz"
+          $SSH "$PANBOT_USER@$PANBOT_HOST" "set -e; tar xzf /tmp/panbot-code.tgz -C /opt/panbot; rm -f /tmp/panbot-code.tgz; cd /opt/panbot; npm ci --omit=dev; node --check panbot-service.mjs; sudo cp azure/panbot.service /etc/systemd/system/panbot.service; sudo systemctl daemon-reload; sudo systemctl enable panbot; sudo systemctl restart panbot; sleep 8; systemctl is-active panbot; journalctl -u panbot -n 5 --no-pager | tail -5"

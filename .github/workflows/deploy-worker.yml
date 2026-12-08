@@ -1,0 +1,28 @@
+name: Deploy Worker (orunei-stream)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Escribe DEPLOY para publicar el Worker en producción'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm == 'DEPLOY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publicar Worker en Cloudflare
+        working-directory: deploy/cloudflare-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PURGE_TOKEN }}
+        run: npx -y wrangler@4 deploy orunei-stream-worker.js --name orunei-stream --compatibility-date 2024-01-01 --keep-vars

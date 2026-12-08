@@ -1,0 +1,70 @@
+name: Build resolver (kaze-resolver)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/lib/media/**'
+      - 'deploy/resolver/segment-proxy.js'
+      - '.github/workflows/build-resolver.yml'
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Desplegar el bundle a la VPS (reinicia el resolver y vacía su caché)'
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-resolver-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Compilar bundle del resolver
+        run: |
+          npx -y esbuild@0.28.2 src/lib/media/providers/stream-resolver.ts --bundle --platform=node --format=cjs --outfile=resolver-bundle.js
+          node -e "const m=require('./resolver-bundle.js'); if (typeof m.resolvePlayableStream !== 'function') { console.error('falta resolvePlayableStream', Object.keys(m)); process.exit(1); } console.log('bundle OK:', Object.keys(m).join(','))"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: resolver-bundle
+          path: resolver-bundle.js
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: resolver-bundle
+          path: dist
+      - name: Desplegar a la VPS (respaldo .bak, reinicio y flush de caché)
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_key
+          chmod 600 ~/.ssh/id_key
+          SSHOPTS="-i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new"
+          scp $SSHOPTS dist/resolver-bundle.js "$VPS_USER@$VPS_HOST:/opt/kaze-resolver/resolver-bundle.js.new"
+          scp $SSHOPTS deploy/resolver/segment-proxy.js "$VPS_USER@$VPS_HOST:/opt/kaze-resolver/segment-proxy.js.new"
+          ssh $SSHOPTS "$VPS_USER@$VPS_HOST" "set -e; cd /opt/kaze-resolver; TS=\$(date +%Y%m%d%H%M%S); cp resolver-bundle.js resolver-bundle.js.bak-\$TS; cp segment-proxy.js segment-proxy.js.bak-\$TS; mv resolver-bundle.js.new resolver-bundle.js; mv segment-proxy.js.new segment-proxy.js; pm2 restart kaze-resolver; sleep 2; redis-cli --scan --pattern 'stream:*' | xargs -r redis-cli del; curl -s http://127.0.0.1:3001/health | head -c 200; echo"
