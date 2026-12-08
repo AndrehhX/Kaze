@@ -81,11 +81,11 @@ ssh vps-nueva "curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:3001/"
 > ⚠️ **Todavía no arranques el bot (`panbot`) en la VPS nueva.** Si corre en las dos a la vez, el bot responde dos veces en Discord. Se cambia en el paso 9.
 
 ## 7. Desplegar la web en la VPS nueva
-Desde `crunchy`:
+Desde `crunchy` (respaldo local; en operación normal compila GitHub Actions, ver [`COMPILACION_EN_LA_NUBE.md`](COMPILACION_EN_LA_NUBE.md)):
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\deploy-vps.ps1 -Server vps-nueva
 ```
-Debe terminar con `== Deploy completado`.
+Debe terminar con `== Deploy completado`. (Con el pipeline: actualiza antes el secreto `VPS_HOST` de GitHub Actions a la VPS nueva y lanza `gh workflow run build-web.yml -f deploy=true`.)
 
 ## 8. Probar la VPS nueva por dentro (antes de tocar el DNS)
 ```powershell
@@ -127,7 +127,7 @@ ssh vps-nueva "journalctl -u orunei-web --since '-5 min' --no-pager | tail -5; s
 ```
 
 ## 11. Dejar todo ordenado
-1. En `C:\Users\Andreh\.ssh\config`, cambia el `HostName` de `Host vps` por la IP nueva. A partir de ahí `ssh vps` y `deploy-vps.ps1` (sin `-Server`) apuntan a la nueva.
+1. En `C:\Users\Andreh\.ssh\config`, cambia el `HostName` de `Host vps` por la IP nueva. A partir de ahí `ssh vps` y `deploy-vps.ps1` (sin `-Server`) apuntan a la nueva (actualiza también el secreto `VPS_HOST` de GitHub Actions).
 2. Deja la VPS vieja **encendida 1–2 días** por si hay que volver atrás. Después ya puede caducar.
 3. Borra los paquetes temporales con secretos (paso 5).
 4. Opcional: crea de nuevo la contraseña del panel en la VPS nueva con `ssh -t vps caddy hash-password` y actualiza el `Caddyfile`.

@@ -124,8 +124,7 @@ la VM, súbelos a Blob con `azcopy` o desde tu PC con `scp`.
 - **`app-version.json`**: Cloudflare reta desde Azure cualquier petición a la
   web (`cf-mitigated: challenge`: web, `resolver/health` y `app-version.json`),
   así que el fallback web no sirve. Por eso el `.env` de la VM define
-  `APP_VERSION_FILE=/opt/panbot/app-version.json`, y `deploy\publish-apk.ps1`
-  copia ahí el JSON al publicar (best-effort, vía el alias `panbot-azure`).
+  `APP_VERSION_FILE=/opt/panbot/app-version.json`, y el script de publicación (`deploy\publish-apk.ps1` o el workflow `Build APK` de GitHub Actions) copia ahí el JSON al publicar (best-effort, vía el alias `panbot-azure`).
   `status.mjs` trata el reto de Cloudflare como "sin datos" y no manda avisos
   falsos de caída.
 - **Sin IP pública para el bot**: solo la usas tú para SSH. El bot funciona por

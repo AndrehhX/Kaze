@@ -9,7 +9,7 @@
 ## 1. Veredicto
 
 **Sí cabe, y con margen**, con tres condiciones:
-1. **No compilar en la VPS.** Se compila en tu PC y se sube solo el resultado (`output: "standalone"`).
+1. **No compilar en la VPS.** Se compila en GitHub Actions (o en el PC como respaldo) y se sube solo el resultado (`output: "standalone"`).
 2. **Cloudflare delante cacheando** las páginas públicas (ya está documentado en `OPTIMIZACION_VERCEL.md`).
 3. **Vercel se queda de respaldo en espera**: si la VPS falla, se cambia el DNS de vuelta en 1 minuto.
 
@@ -140,7 +140,7 @@ Supabase y OAuth no cambian: el dominio sigue siendo el mismo.
 | La VPS se cae (un único servidor) | Vercel en espera + cambio de DNS en 1 min; monitor de caída. |
 | Falta de RAM en un pico | `max_memory_restart` + swap de 2,5 GB + caché de Cloudflare. |
 | Deploy roto | Releases versionados: volver atrás = apuntar `current` al anterior + `pm2 reload`. |
-| Compilar en la VPS la cuelga | Prohibido por proceso: siempre se compila en el PC (o en GitHub Actions más adelante). |
+| Compilar en la VPS la cuelga | Prohibido por proceso: se compila en GitHub Actions (desde el 8/12/2026; scripts locales de respaldo). |
 | Rate limit con IP equivocada | C2 (`cf-connecting-ip`). |
 | Primera visita lenta en páginas nuevas (~1,5–2 s) | Normal en un render en frío; luego la sirve la caché de Cloudflare. |
 | La caché `use cache` vive en memoria y se pierde al reiniciar | Igual que en Vercel tras cada deploy; la caché ISR en disco (`shared/cache`) sí persiste. |
@@ -150,7 +150,7 @@ Supabase y OAuth no cambian: el dominio sigue siendo el mismo.
 ## 8. Variables de entorno necesarias en la VPS
 `NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY`, `NEXT_PUBLIC_ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET`, `TOKEN_ENCRYPTION_KEY`, `STREAM_RESOLVER_URL`, `NEXT_PUBLIC_STREAM_PROXY_URL`, `NEXT_PUBLIC_APK_URL`, `NEXT_PUBLIC_DISCORD_URL`, `NEXT_PUBLIC_DISABLE_ADS`, `NEXT_PUBLIC_MONETAG_ZONE_ID`, `NEXT_PUBLIC_AD_BANNER_URL`, `NEXT_PUBLIC_ADSTERRA_NATIVE_ID`, `NEXT_PUBLIC_ADSTERRA_728X90_KEY`.
 
-> Las `NEXT_PUBLIC_*` se fijan **al compilar**: el build del PC debe usar los mismos valores que producción (los de Vercel). Las demás se leen en el servidor desde `shared/.env`.
+> Las `NEXT_PUBLIC_*` se fijan **al compilar**: el build (GitHub Actions o el PC) debe usar los mismos valores que producción. Las demás se leen en el servidor desde `shared/.env`.
 
 ## 9. Pendiente de decidir por ti
 - ¿Quitar CasaOS/Docker/Samba de la VPS para liberar RAM, o mantenerlos?

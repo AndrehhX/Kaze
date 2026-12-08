@@ -35,7 +35,8 @@ En la misma VPS corre la copia diaria de Supabase (`/var/backups/orunei`). **Pan
 - En la muestra de políticas, `connected_account_secrets` tiene RLS sin políticas (por lo tanto el Data API no devuelve filas); las tablas `supporter_payments` y `supporter_votes` indican Data API deshabilitada. Revisar estas restricciones junto con los accesos backend antes de modificarlas.
 - VPS2 respondió durante la revisión: `orunei-web`, Caddy y Redis activos; PM2 `kaze-resolver` y `panbot` online; `/health` del resolver dio `ok` y Redis `PONG`.
 - El monitoreo de tráfico con `vnstat` descrito en notas antiguas no está instalado actualmente: en VPS2 no se encontró el ejecutable ni `vnstat.service`.
-- **7/12/2026:** PanBot se movió a una VM `Standard_B2ats_v2` de Azure for Students (Chile Central, disco de 64 GB, 2 GB de swap) para seguir 24/7 sin cargar la VPS. Cloudflare reta desde esa IP (`cf-mitigated: challenge`) cualquier petición a la web, así que `status.mjs` trata el reto como "sin datos" (ni caída ni recuperación) y la versión de la APK se lee de un archivo local que actualiza `deploy/publish-apk.ps1`.
+- **7/12/2026:** PanBot se movió a una VM `Standard_B2ats_v2` de Azure for Students (Chile Central, disco de 64 GB, 2 GB de swap) para seguir 24/7 sin cargar la VPS. Cloudflare reta desde esa IP (`cf-mitigated: challenge`) cualquier petición a la web, así que `status.mjs` trata el reto como "sin datos" (ni caída ni recuperación) y la versión de la APK se lee de un archivo local que actualizan el script de publicación y el workflow `Build APK`.
+- **8/12/2026:** la compilación de producción (web y APK) se mudó a GitHub Actions (ver [`COMPILACION_EN_LA_NUBE.md`](COMPILACION_EN_LA_NUBE.md)); los scripts locales quedan como respaldo. La cuota gratuita de Azure for Students (750 h/mes de B2ats_v2 y discos P6 de 64 GB, hasta el 4/12/2027) cubre la VM de PanBot entera: costo actual 0 US$ y crédito de estudiante casi intacto.
 
 ---
 
@@ -65,11 +66,11 @@ La VPS 1 (`provider-lab`) no forma parte de la producción actual ni de este pro
 
 - Código Next.js 16 (App Router + `cacheComponents` + `output: "standalone"`).
 - La caché de `"use cache"` en la VPS se maneja en memoria acotada (`cache-handlers/use-cache-memory.cjs`), por lo que cada reinicio de `orunei-web` la limpia automáticamente; `fetch-cache` e ISR viven en `/opt/orunei-web/shared/cache`.
-- **Despliegue completo (compila en el PC, sube, activa con rollback automático y purga Cloudflare):**
+- **Despliegue completo (compila en GitHub Actions, sube, activa con rollback automático y purga Cloudflare):**
   ```powershell
-  cd crunchy
-  powershell -ExecutionPolicy Bypass -File deploy\deploy-vps.ps1
+  gh workflow run build-web.yml -f deploy=true
   ```
+  Respaldo local (compila en el PC): `powershell -ExecutionPolicy Bypass -File deploy\deploy-vps.ps1`. Detalle en [`COMPILACION_EN_LA_NUBE.md`](COMPILACION_EN_LA_NUBE.md).
 
 ---
 

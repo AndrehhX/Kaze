@@ -1,6 +1,6 @@
 # Deploy en VPS: estado y guía de uso
 
-> Actualizado: 4 de diciembre de 2026. Plan y mediciones históricas en `PLAN_MIGRACION_VPS.md`.
+> Actualizado: 8 de diciembre de 2026 (compilación en GitHub Actions). Plan y mediciones históricas en `PLAN_MIGRACION_VPS.md`.
 
 ## Estado
 
@@ -31,19 +31,25 @@ Cloudflare ──► VPS :80 Caddy ──► 127.0.0.1:3000  servicio systemd "o
                                   /opt/orunei-web/shared/.env      (variables, chmod 600)
                                   /opt/orunei-web/shared/cache     (caché ISR persistente)
 ```
-- **Compilar siempre en el PC**, nunca en la VPS.
+- **Compilar en la nube (GitHub Actions)**, nunca en la VPS. El PC ya no compila: los scripts locales quedan como respaldo. Detalle completo en [`COMPILACION_EN_LA_NUBE.md`](COMPILACION_EN_LA_NUBE.md).
 - Cada deploy crea una carpeta nueva en `releases/`; **no se borra ninguna** (cada una ocupa ~55 MB y hay 40 GB libres).
 - Un cron revisa cada 2 min que la web responda y, si no, reinicia el servicio.
 
 ## 2. Desplegar una nueva versión
 
-Desde la carpeta `crunchy` en PowerShell:
+**Forma normal (nube):** cada push a `main` compila la web en GitHub Actions sin desplegar. Para publicar, lanza el workflow con despliegue (o desde la pestaña Actions):
+
+```powershell
+gh workflow run build-web.yml -f deploy=true
+```
+
+Compila (~4 min), sube el paquete (~29 MB), activa el release, purga Cloudflare y comprueba. **Si la versión nueva no arranca, vuelve sola a la anterior.** Detalle completo en [`COMPILACION_EN_LA_NUBE.md`](COMPILACION_EN_LA_NUBE.md).
+
+**Respaldo (si Actions no está disponible):** compilar en el PC como antes:
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File deploy\deploy-vps.ps1
 ```
-
-Compila, sube (~29 MB), activa y comprueba. **Si la versión nueva no arranca, vuelve sola a la anterior.**
 
 Volver atrás a mano:
 ```powershell
@@ -58,7 +64,7 @@ Ver logs y estado:
 ssh vps "systemctl status orunei-web --no-pager; journalctl -u orunei-web -n 50 --no-pager"
 ```
 
-> `.env.production.local` (solo en tu PC, ignorado por git) fija `NEXT_PUBLIC_SITE_URL=https://www.orunei.sbs` para el build. Si cambias alguna variable `NEXT_PUBLIC_*`, hay que volver a compilar y desplegar. Las variables de servidor se editan en la VPS, en `/opt/orunei-web/shared/.env`, y luego se ejecuta `systemctl restart orunei-web`.
+> Las `NEXT_PUBLIC_*` se fijan **al compilar**: en la nube van en el secreto `ENV_PRODUCTION_LOCAL` (solo esas líneas; la `SUPABASE_SERVICE_ROLE_KEY` nunca entra al build) y en tu PC en `.env.production.local` (ignorado por git). Si cambias alguna variable `NEXT_PUBLIC_*`, hay que actualizar el secreto y recompilar. Las variables de servidor se editan en la VPS, en `/opt/orunei-web/shared/.env`, y luego se ejecuta `systemctl restart orunei-web`.
 
 ## 3. Cambio de tráfico a la VPS (histórico; ya completado)
 

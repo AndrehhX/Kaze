@@ -128,7 +128,7 @@ npm run dev                  # http://localhost:3000
 
 ```bash
 npm run dev          # desarrollo
-npm run build        # compilación de producción
+npm run build        # build local (producción compila en GitHub Actions)
 npm run typecheck    # TypeScript estricto
 npm run lint         # ESLint
 npm test             # Vitest (unitarias y base de datos)
@@ -139,8 +139,8 @@ npm run test:e2e     # Playwright
 
 | Componente | Cómo se publica |
 | :--- | :--- |
-| **Web** | `deploy\deploy-vps.ps1` compila en local, sube el build *standalone* y activa la versión; si no arranca, vuelve sola a la anterior |
-| **App Android** | `deploy\publish-apk.ps1 -Build` publica la APK y `app-version.json`; la app avisa al usuario de la nueva versión |
+| **Web** | GitHub Actions (`Build web`) compila y despliega el build *standalone* en la VPS; si no arranca, vuelve sola a la anterior. Respaldo: `deploy\deploy-vps.ps1` |
+| **App Android** | GitHub Actions (`Build APK`) compila, firma y publica la APK + `app-version.json`; la app avisa al usuario de la nueva versión. Respaldo: `deploy\publish-apk.ps1 -Build` |
 | **Worker de vídeo** | `wrangler deploy` desde `deploy/cloudflare-worker/` |
 
 Guías: [`docs/DEPLOY_VPS.md`](docs/DEPLOY_VPS.md) y [`docs/GUIA_MUDANZA_VPS.md`](docs/GUIA_MUDANZA_VPS.md).
@@ -159,6 +159,7 @@ Guías: [`docs/DEPLOY_VPS.md`](docs/DEPLOY_VPS.md) y [`docs/GUIA_MUDANZA_VPS.md`
 | :--- | :--- |
 | [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) | Capas, caché, persistencia, reproducción, watch parties y recomendaciones |
 | [`docs/DEPLOY_VPS.md`](docs/DEPLOY_VPS.md) | Montaje del servidor y operación diaria |
+| [`docs/COMPILACION_EN_LA_NUBE.md`](docs/COMPILACION_EN_LA_NUBE.md) | Compilación de web/APK en GitHub Actions, secretos y respaldo local |
 | [`docs/GUIA_MUDANZA_VPS.md`](docs/GUIA_MUDANZA_VPS.md) | Migración completa a otro servidor |
 | [`docs/MANGA.md`](docs/MANGA.md) | Lector, proveedores y continuidad anime → manga |
 | [`mobile/README.md`](mobile/README.md) | Compilación y estructura de la app Android |

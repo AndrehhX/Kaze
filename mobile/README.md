@@ -82,6 +82,12 @@ Debug builds use the SDK debug key. For release, create a keystore outside the r
 via environment variables / CI secrets in a `signingConfigs` block — never commit `*.jks` (already
 in `.gitignore`). Release builds enable R8 minification and resource shrinking.
 
+Production releases are built in GitHub Actions (workflow `Build APK (KAZE)`, manual dispatch):
+bump `versionCode`/`versionName` in `app/build.gradle.kts` first, then run it with release notes.
+It signs with the same keystore (CI secrets), uploads the artifact, and — with deploy on — publishes
+the APK and `app-version.json` to the VPS and PanBot. Local release builds still work via
+`local.properties`. See `docs/COMPILACION_EN_LA_NUBE.md` in the repo root docs.
+
 ## Content & licences
 Metadata, artwork and reviews come from the AniList API and belong to their owners. Demo video:
 *Tears of Steel* and *Big Buck Bunny* © Blender Foundation (CC BY 3.0) and Apple's HLS example

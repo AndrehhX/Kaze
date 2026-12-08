@@ -19,7 +19,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 2. **Este repo es público.** Nunca escribas claves, contraseñas, tokens, el contenido de `.env*` ni la **IP de la VPS** en código, docs o commits. Usa el alias `ssh vps` y los nombres de las variables.
 3. **Producción solo con permiso**: desplegar, publicar la APK, tocar Supabase, Cloudflare o la VPS requiere un "sí" explícito del dueño.
 4. **Git**: commits en español con formato convencional (`feat:`, `fix:`, `docs:`…), solo con la identidad configurada del dueño, **sin** `Co-Authored-By` ni menciones a IA. **No hagas `push`** si no te lo piden.
-5. **Compila siempre en el PC, nunca en la VPS** (1 núcleo / 2 GB: se queda sin memoria).
+5. **Compila en la nube (GitHub Actions), nunca en la VPS** (1 núcleo / 2 GB: se queda sin memoria) ni hace falta en el PC. Los scripts locales (`deploy\deploy-vps.ps1`, `deploy\publish-apk.ps1`) quedan como respaldo. Ver `docs/COMPILACION_EN_LA_NUBE.md`.
 6. Si no estás seguro de una API (sobre todo de Next 16), **dilo** en vez de inventar.
 
 ## Qué es
@@ -32,7 +32,7 @@ Plataforma de anime y manga en español: catálogo (AniList), reproductor HLS, b
 | App Android | `mobile/` | Kotlin, Jetpack Compose, Hilt, Room, Media3 |
 | Base de datos | Supabase | Postgres + RLS + Realtime. **El esquema real NO coincide al 100 % con `supabase/migrations/`** (ver abajo) |
 | Video | `deploy/resolver/`, `deploy/cloudflare-worker/` | Resolver Node en la VPS + Worker de Cloudflare `orunei-stream` |
-| Despliegue | `deploy/` | Build standalone en el PC → VPS (systemd `orunei-web` + Caddy) detrás de Cloudflare |
+| Despliegue | `deploy/`, `.github/workflows/` | GitHub Actions compila web/APK → VPS (systemd `orunei-web` + Caddy) detrás de Cloudflare; scripts locales de respaldo. Ver `docs/COMPILACION_EN_LA_NUBE.md` |
 
 ## Mapa rápido del código web
 
@@ -69,8 +69,11 @@ npm run dev          # local en http://localhost:3000
 npm run typecheck
 npm run lint
 npm test             # Vitest (pruebas unitarias)
-powershell -ExecutionPolicy Bypass -File deploy\deploy-vps.ps1        # desplegar (con permiso)
-powershell -ExecutionPolicy Bypass -File deploy\publish-apk.ps1 -Build -Notes "…"   # publicar APK (con permiso)
+gh workflow run build-web.yml -f deploy=true        # desplegar web (con permiso)
+gh workflow run build-apk.yml -f notes="…"          # publicar APK (con permiso)
+# Respaldo si Actions no está disponible (compilan en el PC):
+powershell -ExecutionPolicy Bypass -File deploy\deploy-vps.ps1
+powershell -ExecutionPolicy Bypass -File deploy\publish-apk.ps1 -Build -Notes "…"
 ```
 
 ## Trampas conocidas
@@ -80,7 +83,7 @@ powershell -ExecutionPolicy Bypass -File deploy\publish-apk.ps1 -Build -Notes "�
 - **Memoria de la VPS**: `partialPrefetching` está desactivado y `cacheMaxMemorySize: 0` a propósito (había fugas que tumbaban el proceso). No los reactives.
 - **Redirecciones**: usa `publicOrigin(req)`, nunca `req.nextUrl.origin` (en la VPS da `localhost:3000`).
 - **Git Bash + ssh**: antepón `MSYS_NO_PATHCONV=1` a `ssh vps '/opt/…'` o convierte las rutas.
-- **App Android**: nunca cambies la llave de firma; sube `versionCode` en cada publicación; compila con memoria limitada y sin el emulador abierto (el PC tiene 7 GB). Detalles en `mobile/README.md`.
+- **App Android**: nunca cambies la llave de firma; sube `versionCode` en cada publicación; compila con memoria limitada y sin el emulador abierto (el PC tiene 7 GB) — salvo la publicación, que compila en GitHub Actions con la misma llave. Detalles en `mobile/README.md` y `docs/COMPILACION_EN_LA_NUBE.md`.
 - **Textos**: toda la interfaz está en español. No añadas textos en inglés; los géneros se muestran con `genreLabel()` (`src/lib/anilist/browse-params.ts`). Si cambias un texto, revisa `tests/unit/components.test.tsx` y `tests/e2e/`, que buscan botones por su nombre.
 - **Avisos push**: suscripciones en el Redis de la VPS (`src/lib/push/`), claves VAPID en `shared/.env`. `public/sw.js` se registra como `/sw.js?v=2`: si cambias el service worker, sube ese número (Cloudflare cachea `sw.js` 4 h).
 - **PanBot (Discord)**: código en `deploy/panbot/`. Desde el 7/12/2026 corre en una VM de Azure (`deploy/panbot/azure/`, systemd `panbot`, `/opt/panbot`); en la VPS queda parado en PM2 como rollback. Secretos en el `.env` de la máquina donde corre, nunca en el código. Ver `deploy/panbot/README.md`.

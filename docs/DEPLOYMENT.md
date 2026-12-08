@@ -46,6 +46,8 @@ npm run build
 npm start            # or deploy to Vercel
 ```
 
+For the Orunei production deployment, builds and deploys run in GitHub Actions (see `docs/COMPILACION_EN_LA_NUBE.md`); the local build above remains the fallback. Server-only variables (service-role key, secrets) live on the server (`shared/.env`), never in the build environment.
+
 On Vercel, import the repository, add the variables above, and deploy. No extra configuration is needed: the proxy (`src/proxy.ts`) refreshes Supabase sessions automatically.
 
 ## 5. Production checklist
