@@ -25,7 +25,7 @@ Validado el 8/12/2026: build web verde (4m05s) con despliegue real a la VPS veri
 
 - `versionCode`/`versionName` se leen de `mobile/app/build.gradle.kts`. **Sube el `versionCode` en el repo antes de lanzar** (igual que con `publish-apk.ps1`): las apps solo avisan si el publicado es mayor que el suyo.
 - La firma sale de los secretos (abajo): el workflow decodifica la keystore y genera un `local.properties` temporal con la firma y los valores públicos de Supabase/AniList. **Es la misma llave de siempre**: si cambiara, las apps instaladas tendrían que desinstalarse para actualizar.
-- Al publicar: primero la APK y después `app-version.json` en `/opt/orunei-web/shared/downloads` de la VPS (para que nadie vea el aviso antes de que la APK exista), con su `sha256sum` en el log; luego copia el JSON a `/opt/panbot/app-version.json` en Azure (best-effort, PanBot lo lee de archivo local porque Cloudflare lo reta desde esa IP).
+- Al publicar: primero la APK y después `app-version.json` en `/opt/orunei-web/shared/downloads` de la VPS (para que nadie vea el aviso antes de que la APK exista), con su `sha256sum` en el log; luego copia el JSON a `/opt/panbot/app-version.json` en Azure (best-effort, PanBot lo lee de archivo local porque Cloudflare lo reta desde esa IP). La URL pública lleva `?v=<versionCode>` (anti-caché; Cloudflare no cachea ese JSON) y PanBot anuncia la nueva versión en Discord al detectar el cambio. El workflow verifica al final que el JSON publicado ya trae el `versionCode` esperado. Es el mismo flujo de siempre: no cambió el orden ni los destinos, solo quién compila.
 
 ## Secretos y variables (nunca valores en el repo)
 

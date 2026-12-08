@@ -106,3 +106,8 @@ jobs:
           scp -i ~/.ssh/id_vps -o StrictHostKeyChecking=accept-new app-version.json "$VPS_USER@$VPS_HOST:/tmp/app-version.json"
           ssh -i ~/.ssh/id_vps "$VPS_USER@$VPS_HOST" "set -e; d=/opt/orunei-web/shared/downloads; mkdir -p \$d; install -m 644 /tmp/kaze.apk \$d/kaze.apk; install -m 644 /tmp/app-version.json \$d/app-version.json; rm -f /tmp/kaze.apk /tmp/app-version.json; sha256sum \$d/kaze.apk"
           scp -i ~/.ssh/id_panbot -o StrictHostKeyChecking=accept-new app-version.json "$PANBOT_USER@$PANBOT_HOST:/opt/panbot/app-version.json" || echo "Aviso: no se pudo copiar el JSON a PanBot (best-effort)"
+      - name: Verificar publicación
+        if: ${{ inputs.deploy }}
+        env:
+          APP_CODE: ${{ steps.ver.outputs.code }}
+        run: python3 -c "import json,os,urllib.request; d=json.load(urllib.request.urlopen('https://www.orunei.sbs/app-version.json?t=1', timeout=20)); assert d['versionCode']==int(os.environ['APP_CODE']), d; print('app-version.json OK:', d['versionCode'])"
