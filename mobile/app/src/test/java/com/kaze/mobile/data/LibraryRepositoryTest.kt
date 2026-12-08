@@ -50,7 +50,7 @@ class LibraryRepositoryTest {
         db = Room.inMemoryDatabaseBuilder(ctx, KazeDatabase::class.java).allowMainThreadQueries().build()
         library = LibraryRepository(db, db.libraryDao(), db.collectionDao(), db.activityDao(), clock, Json)
         collections = CollectionsRepository(db, db.collectionDao(), clock)
-        progress = ProgressRepository(db.playbackDao(), clock)
+        progress = ProgressRepository(db.playbackDao(), clock, ctx)
     }
 
     @After fun tearDown() = db.close()
