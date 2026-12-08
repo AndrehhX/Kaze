@@ -1,0 +1,90 @@
+name: Build web (Orunei)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'src/**'
+      - 'public/**'
+      - 'package.json'
+      - 'package-lock.json'
+      - 'next.config.ts'
+      - 'tsconfig.json'
+      - 'postcss.config.*'
+      - 'tailwind.config.*'
+      - '.github/workflows/build-web.yml'
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Desplegar a la VPS tras compilar'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-web-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Escribir .env.production.local (solo NEXT_PUBLIC_*)
+        env:
+          ENV_PROD: ${{ secrets.ENV_PRODUCTION_LOCAL }}
+        run: printf '%s\n' "$ENV_PROD" > .env.production.local
+      - run: npm ci
+      - run: npm run build
+      - name: Empaquetar standalone
+        run: |
+          rm -rf .next/standalone/.next/static .next/standalone/public
+          cp -r .next/static .next/standalone/.next/static
+          cp -r public .next/standalone/public
+          tar -czf orunei-web.tgz -C .next/standalone .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orunei-web
+          path: orunei-web.tgz
+          retention-days: 7
+
+  deploy:
+    needs: build
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.deploy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: production
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: orunei-web
+          path: dist
+      - name: Subir y activar en la VPS
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+        run: |
+          RELEASE=$(date +%Y%m%d-%H%M%S)
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_key
+          chmod 600 ~/.ssh/id_key
+          scp -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new dist/orunei-web.tgz "$VPS_USER@$VPS_HOST:/tmp/orunei-web-$RELEASE.tgz"
+          ssh -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" "/opt/orunei-web/bin/activate-release.sh $RELEASE /tmp/orunei-web-$RELEASE.tgz"
+      - name: Purgar caché de Cloudflare (si hay token)
+        if: ${{ secrets.CF_PURGE_TOKEN != '' }}
+        env:
+          CF_PURGE_TOKEN: ${{ secrets.CF_PURGE_TOKEN }}
+          CF_ZONE_ID: ef54c9f98805bd8d6d0dc1f414fc88fd
+        run: |
+          curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
+            -H "Authorization: Bearer $CF_PURGE_TOKEN" -H "Content-Type: application/json" \
+            -d '{"purge_everything":true}' | head -c 300; echo

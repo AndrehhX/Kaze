@@ -1,0 +1,108 @@
+name: Build APK (KAZE)
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 'Notas de la versión'
+        required: true
+        type: string
+      required:
+        description: 'Actualización obligatoria'
+        required: true
+        type: boolean
+        default: false
+      deploy:
+        description: 'Publicar en la VPS tras compilar'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Leer versión
+        id: ver
+        run: |
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' mobile/app/build.gradle.kts)
+          NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' mobile/app/build.gradle.kts)
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Version $NAME ($CODE)"
+      - name: Preparar firma y config local
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KAZE_KEYSTORE_PASSWORD: ${{ secrets.KAZE_KEYSTORE_PASSWORD }}
+          KAZE_KEY_ALIAS: ${{ secrets.KAZE_KEY_ALIAS }}
+          KAZE_KEY_PASSWORD: ${{ secrets.KAZE_KEY_PASSWORD }}
+          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          ANILIST_CLIENT_ID: ${{ vars.NEXT_PUBLIC_ANILIST_CLIENT_ID }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "SUPABASE_URL=$SUPABASE_URL"
+            echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+            echo "ANILIST_CLIENT_ID=$ANILIST_CLIENT_ID"
+            echo "KAZE_KEYSTORE=$RUNNER_TEMP/release.keystore"
+            echo "KAZE_KEYSTORE_PASSWORD=$KAZE_KEYSTORE_PASSWORD"
+            echo "KAZE_KEY_ALIAS=$KAZE_KEY_ALIAS"
+            echo "KAZE_KEY_PASSWORD=$KAZE_KEY_PASSWORD"
+          } > mobile/local.properties
+      - name: Compilar APK release
+        working-directory: mobile
+        run: |
+          chmod +x gradlew
+          ./gradlew --no-daemon assembleRelease
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaze-apk
+          path: mobile/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
+      - name: Publicar en VPS y avisar a PanBot (Azure)
+        if: ${{ inputs.deploy }}
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          PANBOT_SSH_KEY: ${{ secrets.PANBOT_SSH_KEY }}
+          PANBOT_HOST: ${{ secrets.PANBOT_HOST }}
+          PANBOT_USER: ${{ secrets.PANBOT_USER }}
+          APP_CODE: ${{ steps.ver.outputs.code }}
+          APP_NAME: ${{ steps.ver.outputs.name }}
+          NOTES: ${{ inputs.notes }}
+          REQUIRED: ${{ inputs.required }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          code = int(os.environ["APP_CODE"])
+          req = os.environ.get("REQUIRED", "false").lower() == "true"
+          info = {
+              "versionCode": code,
+              "versionName": os.environ["APP_NAME"],
+              "url": f"https://www.orunei.sbs/kaze.apk?v={code}",
+              "notes": os.environ.get("NOTES", ""),
+              "minVersionCode": code if req else 0,
+          }
+          open("app-version.json", "w").write(json.dumps(info, indent=2))
+          PY
+          mkdir -p ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_vps && chmod 600 ~/.ssh/id_vps
+          printf '%s\n' "$PANBOT_SSH_KEY" > ~/.ssh/id_panbot && chmod 600 ~/.ssh/id_panbot
+          APK=mobile/app/build/outputs/apk/release/app-release.apk
+          scp -i ~/.ssh/id_vps -o StrictHostKeyChecking=accept-new "$APK" "$VPS_USER@$VPS_HOST:/tmp/kaze.apk"
+          scp -i ~/.ssh/id_vps -o StrictHostKeyChecking=accept-new app-version.json "$VPS_USER@$VPS_HOST:/tmp/app-version.json"
+          ssh -i ~/.ssh/id_vps "$VPS_USER@$VPS_HOST" "set -e; d=/opt/orunei-web/shared/downloads; mkdir -p \$d; install -m 644 /tmp/kaze.apk \$d/kaze.apk; install -m 644 /tmp/app-version.json \$d/app-version.json; rm -f /tmp/kaze.apk /tmp/app-version.json; sha256sum \$d/kaze.apk"
+          scp -i ~/.ssh/id_panbot -o StrictHostKeyChecking=accept-new app-version.json "$PANBOT_USER@$PANBOT_HOST:/opt/panbot/app-version.json" || echo "Aviso: no se pudo copiar el JSON a PanBot (best-effort)"
