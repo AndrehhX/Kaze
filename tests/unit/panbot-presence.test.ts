@@ -105,7 +105,8 @@ describe("registerPresence", () => {
     const s = setup(t0);
     s.handlers.get("ready")!();
     expect(s.client.user.setPresence).toHaveBeenCalled();
-    expect(s.client.user.setPresence.mock.calls.at(-1)[0].status).toBe("online");
+    const lastCall = (s.client.user.setPresence.mock.calls as unknown as Array<[{ status: string }]>).at(-1)!;
+    expect(lastCall[0].status).toBe("online");
 
     const u1 = member("u1");
     const u2 = member("u2");
@@ -135,7 +136,8 @@ describe("registerPresence", () => {
     const t0 = Date.UTC(2026, 0, 1, 9, 0); // 03:00 CDMX
     const s = setup(t0);
     s.handlers.get("ready")!();
-    expect(s.client.user.setPresence.mock.calls.at(-1)[0].status).toBe("dnd");
+    const lastCall = (s.client.user.setPresence.mock.calls as unknown as Array<[{ status: string }]>).at(-1)!;
+    expect(lastCall[0].status).toBe("dnd");
     const u1 = member("u1");
     s.channel.members.set("u1", u1);
     s.handlers.get("voiceStateUpdate")!(state(u1, null), state(u1, "afk"));
