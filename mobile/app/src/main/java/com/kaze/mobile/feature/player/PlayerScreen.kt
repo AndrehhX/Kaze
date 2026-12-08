@@ -222,13 +222,13 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
                 AnimatedVisibility(controlsVisible || !ui.isPlaying, Modifier.fillMaxSize(), enter = fadeIn(tween(160)), exit = fadeOut(tween(220))) {
                     Controls(ui, vm, chrome, immersive, onSettings = { showSettings = true }, theater = theater, onTheater = { theater = !theater })
                 }
-                ui.activeSkip?.let { marker ->
+                if (ui.nextCountdown == null) ui.activeSkip?.let { marker ->
                     SkipButton(
                         if (marker.kind == SkipKind.INTRO) "Saltar intro" else "Saltar ending", { vm.skip(marker) },
                         Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = if (immersive) 72.dp else 52.dp),
                     )
                 }
-                ui.nextCountdown?.let { s -> NextEpisodeCard(s, ui.request?.episode?.plus(1) ?: 0, onPlay = { vm.cancelAutoNext(); vm.next() }, onCancel = vm::cancelAutoNext, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) }
+                ui.nextCountdown?.let { s -> NextEpisodeCard(s, ui.request?.episode?.plus(1) ?: 0, ui.request?.coverUrl, onPlay = { vm.cancelAutoNext(); vm.next() }, onCancel = vm::cancelAutoNext, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) }
                 if (showStats) StatsOverlay(ui, Modifier.align(Alignment.TopStart).padding(top = 56.dp, start = 16.dp))
                 ui.error?.let { err ->
                     Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -404,13 +404,24 @@ private fun SkipButton(text: String, onClick: () -> Unit, modifier: Modifier) {
 }
 
 @Composable
-private fun NextEpisodeCard(seconds: Int, episode: Int, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
+private fun NextEpisodeCard(seconds: Int, episode: Int, coverUrl: String?, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
     AnimatedVisibility(true, modifier, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
         Column(
-            Modifier.width(230.dp).clip(RoundedCornerShape(10.dp)).background(Color.Black.copy(alpha = 0.75f)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            Modifier.width(284.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.82f)).padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Text("Episodio $episode en $seconds s", style = Kaze.type.titleSmall, color = Color.White, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.width(96.dp).height(64.dp).clip(RoundedCornerShape(10.dp)).background(Color.DarkGray)) {
+                    if (!coverUrl.isNullOrBlank()) AnimeImage(coverUrl, null, Modifier.fillMaxSize())
+                }
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text("Siguiente episodio", style = Kaze.type.label, color = Color.White.copy(alpha = 0.7f))
+                    Text("EP $episode en $seconds s", style = Kaze.type.titleSmall, color = Color.White, maxLines = 1, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))) {
+                Box(Modifier.fillMaxWidth((seconds.coerceIn(0, 8)) / 8f).fillMaxHeight().background(Kaze.colors.primary))
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 KazeButton("Ver ahora", onPlay, modifier = Modifier.weight(1f), minHeight = 40.dp)
                 KazeButton("Cancelar", onCancel, kind = KazeButtonKind.Ghost, minHeight = 40.dp)

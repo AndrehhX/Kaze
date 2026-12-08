@@ -135,6 +135,7 @@ class PlayerViewModel @Inject constructor(
 
     private var tickJob: Job? = null
     private var countdownJob: Job? = null
+    private var nextTriggered = false
     private var lastSavedAt = 0L
     private var markedEpisodeWatched = false
     private var skippedMarkers = mutableSetOf<SkipMarker>()
@@ -193,6 +194,7 @@ class PlayerViewModel @Inject constructor(
         countdownJob?.cancel()
         markedEpisodeWatched = false
         skippedMarkers.clear()
+        nextTriggered = false
         _ui.update { PlayerUi(request = request, fitMode = it.fitMode, speed = it.speed, currentAudioOption = audio) }
         viewModelScope.launch {
             val p = prefsRepo.prefs.filterNotNull().first()
@@ -215,6 +217,13 @@ class PlayerViewModel @Inject constructor(
                 player.playWhenReady = true
                 _ui.update { it.copy(source = src, resumedFromMs = resume, speed = p.playbackSpeed, isDubbedAvailable = false, currentAudioOption = offAudio, offline = true) }
                 startTicker()
+                // Descargado: los marcadores no viajan con el archivo; se piden si hay red.
+                viewModelScope.launch {
+                    val r = provider.resolve(request.animeId, request.episode, request.title, preferredAudio = audio)
+                    if (r is Outcome.Success && r.value.skipMarkers.isNotEmpty()) {
+                        _ui.update { it.copy(source = it.source?.copy(skipMarkers = r.value.skipMarkers)) }
+                    }
+                }
                 return@launch
             }
             when (val r = provider.resolve(request.animeId, request.episode, request.title, preferredAudio = audio)) {
@@ -311,6 +320,17 @@ class PlayerViewModel @Inject constructor(
                     skippedMarkers += skip
                     player.seekTo(skip.endMs)
                 }
+                val durationNow = player.duration
+                if (durationNow > 0 && _ui.value.hasNext && prefs.value?.autoNext != false) {
+                    val credits = _ui.value.source?.skipMarkers?.firstOrNull { it.kind == SkipKind.CREDITS }
+                    val triggerAt = (credits?.startMs ?: (durationNow - 20_000L)).coerceAtLeast(0L)
+                    if (!nextTriggered && pos >= triggerAt) {
+                        nextTriggered = true
+                        startCountdown()
+                    } else if (nextTriggered && countdownJob?.isActive != true && pos < triggerAt - 10_000L) {
+                        nextTriggered = false
+                    }
+                }
                 if (player.isPlaying) saveProgress(force = false)
                 delay(if (player.isPlaying) 250 else 750)
             }
@@ -344,6 +364,13 @@ class PlayerViewModel @Inject constructor(
         saveProgress(force = true)
         val ui = _ui.value
         if (!ui.hasNext || prefs.value?.autoNext == false) return
+        if (!nextTriggered) {
+            nextTriggered = true
+            startCountdown()
+        }
+    }
+
+    private fun startCountdown() {
         countdownJob?.cancel()
         countdownJob = viewModelScope.launch {
             for (s in 8 downTo 1) { _ui.update { it.copy(nextCountdown = s) }; delay(1_000) }
