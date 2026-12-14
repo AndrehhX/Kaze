@@ -1,0 +1,55 @@
+name: Recovery - add VPS SSH key
+
+on:
+  workflow_dispatch:
+    inputs:
+      public_key:
+        description: "Llave pública Ed25519 de recuperación (no pegues una llave privada)"
+        required: true
+        type: string
+      confirm:
+        description: "Escribe ADD-KEY para añadir la llave a authorized_keys"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  add-key:
+    if: ${{ inputs.confirm == 'ADD-KEY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Validar y añadir la llave pública
+        env:
+          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
+          VPS_HOST: ${{ secrets.VPS_HOST }}
+          VPS_USER: ${{ secrets.VPS_USER }}
+          RECOVERY_PUBLIC_KEY: ${{ inputs.public_key }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$VPS_SSH_KEY" || -z "$VPS_HOST" || -z "$VPS_USER" ]]; then
+            echo "Faltan VPS_SSH_KEY, VPS_HOST o VPS_USER." >&2
+            exit 1
+          fi
+          if [[ "$RECOVERY_PUBLIC_KEY" == *$'\n'* || ! "$RECOVERY_PUBLIC_KEY" =~ ^ssh-ed25519[[:space:]]+[A-Za-z0-9+/]+={0,3}([[:space:]].*)?$ ]]; then
+            echo "Se requiere una sola llave pública Ed25519 válida." >&2
+            exit 1
+          fi
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/vps_key
+          chmod 600 ~/.ssh/vps_key
+          printf '%s\n' "$RECOVERY_PUBLIC_KEY" > "$RUNNER_TEMP/recovery.pub"
+          ssh-keygen -lf "$RUNNER_TEMP/recovery.pub"
+
+          # El valor público viaja por stdin; nunca se interpola como código de shell remoto.
+          printf '%s\n' "$RECOVERY_PUBLIC_KEY" | ssh \
+            -i ~/.ssh/vps_key \
+            -o BatchMode=yes \
+            -o StrictHostKeyChecking=accept-new \
+            -o ConnectTimeout=15 \
+            "$VPS_USER@$VPS_HOST" \
+            'set -eu; install -d -m 700 "$HOME/.ssh"; touch "$HOME/.ssh/authorized_keys"; chmod 600 "$HOME/.ssh/authorized_keys"; IFS= read -r key; if ! grep -Fxq -- "$key" "$HOME/.ssh/authorized_keys"; then printf "%s\n" "$key" >> "$HOME/.ssh/authorized_keys"; fi; echo "Llave pública de recuperación añadida."'
