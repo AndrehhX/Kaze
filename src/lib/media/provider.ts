@@ -47,6 +47,47 @@ function isBetterStream(candidate: ResolvedStream | null, current: ResolvedStrea
   return streamQualityScore(candidate.quality) > streamQualityScore(current.quality);
 }
 
+/** Resolución real de una fuente, leída de `quality` y, si falta, del nombre del servidor. */
+function streamQualityLabel(stream: ResolvedStream): string {
+  const score = streamQualityScore(`${stream.quality ?? ""} ${stream.serverName ?? ""}`);
+  if (score >= 1080) return "1080p";
+  if (score >= 720) return "720p";
+  if (score > 0) return `${score}p`;
+  return stream.asset.kind === "hls" ? "720p" : "1080p";
+}
+
+/**
+ * Opciones de servidor REALMENTE disponibles para un episodio: solo se lista cada
+ * servidor si devolvió una fuente reproducible, y con la resolución que de verdad
+ * tiene (nunca se promete 1080p si la fuente es 720p, ni se ofrece una opción que
+ * luego falla). Orden: mayor resolución primero y, a igualdad, MP4 directo antes que HLS.
+ */
+function buildServerOptions(
+  serverA: "fast" | "clean",
+  a: ResolvedStream | null,
+  serverB: "fast" | "clean",
+  b: ResolvedStream | null
+): ServerOption[] {
+  const options: ServerOption[] = [];
+  for (const [id, stream] of [
+    [serverA, a],
+    [serverB, b],
+  ] as const) {
+    if (!stream?.asset?.src) continue;
+    if (options.some((o) => o.id === id)) continue;
+    const isHls = stream.asset.kind === "hls";
+    options.push({
+      id,
+      name: streamQualityLabel(stream),
+      badge: isHls ? "HLS" : "MP4 Directo",
+      description: isHls ? "Streaming por segmentos" : "Directo desde el CDN, sin proxy",
+    });
+  }
+  const score = (o: ServerOption) => Number(/(\d{3,4})/.exec(o.name)?.[1] ?? 0);
+  options.sort((x, y) => score(y) - score(x) || (x.badge === "MP4 Directo" ? -1 : 1));
+  return options;
+}
+
 /** Ejecuta `task` pero nunca espera más de `ms` (los scrapers ajenos se atascan). */
 function withDeadline<T>(task: Promise<T>, ms: number): Promise<T | null> {
   return Promise.race([task.catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]);
@@ -279,7 +320,7 @@ export async function createPlaybackGrant(
         ? "sub"
         : preferredAudio;
 
-    const resolveFor = (server: "fast" | "clean") =>
+    const resolveFor = (server: "fast" | "clean", audio = targetAudio) =>
       resolveCachedStream({
         anilistId: series.anilistId!,
         malId: malId ? Number(malId) : null,
@@ -287,48 +328,56 @@ export async function createPlaybackGrant(
         titleRomaji: series.titleRomaji || "",
         format: series.format || undefined,
         episodeNumber: Number(episodeId) || 1,
-        preferredAudio: targetAudio,
+        preferredAudio: audio,
         preferredServer: server,
         codecPreference,
       });
 
-    const cascadeStartedAt = Date.now();
-    let resolved = await resolveFor(preferredServer ?? "clean");
+    // Se resuelven LOS DOS servidores en paralelo. Así:
+    //  - el reproductor solo ofrece lo que de verdad existe para este episodio;
+    //  - cada opción lleva su resolución real (nunca se promete "720p" si la fuente es 1080p);
+    //  - si el servidor pedido no tiene el episodio se usa el otro en lugar de fallar.
+    const mainServer: "fast" | "clean" = preferredServer ?? "clean";
+    const altServer: "fast" | "clean" = mainServer === "clean" ? "fast" : "clean";
+    const [mainResult, altResult] = await Promise.all([
+      resolveFor(mainServer),
+      resolveFor(altServer),
+    ]);
 
-    // Cascada: MP4 siempre por delante de HLS (un MP4 se reproduce directo desde el CDN:
-    // 0 peticiones al Worker y 0 bytes de la VPS; un HLS son ~139 segmentos proxificados).
-    // Entre dos MP4 gana el de más resolución, y si el "limpio" no tiene ese episodio se
-    // usa el "rápido". El presupuesto de tiempo evita acercarse a `maxDuration`.
-    if (
-      preferredServer === "clean" &&
-      Date.now() - cascadeStartedAt < 4500 &&
-      (!resolved ||
-        resolved.asset.kind !== "mp4" ||
-        streamQualityScore(resolved.quality) < 1080)
-    ) {
-      const faster = await resolveFor("fast");
-      if (isBetterStream(faster, resolved)) resolved = faster;
+    let resolved = mainResult ?? altResult;
+    // Servidor que acaba reproduciendo (para marcar el botón que corresponde).
+    let resolvedServer: "fast" | "clean" = mainResult ? mainServer : altServer;
+    // Fuentes que alimentan el selector de servidor: las del audio pedido y, si hubo
+    // que caer a subtitulado, las de esa versión (la que de verdad se reproduce).
+    let sources: [ResolvedStream | null, ResolvedStream | null] = [mainResult, altResult];
+
+    // Sin elección explícita de servidor gana el de más calidad (MP4 por delante de HLS
+    // y, a igualdad de formato, la resolución más alta). Con elección explícita se
+    // respeta lo que pulsó el usuario.
+    if (!preferredServer && isBetterStream(altResult, mainResult)) {
+      resolved = altResult;
+      resolvedServer = altServer;
     }
 
-    // Si se solicitó DUB pero este anime o episodio no tiene doblaje disponible:
-    if (!resolved && (preferredAudio === "latino" || preferredAudio === "castellano")) {
-      const subResolved = await resolveCachedStream({
-        anilistId: series.anilistId,
-        malId: malId ? Number(malId) : null,
-        title: series.title,
-        titleRomaji: series.titleRomaji || "",
-        format: series.format || undefined,
-        episodeNumber: Number(episodeId) || 1,
-        preferredAudio: "sub",
-        preferredServer,
-        codecPreference,
-      });
+    // Si se pidió DUB (o inglés, que se resuelve como doblaje) pero este anime o
+    // episodio no tiene doblaje disponible, se cae a la versión japonesa subtitulada:
+    if (
+      !resolved &&
+      (preferredAudio === "latino" || preferredAudio === "castellano" || preferredAudio === "ingles")
+    ) {
+      const [subMain, subAlt] = await Promise.all([
+        resolveFor(mainServer, "sub"),
+        resolveFor(altServer, "sub"),
+      ]);
+      const subResolved = subMain ?? subAlt;
       if (subResolved) {
         resolved = {
           ...subResolved,
           audioLanguage: "ja",
           serverName: `${subResolved.serverName} (Doblaje no disponible)`,
         };
+        resolvedServer = subMain ? mainServer : altServer;
+        sources = [subMain, subAlt];
       }
     }
 
@@ -336,8 +385,8 @@ export async function createPlaybackGrant(
       playAsset = resolved.asset;
       audioLanguage = resolved.audioLanguage;
       serverName = resolved.serverName;
-      availableServers = resolved.availableServers;
-      currentServer = resolved.serverType;
+      availableServers = buildServerOptions(mainServer, sources[0], altServer, sources[1]);
+      currentServer = resolved.serverType ?? resolvedServer;
     }
   }
 

@@ -7,7 +7,7 @@ import { useQuery } from "@tanstack/react-query";
 import { LayoutGroup, motion } from "motion/react";
 import { Captions, Coffee, Info, Keyboard, Play, Popcorn, Server, Sparkles, Volume2 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
-import type { PlaybackGrant } from "@/lib/media/types";
+import type { PlaybackGrant, ServerOption } from "@/lib/media/types";
 import { Player } from "./player";
 import { useSettings } from "@/stores/settings";
 import { useProgress } from "@/stores/progress";
@@ -119,7 +119,9 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   const [startedEpisode, setStartedEpisode] = useState<string | null>(null);
   const started = startedEpisode === episodeKey;
   const [preferredAudio, setPreferredAudio] = useState<"latino" | "ingles" | "sub">("latino");
-  const [preferredServer, setPreferredServer] = useState<"fast" | "clean">("clean");
+  // null = sin elección explícita: se reproduce el servidor de más calidad y los
+  // botones se marcan según lo que de verdad se esté reproduciendo.
+  const [preferredServer, setPreferredServer] = useState<"fast" | "clean" | null>(null);
   const [codecPreference, setCodecPreference] = useState<"av1" | "h264">(() =>
     isAppleOrNonAV1() ? "h264" : "av1"
   );
@@ -127,10 +129,26 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
     seriesId,
     episodeId,
     preferredAudio,
-    preferredServer,
+    preferredServer ?? undefined,
     codecPreference
   );
   const theater = useSettings((s) => s.player.theater);
+
+  // Opciones de servidor REALES de este episodio (cada anime, episodio y audio
+  // resuelve distinto): solo se muestran las que de verdad tienen fuente, con su
+  // resolución verdadera. Si solo hay una, solo se pinta una.
+  const serverOptions: ServerOption[] = grant?.availableServers?.length
+    ? grant.availableServers
+    : [
+        { id: "clean", name: "1080p", badge: "MP4 Directo", description: "Directo desde el CDN, sin proxy" },
+        { id: "fast", name: "720p", badge: "HLS", description: "Streaming por segmentos" },
+      ];
+  const activeServerId =
+    (preferredServer && serverOptions.some((o) => o.id === preferredServer) ? preferredServer : null) ??
+    grant?.currentServer ??
+    serverOptions[0].id;
+  const activeServerOption = serverOptions.find((o) => o.id === activeServerId) ?? serverOptions[0];
+
   const items = useProgress((s) => s.items);
   const { m, reduced } = useKazeMotion();
   const [help, setHelp] = useState(false);
@@ -163,8 +181,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
         : preferredAudio === "ingles"
           ? "Doblaje inglés"
           : "Sub español";
-    const serverLabel =
-      preferredServer === "clean" ? "HD (1080p)" : "720p";
+    const serverLabel = (preferredServer ?? grant?.currentServer ?? "clean") === "fast" ? "HLS" : "MP4 Directo";
 
     try {
       window.umami?.track("episodio_reproducido", {
@@ -193,8 +210,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
         : preferredAudio === "ingles"
           ? "Doblaje inglés"
           : "Sub español";
-    const serverLabel =
-      preferredServer === "clean" ? "HD (1080p)" : "720p";
+    const serverLabel = (preferredServer ?? grant?.currentServer ?? "clean") === "fast" ? "HLS" : "MP4 Directo";
 
     try {
       window.umami?.track("episodio_completado", {
@@ -305,21 +321,22 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                       <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted">
                         <Volume2 className="size-3.5 text-primary" /> Audio:
                       </span>
-                      <div className="inline-flex rounded-xl bg-elevated p-1 border border-line">
+                      <div className="flex w-full sm:inline-flex sm:w-auto gap-1 rounded-xl bg-elevated p-1 border border-line">
                         <button
                           type="button"
                           onClick={() => setPreferredAudio("latino")}
                           className={cn(
-                            "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
+                            "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
                             preferredAudio === "latino"
                               ? "bg-primary text-black shadow-sm"
                               : "text-muted hover:text-fg"
                           )}
                         >
                           <span>🇲🇽</span>
-                          <span>Doblaje español</span>
+                          <span className="sm:hidden">Español</span>
+                          <span className="hidden sm:inline">Doblaje español</span>
                           {grant.isDubbedAvailable === false && (
-                            <span className="text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
+                            <span className="hidden sm:inline text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
                               Sin doblaje
                             </span>
                           )}
@@ -328,16 +345,17 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                           type="button"
                           onClick={() => setPreferredAudio("ingles")}
                           className={cn(
-                            "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
+                            "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
                             preferredAudio === "ingles"
                               ? "bg-primary text-black shadow-sm"
                               : "text-muted hover:text-fg"
                           )}
                         >
                           <span>🇺🇸</span>
-                          <span>Doblaje inglés</span>
+                          <span className="sm:hidden">Inglés</span>
+                          <span className="hidden sm:inline">Doblaje inglés</span>
                           {grant.isDubbedAvailable === false && (
-                            <span className="text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
+                            <span className="hidden sm:inline text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
                               Sin doblaje
                             </span>
                           )}
@@ -346,14 +364,15 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                           type="button"
                           onClick={() => setPreferredAudio("sub")}
                           className={cn(
-                            "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
+                            "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
                             preferredAudio === "sub"
                               ? "bg-primary text-black shadow-sm"
                               : "text-muted hover:text-fg"
                           )}
                         >
                           <span>🇯🇵</span>
-                          <span>Sub español</span>
+                          <span className="sm:hidden">Sub</span>
+                          <span className="hidden sm:inline">Sub español</span>
                         </button>
                       </div>
                     </div>
@@ -374,52 +393,43 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                     </div>
                   </div>
 
-                  {/* Fila 2: Selector de Servidor (HD 1080p vs 720p) */}
+                  {/* Fila 2: Selector de Servidor (solo opciones reales de este episodio) */}
                   <div className="pt-3 border-t border-line/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted">
                         <Server className="size-3.5 text-primary" /> Servidor:
                       </span>
-                      <div className="inline-flex rounded-xl bg-elevated p-1 border border-line">
-                        <button
-                          type="button"
-                          onClick={() => setPreferredServer("fast")}
-                          className={cn(
-                            "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
-                            preferredServer === "fast"
-                              ? "bg-primary text-black shadow-sm"
-                              : "text-muted hover:text-fg"
-                          )}
-                        >
-                          <span>📺</span>
-                          <span>720p</span>
-                          <span className="hidden sm:inline text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
-                            HLS
-                          </span>
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setPreferredServer("clean")}
-                          className={cn(
-                            "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
-                            preferredServer === "clean"
-                              ? "bg-primary text-black shadow-sm"
-                              : "text-muted hover:text-fg"
-                          )}
-                        >
-                          <span>💾</span>
-                          <span>HD (1080p)</span>
-                          <span className="hidden sm:inline text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
-                            MP4 Directo
-                          </span>
-                        </button>
+                      <div className="flex w-full sm:inline-flex sm:w-auto gap-1 rounded-xl bg-elevated p-1 border border-line">
+                        {serverOptions.map((option) => (
+                          <button
+                            key={option.id}
+                            type="button"
+                            title={option.description}
+                            onClick={() => setPreferredServer(option.id)}
+                            className={cn(
+                              "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
+                              activeServerId === option.id
+                                ? "bg-primary text-black shadow-sm"
+                                : "text-muted hover:text-fg"
+                            )}
+                          >
+                            <span>{option.id === "clean" ? "💾" : "📺"}</span>
+                            <span>{option.name}</span>
+                            <span className="text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
+                              {option.badge}
+                            </span>
+                          </button>
+                        ))}
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 text-[0.75rem] text-muted">
+                    <div className="flex flex-wrap items-center gap-2 text-[0.75rem] text-muted">
                       <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
                       <span>
-                        Activo: <strong className="text-fg">{grant.serverName ?? (preferredServer === "clean" ? "HD (1080p)" : "720p")}</strong>
+                        Activo:{" "}
+                        <strong className="text-fg">
+                          {grant.serverName ?? `${activeServerOption.name} ${activeServerOption.badge}`}
+                        </strong>
                       </span>
                       {grant.audioLanguage && (
                         <span className="rounded bg-line px-1.5 py-0.5 text-[0.6875rem] uppercase font-mono text-fg/80">
