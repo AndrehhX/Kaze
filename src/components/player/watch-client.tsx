@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { LayoutGroup, motion } from "motion/react";
-import { Captions, Coffee, Info, Keyboard, Play, Popcorn, Server, Sparkles, Volume2 } from "lucide-react";
+import { Captions, Coffee, Info, Keyboard, Play, Popcorn, Server, Volume2 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { PlaybackGrant, ServerOption } from "@/lib/media/types";
 import { Player } from "./player";
@@ -137,17 +137,31 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   // Opciones de servidor REALES de este episodio (cada anime, episodio y audio
   // resuelve distinto): solo se muestran las que de verdad tienen fuente, con su
   // resolución verdadera. Si solo hay una, solo se pinta una.
+  const actualQuality = grant?.serverName?.match(/\b(\d{3,4})p\b/i)?.[0];
+  const actualKind = grant?.asset.kind;
+  const fallbackServerId = grant?.currentServer ?? (actualKind === "mp4" ? "clean" : "fast");
   const serverOptions: ServerOption[] = grant?.availableServers?.length
     ? grant.availableServers
-    : [
-        { id: "clean", name: "1080p", badge: "MP4 Directo", description: "Directo desde el CDN, sin proxy" },
-        { id: "fast", name: "720p", badge: "HLS", description: "Streaming por segmentos" },
-      ];
+    : grant
+      ? [{
+          id: fallbackServerId,
+          name: actualQuality ?? "Fuente actual",
+          badge: actualKind === "mp4" ? "MP4" : "HLS",
+          description: actualQuality ? "Resolución informada por la fuente" : "La resolución no está verificada",
+        }]
+      : [];
+  const fallbackOption: ServerOption = {
+    id: grant?.currentServer ?? "clean",
+    name: "Fuente actual",
+    badge: actualKind === "mp4" ? "MP4" : "HLS",
+    description: "La resolución no está verificada",
+  };
   const activeServerId =
     (preferredServer && serverOptions.some((o) => o.id === preferredServer) ? preferredServer : null) ??
     grant?.currentServer ??
-    serverOptions[0].id;
-  const activeServerOption = serverOptions.find((o) => o.id === activeServerId) ?? serverOptions[0];
+    serverOptions[0]?.id ??
+    fallbackOption.id;
+  const activeServerOption = serverOptions.find((o) => o.id === activeServerId) ?? serverOptions[0] ?? fallbackOption;
 
   const items = useProgress((s) => s.items);
   const { m, reduced } = useKazeMotion();
@@ -316,7 +330,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                 {/* Selector de Audio, Subtítulos y Servidores debajo del reproductor */}
                 <div className="mb-5 rounded-2xl border border-line bg-surface/85 p-3.5 sm:p-4 backdrop-blur shadow-sm space-y-3.5">
                   {/* Fila 1: Idioma de Audio y Subtítulos */}
-                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted">
                         <Volume2 className="size-3.5 text-primary" /> Audio:
@@ -344,20 +358,25 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         <button
                           type="button"
                           onClick={() => setPreferredAudio("ingles")}
+                          disabled={!grant.isEnglishDubAvailable}
+                          title={grant.isEnglishDubAvailable ? "Doblaje inglés disponible" : "No hay una fuente inglesa verificada todavía"}
                           className={cn(
                             "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
-                            preferredAudio === "ingles"
-                              ? "bg-primary text-black shadow-sm"
-                              : "text-muted hover:text-fg"
+                            grant.isEnglishDubAvailable
+                              ? preferredAudio === "ingles"
+                                ? "bg-primary text-black shadow-sm"
+                                : "text-muted hover:text-fg"
+                              : "cursor-not-allowed text-muted/55 opacity-60"
                           )}
                         >
                           <span>🇺🇸</span>
                           <span className="sm:hidden">Inglés</span>
                           <span className="hidden sm:inline">Doblaje inglés</span>
-                          {grant.isDubbedAvailable === false && (
-                            <span className="hidden sm:inline text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
-                              Sin doblaje
-                            </span>
+                          {!grant.isEnglishDubAvailable && (
+                            <>
+                              <span className="hidden sm:inline text-[0.625rem] font-mono">No disponible</span>
+                              <span className="sm:hidden text-[0.5625rem] font-mono" aria-hidden="true">No</span>
+                            </>
                           )}
                         </button>
                         <button
@@ -394,7 +413,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                   </div>
 
                   {/* Fila 2: Selector de Servidor (solo opciones reales de este episodio) */}
-                  <div className="pt-3 border-t border-line/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="pt-3 border-t border-line/60 flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted">
                         <Server className="size-3.5 text-primary" /> Servidor:
@@ -428,7 +447,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                       <span>
                         Activo:{" "}
                         <strong className="text-fg">
-                          {grant.serverName ?? `${activeServerOption.name} ${activeServerOption.badge}`}
+                          {activeServerOption.name} {activeServerOption.badge}
                         </strong>
                       </span>
                       {grant.audioLanguage && (

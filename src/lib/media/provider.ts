@@ -5,6 +5,7 @@ import { animeStreamingProvider } from "./anime-provider";
 import { resolvePlayableStream, type ResolvedStream } from "./providers/stream-resolver";
 import { isMalIdDubbedInSpanish, resolveMalId } from "./dub-catalog";
 import { withDirectPlayback } from "./direct-playback";
+import { buildServerOptions } from "./server-options";
 import type { CatalogSeries, Entitlement, PlaybackGrant, ServerOption } from "./types";
 
 /**
@@ -45,47 +46,6 @@ function isBetterStream(candidate: ResolvedStream | null, current: ResolvedStrea
   const currentIsMp4 = current.asset.kind === "mp4";
   if (candidateIsMp4 !== currentIsMp4) return candidateIsMp4;
   return streamQualityScore(candidate.quality) > streamQualityScore(current.quality);
-}
-
-/** Resolución real de una fuente, leída de `quality` y, si falta, del nombre del servidor. */
-function streamQualityLabel(stream: ResolvedStream): string {
-  const score = streamQualityScore(`${stream.quality ?? ""} ${stream.serverName ?? ""}`);
-  if (score >= 1080) return "1080p";
-  if (score >= 720) return "720p";
-  if (score > 0) return `${score}p`;
-  return stream.asset.kind === "hls" ? "720p" : "1080p";
-}
-
-/**
- * Opciones de servidor REALMENTE disponibles para un episodio: solo se lista cada
- * servidor si devolvió una fuente reproducible, y con la resolución que de verdad
- * tiene (nunca se promete 1080p si la fuente es 720p, ni se ofrece una opción que
- * luego falla). Orden: mayor resolución primero y, a igualdad, MP4 directo antes que HLS.
- */
-function buildServerOptions(
-  serverA: "fast" | "clean",
-  a: ResolvedStream | null,
-  serverB: "fast" | "clean",
-  b: ResolvedStream | null
-): ServerOption[] {
-  const options: ServerOption[] = [];
-  for (const [id, stream] of [
-    [serverA, a],
-    [serverB, b],
-  ] as const) {
-    if (!stream?.asset?.src) continue;
-    if (options.some((o) => o.id === id)) continue;
-    const isHls = stream.asset.kind === "hls";
-    options.push({
-      id,
-      name: streamQualityLabel(stream),
-      badge: isHls ? "HLS" : "MP4 Directo",
-      description: isHls ? "Streaming por segmentos" : "Directo desde el CDN, sin proxy",
-    });
-  }
-  const score = (o: ServerOption) => Number(/(\d{3,4})/.exec(o.name)?.[1] ?? 0);
-  options.sort((x, y) => score(y) - score(x) || (x.badge === "MP4 Directo" ? -1 : 1));
-  return options;
 }
 
 /** Ejecuta `task` pero nunca espera más de `ms` (los scrapers ajenos se atascan). */
@@ -316,7 +276,7 @@ export async function createPlaybackGrant(
     // Si se solicitó DUB pero el catálogo confirma que el anime NO tiene doblaje en español,
     // ir directamente a "sub" (Japonés) para resolver instantáneamente (<1s) sin timeouts
     const targetAudio =
-      (["latino", "castellano", "ingles"].includes(preferredAudio ?? "") && !isDubbedAvailable)
+      (preferredAudio === "latino" || preferredAudio === "castellano") && !isDubbedAvailable
         ? "sub"
         : preferredAudio;
 
@@ -385,8 +345,8 @@ export async function createPlaybackGrant(
       playAsset = resolved.asset;
       audioLanguage = resolved.audioLanguage;
       serverName = resolved.serverName;
-      availableServers = buildServerOptions(mainServer, sources[0], altServer, sources[1]);
       currentServer = resolved.serverType ?? resolvedServer;
+      availableServers = buildServerOptions(mainServer, sources[0], altServer, sources[1], currentServer);
     }
   }
 
@@ -430,6 +390,7 @@ export async function createPlaybackGrant(
       audioLanguage,
       serverName,
       isDubbedAvailable,
+      isEnglishDubAvailable: false,
       availableServers,
       currentServer,
       nextSeason: series.nextSeason || null,

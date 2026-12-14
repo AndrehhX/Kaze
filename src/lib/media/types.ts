@@ -79,6 +79,8 @@ export type PlaybackGrant = {
   audioLanguage?: "es-419" | "es-ES" | "ja";
   serverName?: string;
   isDubbedAvailable?: boolean;
+  /** This stays false until a provider can return a verified English audio stream. */
+  isEnglishDubAvailable?: boolean;
   availableServers?: ServerOption[];
   currentServer?: "fast" | "clean";
   nextSeason?: { id: string; title: string; cover?: string | null } | null;

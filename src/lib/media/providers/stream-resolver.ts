@@ -71,6 +71,10 @@ const STREAM_TTL_MISS_MS = 3 * 60_000;
 export async function resolvePlayableStream(
   opts: StreamResolutionOptions
 ): Promise<ResolvedStream | null> {
+  // Ninguna fuente integrada devuelve inglés verificado todavía. No permitas que
+  // AnimeAV1 interprete "ingles" como SUB o que Latanime lo convierta en latino.
+  if (opts.preferredAudio === 'ingles') return null;
+
   const cacheKey = [
     opts.anilistId,
     opts.episodeNumber,

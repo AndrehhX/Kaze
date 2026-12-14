@@ -49,6 +49,23 @@ function expectOrder(hosts: string[], expected: string[]) {
 }
 
 describe('resolvePlayableStream — orden de fallback (caracterización)', () => {
+  it('no etiqueta SUB ni doblaje latino como doblaje inglés sin proveedor verificado', async () => {
+    const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
+    const hosts: string[] = [];
+    recordFetchHosts(hosts);
+
+    const result = await resolvePlayableStream({
+      anilistId: 990005,
+      title: 'Characterization English',
+      titleRomaji: 'Characterization English',
+      episodeNumber: 1,
+      preferredAudio: 'ingles',
+    });
+
+    expect(result).toBeNull();
+    expect(hosts).toEqual([]);
+  });
+
   it('sub + fast: JKanime → AnimeAV1 → MonosChinos → AnimeFLV', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
