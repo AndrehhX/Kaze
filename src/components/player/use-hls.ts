@@ -37,9 +37,22 @@ export function useHls(video: HTMLVideoElement | null, asset: MediaAsset, retryK
     setState((s) => ({ ...s, fatal: null, levels: [], audioTracks: [], subtitleTracks: sidecar }));
 
     if (asset.kind === "mp4") {
-      video.src = asset.src;
+      // MP4 directo: el navegador pide `Range` al CDN de origen y no necesita CORS.
+      // Si el CDN rechaza la reproducción (enlace caducado, host caído), se vuelve al proxy.
+      const fallback = asset.direct && asset.fallbackSrc ? asset.fallbackSrc : null;
+      video.src = asset.direct || asset.src;
       setState((s) => ({ ...s, engine: "progressive" }));
+      const onMp4Error = () => {
+        if (fallback && video.getAttribute("src") !== fallback) {
+          video.src = fallback;
+          video.load();
+          return;
+        }
+        onCodecError?.();
+      };
+      video.addEventListener("error", onMp4Error);
       return () => {
+        video.removeEventListener("error", onMp4Error);
         video.pause();
       };
     }
@@ -166,7 +179,7 @@ export function useHls(video: HTMLVideoElement | null, asset: MediaAsset, retryK
       hlsRef.current?.destroy();
       hlsRef.current = null;
     };
-  }, [video, asset.src, asset.kind, asset.subtitles, retryKey]);
+  }, [video, asset.src, asset.direct, asset.fallbackSrc, asset.kind, asset.subtitles, retryKey]);
 
   const setLevel = useCallback((index: number) => {
     const h = hlsRef.current;

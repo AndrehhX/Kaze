@@ -67,7 +67,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     expectOrder(providerHosts(hosts), ['jkanime.net', 'animeav1.com', 'monoschinos.st', 'www3.animeflv.net']);
   });
 
-  it('sub + clean: MonosChinos → AnimeAV1 → JKanime → AnimeFLV', async () => {
+  it('sub + clean: AnimeAV1 (1080p) → MonosChinos (720p) → JKanime → AnimeFLV', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -79,6 +79,25 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
       episodeNumber: 1,
       preferredAudio: 'sub',
       preferredServer: 'clean',
+    });
+
+    expect(result).toBeNull();
+    expectOrder(providerHosts(hosts), ['animeav1.com', 'monoschinos.st', 'jkanime.net', 'www3.animeflv.net']);
+  });
+
+  it('sub + clean con h264 (iOS): MonosChinos primero, porque el MP4 de AnimeAV1 es AV1', async () => {
+    const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
+    const hosts: string[] = [];
+    recordFetchHosts(hosts);
+
+    const result = await resolvePlayableStream({
+      anilistId: 990004,
+      title: 'Characterization Delta',
+      titleRomaji: 'Characterization Delta',
+      episodeNumber: 1,
+      preferredAudio: 'sub',
+      preferredServer: 'clean',
+      codecPreference: 'h264',
     });
 
     expect(result).toBeNull();

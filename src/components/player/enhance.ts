@@ -49,7 +49,7 @@ export function enhanceSupported() {
  * Engancha Anime4K al video mientras `mode` no sea "off".
  * `onStatus` avisa si se activó, si bajó a ligero o si se apagó (y por qué).
  */
-export function useEnhance(video: HTMLVideoElement | null, canvas: HTMLCanvasElement | null, mode: EnhanceMode, onStatus: (s: Status) => void) {
+export function useEnhance(video: HTMLVideoElement | null, canvas: HTMLCanvasElement | null, mode: EnhanceMode, onStatus: (s: Status) => void, frameAccessible = true) {
   const statusRef = useRef(onStatus);
   useEffect(() => {
     statusRef.current = onStatus;
@@ -57,6 +57,10 @@ export function useEnhance(video: HTMLVideoElement | null, canvas: HTMLCanvasEle
 
   useEffect(() => {
     if (mode === "off" || !video || !canvas) return;
+    if (!frameAccessible) {
+      statusRef.current({ active: false, mode: "off", code: "video_directo", reason: "La mejora de imagen necesita CORS: no está disponible con el vídeo directo (sin proxy)." });
+      return;
+    }
     if (!webgpuAvailable()) {
       statusRef.current({ active: false, mode: "off", code: "sin_webgpu", reason: "Tu navegador no tiene WebGPU (prueba con Chrome o Edge actualizados)." });
       return;
@@ -262,5 +266,5 @@ export function useEnhance(video: HTMLVideoElement | null, canvas: HTMLCanvasEle
       cleanups.forEach((f) => f());
       device?.destroy();
     };
-  }, [video, canvas, mode]);
+  }, [video, canvas, mode, frameAccessible]);
 }

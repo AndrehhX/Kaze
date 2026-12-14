@@ -1,5 +1,6 @@
 package com.kaze.mobile.data.playback
 
+import android.media.MediaCodecList
 import android.net.Uri
 import android.util.Log
 import androidx.media3.common.MimeTypes
@@ -31,7 +32,19 @@ private data class SessionPayload(
     val episodeId: String,
     val preferredAudio: String = "sub",
     val preferredServer: String = "fast",
+    /** "av1" pide el MP4 1080p; "h264" se queda en el MP4 720p compatible. */
+    val codecPreference: String? = null,
 )
+
+/**
+ * ¿Decodifica este móvil AV1? El MP4 1080p de AnimeAV1 está en AV1; en móviles sin
+ * decodificador (Android antiguo) pedimos H.264 para que no se quede en negro.
+ */
+private fun supportsAv1(): Boolean = runCatching {
+    MediaCodecList(MediaCodecList.REGULAR_CODECS).codecInfos.any { info ->
+        !info.isEncoder && info.supportedTypes.any { it.equals("video/av01", ignoreCase = true) }
+    }
+}.getOrDefault(false)
 
 @Serializable
 private data class SubtitlePayload(
@@ -53,6 +66,14 @@ private data class AssetPayload(
     val id: String? = null,
     val kind: String = "hls",
     val src: String = "",
+    /**
+     * URL directa al CDN de origen (sin proxy). El servidor la rellena solo para MP4
+     * cuyo host acepta peticiones sin `Referer`; ExoPlayer no manda `Referer`, así que
+     * reproducirla cuesta 0 peticiones al Worker y 0 ancho de banda de la VPS.
+     */
+    val direct: String? = null,
+    /** URL proxificada de respaldo si la directa falla (enlace caducado, host caído). */
+    val fallbackSrc: String? = null,
     val duration: Long = 0,
     val subtitles: List<SubtitlePayload> = emptyList(),
     val markers: List<MarkerPayload> = emptyList(),
@@ -119,7 +140,8 @@ class OruneiMediaProvider @Inject constructor(
                 seriesId = animeId.toString(),
                 episodeId = episode.toString(),
                 preferredAudio = preferredAudio,
-                preferredServer = "fast",
+                preferredServer = "clean",
+                codecPreference = if (supportsAv1()) "av1" else "h264",
             )
             val body = json.encodeToString(SessionPayload.serializer(), payload)
             val request = Request.Builder()
@@ -145,7 +167,10 @@ class OruneiMediaProvider @Inject constructor(
                 }
 
                 val asset = grant.asset
-                val mimeType = if (asset.kind.equals("hls", ignoreCase = true) || asset.src.contains(".m3u8")) {
+                // MP4 directo primero (sin proxy): mismo fichero, pero sin gastar peticiones
+                // del Worker ni ancho de banda de la VPS. El proxy queda como respaldo.
+                val playUrl = asset.direct?.takeIf { it.isNotBlank() } ?: asset.src
+                val mimeType = if (asset.kind.equals("hls", ignoreCase = true) || playUrl.contains(".m3u8")) {
                     MimeTypes.APPLICATION_M3U8
                 } else {
                     MimeTypes.VIDEO_MP4
@@ -181,7 +206,7 @@ class OruneiMediaProvider @Inject constructor(
 
                 Outcome.Success(
                     PlaybackSource(
-                        uri = asset.src,
+                        uri = playUrl,
                         mimeType = mimeType,
                         mediaTitle = serverLabel,
                         attribution = "Orunei Streaming",

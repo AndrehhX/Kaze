@@ -131,7 +131,11 @@ export function Player({
   const enhanceMode: EnhanceMode = prefs.enhance ?? "off";
   const picture: PicturePrefs = prefs.picture ?? DEFAULT_PICTURE;
   const videoFilter = pictureFilter(picture);
-  useEnhance(video, enhanceMode === "off" ? null : enhCanvas, enhanceMode, (st) => {
+  // Un MP4 servido directo por el CDN de origen no manda CORS, así que el <video> no puede
+  // llevar `crossOrigin="anonymous"` (si lo lleva, el navegador exige CORS y el CDN lo rechaza).
+  // Sin CORS el fotograma "mancha" el canvas y Anime4K no puede leerlo.
+  const frameAccessible = !(asset.direct && asset.kind === "mp4");
+  useEnhance(video, enhanceMode === "off" || !frameAccessible ? null : enhCanvas, enhanceMode, (st) => {
     setEnhActive(st.active);
     // Estadísticas (beta): qué red le tocó a cada equipo y por qué se baja o se apaga.
     if (st.active && st.net && !st.code) window.umami?.track("mejora_imagen_activa", { modo: enhanceMode, red: st.net });
@@ -140,7 +144,7 @@ export function Player({
       toast(st.reason);
       setPrefs({ enhance: "off" });
     } else if (st.reason) toast(st.reason);
-  });
+  }, frameAccessible);
   const [fullscreen, setFullscreen] = useState(false);
   const [pip, setPip] = useState(false);
   const [hoverX, setHoverX] = useState<number | null>(null);
@@ -806,7 +810,7 @@ export function Player({
         )}
         data-controls={showUi ? "on" : "off"}
       >
-        <video ref={refVideo} className="absolute inset-0 size-full" style={videoFilter ? { filter: videoFilter } : undefined} playsInline crossOrigin="anonymous" preload="metadata" onClick={() => (menu ? setMenu(null) : togglePlay())} onDoubleClick={toggleFullscreen}>
+        <video ref={refVideo} className="absolute inset-0 size-full" style={videoFilter ? { filter: videoFilter } : undefined} playsInline crossOrigin={frameAccessible ? "anonymous" : undefined} preload="metadata" onClick={() => (menu ? setMenu(null) : togglePlay())} onDoubleClick={toggleFullscreen}>
           {asset.subtitles.map((s, i) => (
             <track key={s.src} ref={(el) => void (subTrackEls.current[`side-${i}`] = el)} kind="subtitles" src={s.src} srcLang={s.lang} label={s.label} />
           ))}

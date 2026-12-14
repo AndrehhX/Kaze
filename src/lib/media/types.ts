@@ -12,6 +12,14 @@ export type MediaAsset = {
   id: string;
   kind: "hls" | "mp4";
   src: string;
+  /**
+   * URL directa al CDN de origen, sin pasar por el proxy. Solo se rellena para
+   * ficheros progresivos cuyo host acepta peticiones sin `Referer` (ver
+   * `direct-playback.ts`). Un `<video src>` no necesita CORS, solo soporte de Range.
+   */
+  direct?: string;
+  /** URL del proxy que se usa si la reproducción directa falla (enlace caducado, host caído). */
+  fallbackSrc?: string;
   /** Sidecar WebVTT files. HLS manifests may also carry in-band subtitle renditions. */
   subtitles: SubtitleTrackAsset[];
   markers: TimingMarker[];

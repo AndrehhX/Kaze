@@ -193,6 +193,13 @@ const nextConfig: NextConfig = {
           ...(isDev ? [] : [{ key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains; preload" }]),
         ],
       },
+      // Va al final para que gane sobre la política global: los CDNs de origen (mp4upload)
+      // responden 403 si reciben el Referer de orunei.sbs y 206 si no llega ninguno.
+      // Sin esto el MP4 no se puede reproducir directo y habría que proxificarlo entero.
+      {
+        source: "/watch/:path*",
+        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+      },
     ];
   },
 };

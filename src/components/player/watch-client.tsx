@@ -119,7 +119,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   const [startedEpisode, setStartedEpisode] = useState<string | null>(null);
   const started = startedEpisode === episodeKey;
   const [preferredAudio, setPreferredAudio] = useState<"latino" | "sub">("latino");
-  const [preferredServer, setPreferredServer] = useState<"fast" | "clean">("fast");
+  const [preferredServer, setPreferredServer] = useState<"fast" | "clean">("clean");
   const [codecPreference, setCodecPreference] = useState<"av1" | "h264">(() =>
     isAppleOrNonAV1() ? "h264" : "av1"
   );

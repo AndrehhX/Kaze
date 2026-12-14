@@ -139,10 +139,18 @@ async function resolvePlayableStreamUncached(
   // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino o Castellano) ---
   if (isDubRequested) {
     if (wantClean) {
-      streamResult = await tryLat(dialect, 'clean');
-      if (!streamResult) streamResult = await tryAv1(opts.preferredAudio!, 'clean');
-      if (!streamResult) streamResult = await tryLat(dialect, 'fast');
-      if (!streamResult && !forceH264) streamResult = await tryAv1(opts.preferredAudio!, 'fast');
+      if (!forceH264) {
+        // Mismo criterio que en SUB: el MP4 1080p de AnimeAV1 gana al MP4 720p de Latanime
+        // porque ninguno de los dos cuesta peticiones al Worker.
+        streamResult = await tryAv1(opts.preferredAudio!, 'clean');
+        if (!streamResult) streamResult = await tryLat(dialect, 'clean');
+        if (!streamResult) streamResult = await tryLat(dialect, 'fast');
+        if (!streamResult) streamResult = await tryAv1(opts.preferredAudio!, 'fast');
+      } else {
+        streamResult = await tryLat(dialect, 'clean');
+        if (!streamResult) streamResult = await tryAv1(opts.preferredAudio!, 'clean');
+        if (!streamResult) streamResult = await tryLat(dialect, 'fast');
+      }
     } else {
       const [av1Res, latRes] = await Promise.allSettled([
         tryAv1(dialect, 'fast'),
@@ -190,8 +198,11 @@ async function resolvePlayableStreamUncached(
       }
     } else {
       if (wantClean) {
-        streamResult = await tryMc('clean');
-        if (!streamResult) streamResult = await tryAv1('sub', 'clean');
+        // 1080p MP4 primero: AnimeAV1 sirve el mismo episodio en MP4 1920x1080 (AV1)
+        // mientras MonosChinos se queda en 720p. Los dos son MP4 directos (0 peticiones
+        // al Worker), así que no hay motivo para no quedarse con el de más resolución.
+        streamResult = await tryAv1('sub', 'clean');
+        if (!streamResult) streamResult = await tryMc('clean');
         if (!streamResult) streamResult = await tryJk();
         if (!streamResult) streamResult = await tryMc('fast');
         if (!streamResult) streamResult = await tryFlv();

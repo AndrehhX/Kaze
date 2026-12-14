@@ -4,6 +4,7 @@ import { demoProvider } from "./demo-catalog";
 import { animeStreamingProvider } from "./anime-provider";
 import { resolvePlayableStream, type ResolvedStream } from "./providers/stream-resolver";
 import { isMalIdDubbedInSpanish, resolveMalId } from "./dub-catalog";
+import { withDirectPlayback } from "./direct-playback";
 import type { CatalogSeries, Entitlement, PlaybackGrant, ServerOption } from "./types";
 
 /**
@@ -25,6 +26,31 @@ const STREAM_HIT_MAX = 150;
 
 const streamHitCache = new Map<string, { stream: ResolvedStream; expiresAt: number }>();
 const streamInFlight = new Map<string, Promise<ResolvedStream | null>>();
+
+/** Resolución numérica de `quality` ("1080p" → 1080). */
+function streamQualityScore(quality?: string | null): number {
+  const match = /(\d{3,4})\s*p/i.exec(quality ?? "");
+  return match ? Number(match[1]) : 0;
+}
+
+/**
+ * ¿`candidate` es mejor que `current`? Un MP4 siempre gana a un HLS (se reproduce desde
+ * el CDN de origen: 0 peticiones al Worker y 0 bytes de la VPS) y, a igualdad de
+ * formato, gana la resolución más alta.
+ */
+function isBetterStream(candidate: ResolvedStream | null, current: ResolvedStream | null): boolean {
+  if (!candidate?.asset?.src) return false;
+  if (!current?.asset?.src) return true;
+  const candidateIsMp4 = candidate.asset.kind === "mp4";
+  const currentIsMp4 = current.asset.kind === "mp4";
+  if (candidateIsMp4 !== currentIsMp4) return candidateIsMp4;
+  return streamQualityScore(candidate.quality) > streamQualityScore(current.quality);
+}
+
+/** Ejecuta `task` pero nunca espera más de `ms` (los scrapers ajenos se atascan). */
+function withDeadline<T>(task: Promise<T>, ms: number): Promise<T | null> {
+  return Promise.race([task.catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), ms))]);
+}
 
 /** Reject media URLs that would make the Azure application/backend carry video bytes. */
 export function isAzureMediaTarget(value: string, depth = 0): boolean {
@@ -158,8 +184,22 @@ async function resolveCachedStream(input: {
   const task = (async () => {
     const vps = await fetchFromVpsResolver(input);
     if (vps.kind === "hit") {
-      setCachedStreamHit(key, vps.stream);
-      return vps.stream;
+      let best = vps.stream;
+      // El microservicio de la VPS devuelve a veces el MP4 720p de MonosChinos aunque
+      // AnimeAV1 tenga ese mismo episodio en MP4 1920x1080. Como los dos son MP4
+      // directos (0 peticiones al Worker), no hay motivo para no quedarse con el mejor:
+      // se prueba también el resolver local y gana el de más resolución. Se salta en
+      // `h264` (iOS), donde el MP4 AV1 de AnimeAV1 no se podría decodificar.
+      if (
+        input.codecPreference !== "h264" &&
+        best.asset?.kind === "mp4" &&
+        streamQualityScore(best.quality) < 1080
+      ) {
+        const local = await withDeadline(resolvePlayableStream(input), 5000);
+        if (isBetterStream(local, best)) best = local as ResolvedStream;
+      }
+      setCachedStreamHit(key, best);
+      return best;
     }
     if (vps.kind === "miss") {
       return null;
@@ -239,17 +279,36 @@ export async function createPlaybackGrant(
         ? "sub"
         : preferredAudio;
 
-    let resolved = await resolveCachedStream({
-      anilistId: series.anilistId,
-      malId: malId ? Number(malId) : null,
-      title: series.title,
-      titleRomaji: series.titleRomaji || "",
-      format: series.format || undefined,
-      episodeNumber: Number(episodeId) || 1,
-      preferredAudio: targetAudio,
-      preferredServer,
-      codecPreference,
-    });
+    const resolveFor = (server: "fast" | "clean") =>
+      resolveCachedStream({
+        anilistId: series.anilistId!,
+        malId: malId ? Number(malId) : null,
+        title: series.title,
+        titleRomaji: series.titleRomaji || "",
+        format: series.format || undefined,
+        episodeNumber: Number(episodeId) || 1,
+        preferredAudio: targetAudio,
+        preferredServer: server,
+        codecPreference,
+      });
+
+    const cascadeStartedAt = Date.now();
+    let resolved = await resolveFor(preferredServer ?? "clean");
+
+    // Cascada: MP4 siempre por delante de HLS (un MP4 se reproduce directo desde el CDN:
+    // 0 peticiones al Worker y 0 bytes de la VPS; un HLS son ~139 segmentos proxificados).
+    // Entre dos MP4 gana el de más resolución, y si el "limpio" no tiene ese episodio se
+    // usa el "rápido". El presupuesto de tiempo evita acercarse a `maxDuration`.
+    if (
+      preferredServer === "clean" &&
+      Date.now() - cascadeStartedAt < 4500 &&
+      (!resolved ||
+        resolved.asset.kind !== "mp4" ||
+        streamQualityScore(resolved.quality) < 1080)
+    ) {
+      const faster = await resolveFor("fast");
+      if (isBetterStream(faster, resolved)) resolved = faster;
+    }
 
     // Si se solicitó DUB pero este anime o episodio no tiene doblaje disponible:
     if (!resolved && (preferredAudio === "latino" || preferredAudio === "castellano")) {
@@ -289,6 +348,10 @@ export async function createPlaybackGrant(
       status: 404,
     };
   }
+
+  // MP4 servido directo por el CDN de origen: el navegador no gasta peticiones del
+  // Worker ni ancho de banda de la VPS. El proxy queda como respaldo.
+  playAsset = withDirectPlayback(playAsset);
 
   const brief = (i: number) => {
     const e = series.episodes[i];
