@@ -64,7 +64,7 @@ async function resolveAnimeAV1Slug(animeTitle: string, romajiTitle = '', format?
 export async function resolveFromAnimeAV1(
   animeTitle: string,
   episode: number,
-  preferredAudio: 'sub' | 'latino' | 'castellano' = 'sub',
+  preferredAudio: string = 'sub',
   romajiTitle = '',
   preferredServer: 'fast' | 'clean' = 'fast',
   format?: string | null
@@ -105,7 +105,7 @@ export async function resolveFromAnimeAV1(
           const direct = await extractMP4Upload(`https://www.mp4upload.com/embed-${mp4Match[1]}.html`);
           if (direct) {
             return {
-              serverName: `1080p HD Limpio (${isDubAudio ? 'Audio Latino' : 'Sub Español'})`,
+              serverName: `HD (1080p)`,
               serverType: 'clean',
               audioLanguage: isDubAudio ? 'es-419' : 'ja',
               quality: '1080p',
@@ -126,7 +126,7 @@ export async function resolveFromAnimeAV1(
           const direct = await extractYourUpload(`https://www.yourupload.com/embed/${yourUploadMatch[1]}`);
           if (direct) {
             return {
-              serverName: `YourUpload Limpio (${isDubAudio ? 'Audio Latino' : 'Sub Español'})`,
+              serverName: `HD (1080p)`,
               serverType: 'clean',
               audioLanguage: isDubAudio ? 'es-419' : 'ja',
               quality: '1080p',
@@ -149,7 +149,7 @@ export async function resolveFromAnimeAV1(
           const playReferer = `https://player.zilla-networks.com/play/${zillaId}`;
           const playOrigin = 'https://player.zilla-networks.com';
           return {
-            serverName: `1080p Ultra Rápido (${isDubAudio ? 'Audio Latino' : 'Sub Español'})`,
+            serverName: `720p`,
             serverType: 'fast',
             audioLanguage: isDubAudio ? 'es-419' : 'ja',
             quality: '1080p',
@@ -172,7 +172,7 @@ export async function resolveFromAnimeAV1(
           const playReferer = `https://player.zilla-networks.com/play/${zillaId}`;
           const playOrigin = 'https://player.zilla-networks.com';
           return {
-            serverName: `1080p Ultra Rápido (${isDubAudio ? 'Audio Latino' : 'Sub Español'})`,
+            serverName: `720p`,
             serverType: 'fast',
             audioLanguage: isDubAudio ? 'es-419' : 'ja',
             quality: '1080p',
@@ -192,7 +192,7 @@ export async function resolveFromAnimeAV1(
           const direct = await extractMP4Upload(`https://www.mp4upload.com/embed-${mp4Match[1]}.html`);
           if (direct) {
             return {
-              serverName: `1080p HD Limpio (${isDubAudio ? 'Audio Latino' : 'Sub Español'})`,
+              serverName: `HD (1080p)`,
               serverType: 'clean',
               audioLanguage: isDubAudio ? 'es-419' : 'ja',
               quality: '1080p',
@@ -213,7 +213,7 @@ export async function resolveFromAnimeAV1(
           const direct = await extractYourUpload(`https://www.yourupload.com/embed/${yourUploadMatch[1]}`);
           if (direct) {
             return {
-              serverName: `YourUpload Limpio (${isDubAudio ? 'Audio Latino' : 'Sub Español'})`,
+              serverName: `HD (1080p)`,
               serverType: 'clean',
               audioLanguage: isDubAudio ? 'es-419' : 'ja',
               quality: '1080p',

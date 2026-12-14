@@ -14,7 +14,7 @@ const slugCache = new BoundedTtlCache<string, string>(300, SLUG_CACHE_TTL_MS);
 async function resolveLatanimeSlug(
   malId: string | number | null,
   animeTitle: string,
-  dialect: 'latino' | 'castellano',
+  dialect: string,
   romajiTitle = '',
   format?: string | null
 ): Promise<string | null> {
@@ -94,7 +94,7 @@ export async function resolveFromLatanime(
   malId: string | number | null,
   animeTitle: string,
   episode: number,
-  dialect: 'latino' | 'castellano' = 'latino',
+  dialect: string = 'latino',
   preferredServer: 'fast' | 'clean' = 'fast',
   romajiTitle = '',
   format?: string | null
@@ -156,9 +156,7 @@ export async function resolveFromLatanime(
           recordProviderOutcome('latanime', 'found');
           const isHls = direct.includes('.m3u8');
           return {
-            serverName: isHls
-              ? `⚡ 1080p Ultra Rápido (${dialect === 'castellano' ? 'Castellano' : 'Latino'})`
-              : `✨ HD Limpio (${dialect === 'castellano' ? 'Castellano' : 'Latino'})`,
+            serverName: isHls ? '720p' : 'HD (1080p)',
             serverType: isHls ? 'fast' : 'clean',
             audioLanguage: dialect === 'castellano' ? 'es-ES' : 'es-419',
             quality: '1080p',
@@ -177,7 +175,7 @@ export async function resolveFromLatanime(
         if (direct) {
           recordProviderOutcome('latanime', 'found');
           return {
-            serverName: `✨ YourUpload Limpio (${dialect === 'castellano' ? 'Castellano' : 'Latino'})`,
+            serverName: 'HD (1080p)',
             serverType: 'clean',
             audioLanguage: dialect === 'castellano' ? 'es-ES' : 'es-419',
             quality: '720p',
@@ -197,9 +195,7 @@ export async function resolveFromLatanime(
           recordProviderOutcome('latanime', 'found');
           const isCleanReq = preferredServer === 'clean';
           return {
-            serverName: isCleanReq
-              ? `✨ MP4 Directo (${dialect === 'castellano' ? 'Castellano' : 'Latino'})`
-              : `⚡ MP4 Rápido (${dialect === 'castellano' ? 'Castellano' : 'Latino'})`,
+            serverName: isCleanReq ? 'HD (1080p)' : '720p',
             serverType: isCleanReq ? 'clean' : 'fast',
             audioLanguage: dialect === 'castellano' ? 'es-ES' : 'es-419',
             quality: '720p',

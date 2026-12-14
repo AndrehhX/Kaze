@@ -8,7 +8,7 @@ export const maxDuration = 15;
 const querySchema = z.object({
   seriesId: z.string().min(1).max(64),
   episodeId: z.string().min(1).max(64),
-  preferredAudio: z.enum(["latino", "castellano", "sub"]).optional(),
+  preferredAudio: z.enum(["latino", "castellano", "ingles", "sub"]).optional(),
   preferredServer: z.enum(["fast", "clean"]).optional(),
   codecPreference: z.enum(["av1", "h264"]).optional(),
 });

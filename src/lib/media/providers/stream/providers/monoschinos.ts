@@ -83,7 +83,7 @@ export async function resolveFromMonosChinos(
         if (direct) {
           mcSlugCache.set(cacheKey, cleanSlug);
           return {
-            serverName: '✨ YourUpload Limpio (Sub Español)',
+            serverName: 'HD (1080p)',
             serverType: 'clean',
             audioLanguage: 'ja',
             quality: '720p',
@@ -107,7 +107,7 @@ export async function resolveFromMonosChinos(
           mcSlugCache.set(cacheKey, cleanSlug);
           const isCleanReq = preferredServer === 'clean';
           return {
-            serverName: isCleanReq ? '✨ MP4 Directo (Sub Español)' : '⚡ MP4 Rápido (Sub Español)',
+            serverName: isCleanReq ? 'HD (1080p)' : '720p',
             serverType: isCleanReq ? 'clean' : 'fast',
             audioLanguage: 'ja',
             quality: '720p',

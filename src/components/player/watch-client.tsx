@@ -20,7 +20,7 @@ import { EpisodeComments } from "@/components/social/episode-comments";
 export async function requestGrant(
   seriesId: string,
   episodeId: string,
-  preferredAudio?: "latino" | "sub",
+  preferredAudio?: "latino" | "ingles" | "sub",
   preferredServer?: "fast" | "clean",
   codecPreference?: "av1" | "h264"
 ): Promise<PlaybackGrant> {
@@ -69,7 +69,7 @@ export async function requestGrant(
 export function usePlaybackGrant(
   seriesId: string,
   episodeId: string,
-  preferredAudio?: "latino" | "sub",
+  preferredAudio?: "latino" | "ingles" | "sub",
   preferredServer?: "fast" | "clean",
   codecPreference?: "av1" | "h264"
 ) {
@@ -118,7 +118,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   const episodeKey = `${seriesId}:${episodeId}`;
   const [startedEpisode, setStartedEpisode] = useState<string | null>(null);
   const started = startedEpisode === episodeKey;
-  const [preferredAudio, setPreferredAudio] = useState<"latino" | "sub">("latino");
+  const [preferredAudio, setPreferredAudio] = useState<"latino" | "ingles" | "sub">("latino");
   const [preferredServer, setPreferredServer] = useState<"fast" | "clean">("clean");
   const [codecPreference, setCodecPreference] = useState<"av1" | "h264">(() =>
     isAppleOrNonAV1() ? "h264" : "av1"
@@ -157,18 +157,22 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
     const animeTitle = grant?.series.title || "Anime";
     const animeId = grant?.series.id || seriesId;
     const epNum = grant?.episode.number ?? (Number(episodeId) || 1);
-    const audio = preferredAudio === "latino" ? "latino" : "sub";
-    const serverName =
-      grant?.serverName ||
-      (preferredServer === "clean" ? "✨ 1080p HD Limpio" : "⚡ AnimeAV1 1080p Ultra Rápido");
+    const audioLabel =
+      preferredAudio === "latino"
+        ? "Doblaje español"
+        : preferredAudio === "ingles"
+          ? "Doblaje inglés"
+          : "Sub español";
+    const serverLabel =
+      preferredServer === "clean" ? "HD (1080p)" : "720p";
 
     try {
       window.umami?.track("episodio_reproducido", {
         anime: animeTitle,
         animeId,
         episodio: epNum,
-        audio,
-        servidor: serverName,
+        audio: audioLabel,
+        servidor: serverLabel,
       });
     } catch {
       // Ignorar silenciosamente si la telemetría falla
@@ -183,18 +187,22 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
     const animeTitle = grant?.series.title || "Anime";
     const animeId = grant?.series.id || seriesId;
     const epNum = grant?.episode.number ?? (Number(episodeId) || 1);
-    const audio = preferredAudio === "latino" ? "latino" : "sub";
-    const serverName =
-      grant?.serverName ||
-      (preferredServer === "clean" ? "✨ 1080p HD Limpio" : "⚡ AnimeAV1 1080p Ultra Rápido");
+    const audioLabel =
+      preferredAudio === "latino"
+        ? "Doblaje español"
+        : preferredAudio === "ingles"
+          ? "Doblaje inglés"
+          : "Sub español";
+    const serverLabel =
+      preferredServer === "clean" ? "HD (1080p)" : "720p";
 
     try {
       window.umami?.track("episodio_completado", {
         anime: animeTitle,
         animeId,
         episodio: epNum,
-        audio,
-        servidor: serverName,
+        audio: audioLabel,
+        servidor: serverLabel,
       });
     } catch {
       // Ignorar silenciosamente si la telemetría falla
@@ -309,7 +317,25 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                           )}
                         >
                           <span>🇲🇽</span>
-                          <span>Español Latino (DUB)</span>
+                          <span>Doblaje español</span>
+                          {grant.isDubbedAvailable === false && (
+                            <span className="text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
+                              Sin doblaje
+                            </span>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setPreferredAudio("ingles")}
+                          className={cn(
+                            "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all",
+                            preferredAudio === "ingles"
+                              ? "bg-primary text-black shadow-sm"
+                              : "text-muted hover:text-fg"
+                          )}
+                        >
+                          <span>🇺🇸</span>
+                          <span>Doblaje inglés</span>
                           {grant.isDubbedAvailable === false && (
                             <span className="text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
                               Sin doblaje
@@ -327,7 +353,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                           )}
                         >
                           <span>🇯🇵</span>
-                          <span>Japonés (SUB)</span>
+                          <span>Sub español</span>
                         </button>
                       </div>
                     </div>
@@ -343,12 +369,12 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                             : "border-line bg-elevated text-muted"
                         )}
                       >
-                        {preferredAudio === "sub" ? "Español (Integrados)" : "No necesarios (Doblaje)"}
+                        {preferredAudio === "sub" || preferredAudio === "ingles" ? "Español (Integrados)" : "No necesarios (Doblaje)"}
                       </span>
                     </div>
                   </div>
 
-                  {/* Fila 2: Selector de Servidor (⚡ 1080p Ultra Rápido vs ✨ 1080p HD Limpio) */}
+                  {/* Fila 2: Selector de Servidor (HD 1080p vs 720p) */}
                   <div className="pt-3 border-t border-line/60 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted">
@@ -365,8 +391,8 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                               : "text-muted hover:text-fg"
                           )}
                         >
-                          <span>⚡</span>
-                          <span>Ultra Rápido</span>
+                          <span>📺</span>
+                          <span>720p</span>
                           <span className="hidden sm:inline text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
                             HLS
                           </span>
@@ -381,10 +407,10 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                               : "text-muted hover:text-fg"
                           )}
                         >
-                          <span>✨</span>
-                          <span>HD Limpio</span>
+                          <span>💾</span>
+                          <span>HD (1080p)</span>
                           <span className="hidden sm:inline text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
-                            Directo
+                            MP4 Directo
                           </span>
                         </button>
                       </div>
@@ -393,20 +419,22 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                     <div className="flex items-center gap-2 text-[0.75rem] text-muted">
                       <span className="size-2 rounded-full bg-emerald-500 animate-pulse" />
                       <span>
-                        Activo: <strong className="text-fg">{grant.serverName ?? "Ultra Rápido"}</strong>
+                        Activo: <strong className="text-fg">{grant.serverName ?? (preferredServer === "clean" ? "HD (1080p)" : "720p")}</strong>
                       </span>
                       {grant.audioLanguage && (
                         <span className="rounded bg-line px-1.5 py-0.5 text-[0.6875rem] uppercase font-mono text-fg/80">
-                          {grant.audioLanguage === "ja" ? "Sub Español" : "Audio Latino"}
+                          {grant.audioLanguage === "ja" ? "Sub Español" : "Audio Doblado"}
                         </span>
                       )}
                     </div>
                   </div>
 
-                  {preferredAudio === "latino" && grant.audioLanguage === "ja" && (
+                  {(preferredAudio === "latino" || preferredAudio === "ingles") && grant.audioLanguage === "ja" && (
                     <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/20 px-3 py-2 text-xs text-amber-300">
                       <Info className="size-4 shrink-0 text-amber-400" />
-                      <span>Este episodio no cuenta con doblaje oficial en español. Se está reproduciendo en versión japonesa subtitulada.</span>
+                      <span>
+                        Este episodio no cuenta con doblaje en el idioma seleccionado. Se está reproduciendo en versión japonesa subtitulada.
+                      </span>
                     </div>
                   )}
                 </div>

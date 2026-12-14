@@ -7,7 +7,7 @@ export interface StreamResolutionOptions {
   titleRomaji?: string;
   format?: string | null;
   episodeNumber: number;
-  preferredAudio?: 'latino' | 'castellano' | 'sub';
+  preferredAudio?: 'latino' | 'castellano' | 'ingles' | 'sub';
   preferredServer?: 'fast' | 'clean';
   codecPreference?: 'av1' | 'h264';
 }

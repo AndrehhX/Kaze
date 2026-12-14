@@ -120,14 +120,14 @@ async function resolvePlayableStreamUncached(
   let streamResult: ResolvedStream | null = null;
   const wantClean = opts.preferredServer === 'clean';
   const forceH264 = opts.codecPreference === 'h264';
-  const isDubRequested = opts.preferredAudio === 'latino' || opts.preferredAudio === 'castellano';
+  const isDubRequested = opts.preferredAudio === 'latino' || opts.preferredAudio === 'castellano' || opts.preferredAudio === 'ingles';
   const isSubRequested = opts.preferredAudio === 'sub';
   const dialect = opts.preferredAudio === 'castellano' ? 'castellano' : 'latino';
   const serverPref: 'fast' | 'clean' = wantClean ? 'clean' : 'fast';
 
-  const tryLat = (d: 'latino' | 'castellano', srv: 'fast' | 'clean') =>
+  const tryLat = (d: string, srv: 'fast' | 'clean') =>
     resolveFromLatanime(malId, opts.title, opts.episodeNumber, d, srv, opts.titleRomaji, opts.format);
-  const tryAv1 = (aud: 'sub' | 'latino' | 'castellano', srv: 'fast' | 'clean') =>
+  const tryAv1 = (aud: string, srv: 'fast' | 'clean') =>
     resolveFromAnimeAV1(opts.title, opts.episodeNumber, aud, opts.titleRomaji, srv, opts.format);
   const tryJk = () =>
     resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji, opts.format);
@@ -168,8 +168,8 @@ async function resolvePlayableStreamUncached(
       const markers = await markersPromise;
       streamResult.asset.markers = markers;
       streamResult.availableServers = [
-        { id: 'fast', name: '⚡ Ultra Rápido', badge: 'HLS/Rápido', description: 'Carga instantánea en 0.5s' },
-        { id: 'clean', name: '✨ HD Limpio', badge: 'Directo', description: 'Sin marcas de agua' },
+        { id: 'fast', name: '720p', badge: 'HLS', description: 'Servidor rápido con segmentos' },
+        { id: 'clean', name: 'HD (1080p)', badge: 'MP4 Directo', description: 'Sin proxy, desde el CDN' },
       ];
       if (!streamResult.serverType) {
         streamResult.serverType = streamResult.serverName.includes('Limpio') || streamResult.serverName.includes('Directo') ? 'clean' : 'fast';
@@ -219,8 +219,8 @@ async function resolvePlayableStreamUncached(
       const markers = await markersPromise;
       streamResult.asset.markers = markers;
       streamResult.availableServers = [
-        { id: 'fast', name: '⚡ Ultra Rápido', badge: 'HLS/Rápido', description: 'Carga instantánea en 0.5s' },
-        { id: 'clean', name: '✨ HD Limpio', badge: 'Directo', description: 'Sin marcas de agua' },
+        { id: 'fast', name: '720p', badge: 'HLS', description: 'Servidor rápido con segmentos' },
+        { id: 'clean', name: 'HD (1080p)', badge: 'MP4 Directo', description: 'Sin proxy, desde el CDN' },
       ];
       if (!streamResult.serverType) {
         streamResult.serverType = streamResult.serverName.includes('Limpio') || streamResult.serverName.includes('Directo') ? 'clean' : 'fast';

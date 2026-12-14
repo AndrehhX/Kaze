@@ -115,7 +115,7 @@ async function fetchFromVpsResolver(input: {
   titleRomaji: string;
   format?: string;
   episodeNumber: number;
-  preferredAudio: "latino" | "castellano" | "sub" | undefined;
+  preferredAudio: "latino" | "castellano" | "ingles" | "sub" | undefined;
   preferredServer: "fast" | "clean" | undefined;
   codecPreference: "av1" | "h264" | undefined;
 }): Promise<VpsLookupResult> {
@@ -170,7 +170,7 @@ async function resolveCachedStream(input: {
   titleRomaji: string;
   format?: string;
   episodeNumber: number;
-  preferredAudio: "latino" | "castellano" | "sub" | undefined;
+  preferredAudio: "latino" | "castellano" | "ingles" | "sub" | undefined;
   preferredServer: "fast" | "clean" | undefined;
   codecPreference: "av1" | "h264" | undefined;
 }): Promise<ResolvedStream | null> {
@@ -244,7 +244,7 @@ export async function createPlaybackGrant(
   seriesId: string,
   episodeId: string,
   userId: string | null,
-  preferredAudio?: "latino" | "castellano" | "sub",
+  preferredAudio?: "latino" | "castellano" | "ingles" | "sub",
   preferredServer?: "fast" | "clean",
   codecPreference?: "av1" | "h264",
 ): Promise<GrantResult> {
@@ -275,7 +275,7 @@ export async function createPlaybackGrant(
     // Si se solicitó DUB pero el catálogo confirma que el anime NO tiene doblaje en español,
     // ir directamente a "sub" (Japonés) para resolver instantáneamente (<1s) sin timeouts
     const targetAudio =
-      (preferredAudio === "latino" || preferredAudio === "castellano") && !isDubbedAvailable
+      (["latino", "castellano", "ingles"].includes(preferredAudio ?? "") && !isDubbedAvailable)
         ? "sub"
         : preferredAudio;
 
