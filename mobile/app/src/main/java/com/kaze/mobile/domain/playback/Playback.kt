@@ -44,7 +44,15 @@ data class PlaybackSource(
     val demoNotice: String? = null,
     val audioLanguage: String? = null,
     val isDubbedAvailable: Boolean = false,
-)
+    /** Alternate proxied source used only if a direct CDN URL fails. */
+    val fallbackUri: String? = null,
+) {
+    /** Consume the fallback once so a failed proxy request cannot loop. */
+    fun proxyFallback(): PlaybackSource? {
+        val fallback = fallbackUri?.takeIf { it.isNotBlank() && it != uri } ?: return null
+        return copy(uri = fallback, fallbackUri = null)
+    }
+}
 
 object SkipLogic {
     /** The marker the playhead is inside of, if any (with a small lead-in so the button appears early). */

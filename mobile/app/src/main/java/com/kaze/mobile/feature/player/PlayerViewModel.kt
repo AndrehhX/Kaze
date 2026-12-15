@@ -139,6 +139,7 @@ class PlayerViewModel @Inject constructor(
     private var lastSavedAt = 0L
     private var markedEpisodeWatched = false
     private var skippedMarkers = mutableSetOf<SkipMarker>()
+    private var audioSwitchGeneration = 0
 
     private val listener = object : Player.Listener {
         override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -151,7 +152,25 @@ class PlayerViewModel @Inject constructor(
             if (state == Player.STATE_ENDED) onEnded()
         }
         override fun onPlayerError(error: PlaybackException) {
-            _ui.update { it.copy(error = describe(error), buffering = false) }
+            val currentSource = _ui.value.source
+            val fallbackSource = currentSource?.proxyFallback()
+            val currentItem = player.currentMediaItem
+            val fallbackItem = if (fallbackSource != null && currentItem != null) {
+                currentItem.buildUpon()
+                    .setUri(fallbackSource.uri)
+                    .setMimeType(fallbackSource.mimeType)
+                    .build()
+            } else null
+
+            if (fallbackSource != null && fallbackItem != null) {
+                val position = player.currentPosition.coerceAtLeast(0L)
+                _ui.update { it.copy(source = fallbackSource, error = null, buffering = true) }
+                player.setMediaItem(fallbackItem, position)
+                player.prepare()
+                player.playWhenReady = true
+            } else {
+                _ui.update { it.copy(error = describe(error), buffering = false) }
+            }
         }
         override fun onVideoSizeChanged(videoSize: VideoSize) {
             if (videoSize.width > 0 && videoSize.height > 0) {
@@ -189,6 +208,7 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun load(request: PlaybackRequest, audio: String = _ui.value.currentAudioOption) {
+        audioSwitchGeneration++
         umami.screen("/ver/${request.animeId}/${request.episode}", "${request.title} · EP ${request.episode}")
         umami.event("episodio_reproducido", mapOf("anime" to request.title, "animeId" to request.animeId, "episodio" to request.episode, "audio" to audio, "app" to true, "sin_conexion" to downloadRepo.isDownloaded(request.animeId, request.episode)))
         countdownJob?.cancel()
@@ -263,14 +283,20 @@ class PlayerViewModel @Inject constructor(
     }
 
     fun switchAudio(audio: String) {
-        if (audio == _ui.value.currentAudioOption) return
+        val previousAudio = _ui.value.currentAudioOption
+        if (audio == previousAudio) return
         val r = _ui.value.request ?: return
+        val generation = ++audioSwitchGeneration
         val currentPos = player.currentPosition
-        _ui.update { it.copy(currentAudioOption = audio, buffering = true) }
+        _ui.update { it.copy(currentAudioOption = audio, buffering = true, error = null) }
         viewModelScope.launch {
             when (val res = provider.resolve(r.animeId, r.episode, r.title, preferredAudio = audio)) {
-                is Outcome.Failure -> _ui.update { it.copy(error = res.error.userMessage, buffering = false) }
+                is Outcome.Failure -> {
+                    if (generation != audioSwitchGeneration) return@launch
+                    _ui.update { it.copy(currentAudioOption = previousAudio, error = res.error.userMessage, buffering = false) }
+                }
                 is Outcome.Success -> {
+                    if (generation != audioSwitchGeneration) return@launch
                     val src = res.value
                     val item = MediaItem.Builder()
                         .setUri(src.uri)
@@ -290,7 +316,7 @@ class PlayerViewModel @Inject constructor(
                     player.setMediaItem(item, currentPos)
                     player.prepare()
                     player.playWhenReady = true
-                    _ui.update { it.copy(source = src, buffering = false, isDubbedAvailable = src.isDubbedAvailable, currentAudioOption = audio) }
+                    _ui.update { it.copy(source = src, error = null, buffering = false, isDubbedAvailable = src.isDubbedAvailable, currentAudioOption = audio) }
                 }
             }
         }

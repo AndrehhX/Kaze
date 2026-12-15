@@ -207,6 +207,7 @@ class OruneiMediaProvider @Inject constructor(
                 Outcome.Success(
                     PlaybackSource(
                         uri = playUrl,
+                        fallbackUri = asset.fallbackSrc?.takeIf { asset.direct?.isNotBlank() == true },
                         mimeType = mimeType,
                         mediaTitle = serverLabel,
                         attribution = "Orunei Streaming",
