@@ -32,7 +32,7 @@ Validado el 8/12/2026: build web verde (4m05s) con despliegue real a la VPS veri
 ## Resolver de streaming
 
 - `.github/workflows/build-resolver.yml` compila y prueba el bundle en Actions. Con `deploy=true`, empaqueta el bundle y `segment-proxy.js`, y Azure Run Command los instala en la VM privada.
-- El workflow conserva copias en `/opt/kaze-resolver/rollback/`, reinicia `kaze-resolver`, verifica `/health` y purga solo las claves Redis `stream:*` para que no sobrevivan coincidencias antiguas.
+- El workflow conserva copias en `/opt/kaze-resolver/rollback/`, reinicia el servicio systemd `kaze-resolver`, verifica `/health` y purga solo las claves Redis `stream:*` para que no sobrevivan coincidencias antiguas.
 
 ## Secretos y variables (nunca valores en el repo)
 

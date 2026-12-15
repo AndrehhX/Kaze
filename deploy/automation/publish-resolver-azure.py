@@ -44,9 +44,9 @@ def restore():
     for name, target in targets.items():
         shutil.copy2(os.path.join(backup, name), target + '.restore')
         os.replace(target + '.restore', target)
-    subprocess.run(['pm2', 'restart', 'kaze-resolver'], check=False, capture_output=True, timeout=60)
+    subprocess.run(['systemctl', 'restart', 'kaze-resolver'], check=False, capture_output=True, timeout=60)
 try:
-    subprocess.run(['pm2', 'restart', 'kaze-resolver'], check=True, capture_output=True, timeout=60)
+    subprocess.run(['systemctl', 'restart', 'kaze-resolver'], check=True, capture_output=True, timeout=60)
     time.sleep(3)
     subprocess.run(['curl', '-fsS', '-o', '/dev/null', '--max-time', '8', 'http://127.0.0.1:3001/health'], check=True)
 except Exception:
