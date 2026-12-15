@@ -30,7 +30,12 @@ install -d -o orunei -g orunei -m 0750 /opt/orunei-web/shared/cache /opt/orunei-
 systemctl daemon-reload
 caddy validate --config /etc/caddy/Caddyfile
 systemctl enable redis-server caddy orunei-secrets kaze-resolver orunei-web orunei-console
-systemctl disable cloudflared panbot
+if [[ -s /etc/cloudflared/token ]]; then
+  systemctl enable cloudflared
+else
+  systemctl disable cloudflared
+fi
+systemctl disable panbot
 systemctl restart redis-server
 systemctl restart caddy
 systemctl start orunei-secrets

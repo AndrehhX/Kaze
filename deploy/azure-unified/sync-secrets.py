@@ -136,6 +136,13 @@ def main() -> None:
         0o600,
     )
     write_secret_file(
+        pathlib.Path("/etc/cloudflared/token"),
+        secret_value(access_token, "cloudflared-token"),
+        "cloudflared",
+        "cloudflared",
+        0o600,
+    )
+    write_secret_file(
         pathlib.Path("/opt/panbot/.env"),
         secret_value(access_token, "panbot-env"),
         "panbot",
