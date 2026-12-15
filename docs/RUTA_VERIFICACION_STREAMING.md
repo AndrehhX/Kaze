@@ -60,11 +60,19 @@ La respuesta del permiso debe corresponder al audio/servidor solicitado; la repr
 
 - Los checks de `CI` deben pasar antes de publicar: typecheck, lint y pruebas unitarias.
 - Web, resolver, Worker y APK conservan workflows separados; el cambio del resolver requiere compilar y publicar el bundle además de la web.
-- Las VMs de KAZE no aceptan SSH público. Los workflows de publicación deben usar Azure Run Command y fallar si la VM no confirma la versión o el hash esperado.
+- Las VMs de KAZE no aceptan SSH público. Los workflows usan Azure Run Command; la identidad de `AZURE_CREDENTIALS` requiere `Microsoft.Compute/virtualMachines/runCommand/action` con alcance limitado a la VM. Ese permiso permite ejecutar comandos dentro del sistema operativo; solo el dueño de Azure debe concederlo. Si falta, el workflow debe detenerse y reportar `AuthorizationFailed`, sin afirmar que publicó.
+- La identidad CI no puede validar por sí sola que tiene ese permiso sin intentar ejecutar Run Command. Antes del primer despliegue, revisar en Azure el rol asignado al service principal de `AZURE_CREDENTIALS` y limitar el alcance a la VM KAZE.
+- Los workflows solo confirman publicación si el servicio de destino responde a la comprobación de salud y devuelve su marcador de éxito. Un build exitoso no significa que haya publicado.
 - APK: publicar primero el archivo y después `app-version.json`; confirmar el `versionCode`, hash y sincronización de PanBot.
 - Web: confirmar el release activo y la respuesta local del origen; después revisar la URL pública con `?t=<identificador>` y purgar Cloudflare solo cuando el HTML servido siga viejo.
 - Worker: confirmar el script publicado y volver a medir segmentos tras la publicación.
 - No borrar releases anteriores: conservarlos como rollback.
+
+## Bloqueos de publicación detectados el 15/12/2026
+
+- Resolver: el bundle compiló, pero Azure rechazó Run Command por falta de `Microsoft.Compute/virtualMachines/runCommand/action` en la identidad de CI. La VM no confirmó ni el reinicio ni la purga de caché; no se reporta publicado.
+- APK: una ejecución quedó detenida en Gradle y se canceló antes de subir el artefacto o iniciar sesión en Azure. No hay APK nueva publicada.
+- La guía queda en estado operativo solo cuando los permisos Azure estén asignados y cada workflow termine con su marcador de éxito. La verificación del stream debe repetirse después de entonces.
 
 ## Evidencia mínima en el informe
 

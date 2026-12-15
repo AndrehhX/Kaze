@@ -68,6 +68,7 @@ def run_remote(resource_group: str, vm_name: str, script: str, marker: str) -> N
             detail = result.stdout.strip() or detail
         detail = re.sub(r"https?://\S+", "[URL oculta]", detail)
         detail = re.sub(r"\b(?:\d{1,3}\.){3}\d{1,3}\b", "[IP oculta]", detail)
+        detail = re.sub(r"\b[0-9a-fA-F]{8}-(?:[0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}\b", "[ID oculto]", detail)
         detail = re.sub(r"(?i)(token|password|secret|sig)=([^\s&]+)", r"\1=[oculto]", detail)
         detail = detail[-1200:] or "Azure no devolvió detalles"
         raise RuntimeError(f"Azure Run Command falló para {vm_name} (código {result.returncode}):\n{detail}")
