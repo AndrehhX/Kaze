@@ -24,15 +24,15 @@ with zipfile.ZipFile(io.BytesIO(archive)) as bundle:
         raise SystemExit('RESOLVER_ARTIFACT_LAYOUT_INVALID')
     package = bundle.read(archives[0])
 with tarfile.open(fileobj=io.BytesIO(package), mode='r:gz') as tar:
-    expected = {'resolver-bundle.js', 'segment-proxy.js'}
-    files = {member.name.rsplit('/', 1)[-1]: member for member in tar.getmembers() if member.isfile() and member.name.rsplit('/', 1)[-1] in expected}
+    expected = {{'resolver-bundle.js', 'segment-proxy.js'}}
+    files = {{member.name.rsplit('/', 1)[-1]: member for member in tar.getmembers() if member.isfile() and member.name.rsplit('/', 1)[-1] in expected}}
     if set(files) != expected:
         raise SystemExit('RESOLVER_FILES_MISSING')
-    payloads = {name: tar.extractfile(member).read() for name, member in files.items()}
+    payloads = {{name: tar.extractfile(member).read() for name, member in files.items()}}
 folder = '/opt/kaze-resolver'
 backup = os.path.join(folder, 'rollback', 'actions-' + run_id)
 os.makedirs(backup, exist_ok=True)
-targets = {name: os.path.join(folder, name) for name in payloads}
+targets = {{name: os.path.join(folder, name) for name in payloads}}
 for name, target in targets.items():
     shutil.copy2(target, os.path.join(backup, name))
     temporary = target + '.next'
