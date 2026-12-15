@@ -19,8 +19,9 @@ Ejecutar KAZE, su resolver, Orunei Console y PanBot en una sola VM de Azure. Man
 - Según el portal compartido por el dueño: crédito de estudiante restante **$99**, costo de diciembre **$0.84**, sin habilitar Pay-As-You-Go. El cómputo estimado de ~$27.45/mes cubre alrededor de 3.6 meses antes de cargos adicionales de disco/salida.
 - La VM unificada `kaze-unified-vm` ya existe en `rg-kaze-unificado`, North Central US, `Standard_B2als_v2` (2 vCPU/4 GiB), disco Standard SSD de 32 GB y sin IP pública. La subnet tiene salida dinámica administrada por Azure; no se creó NAT Gateway.
 - También existen Key Vault `kzkazeunified20261214`, cuenta Storage `kzkazedeploy20261214` (LRS, contenedor privado `deployments`), VNet y NSG sin reglas de entrada personalizadas. La identidad administrada de la VM lee secretos y artefactos.
-- Redis, Caddy, sincronización de secretos y el resolver están instalados y activos. `/health` del resolver responde bien. El bundle actual de Caddy valida y enruta localmente KAZE, Console y resolver; el Tunnel aún no está configurado ni activo.
-- El entorno de KAZE, la clave de firma del resolver y el entorno/estado de PanBot se guardaron en Key Vault; el sincronizador del VM restaura secretos y solo repone archivos de estado de PanBot que todavía falten. PanBot no se ha iniciado en la VM nueva.
+- Redis, Caddy, sincronización de secretos, resolver, KAZE y Console están instalados; los dos sitios y el resolver pasan sus healthchecks locales por Caddy. El Tunnel aún no está configurado ni activo.
+- El entorno de KAZE, la clave de firma del resolver, el entorno de Console y el entorno/estado de PanBot se guardaron en Key Vault; el sincronizador del VM restaura secretos y solo repone archivos de estado de PanBot que todavía falten. PanBot sigue activo en su VM anterior y está deshabilitado en la VM nueva para evitar una sesión duplicada.
+- KAZE y Console usan releases root-owned de solo lectura para sus usuarios de servicio; sus datos y la caché compartida mantienen permisos separados. La VM muestra alrededor de 3.2 GiB disponibles con KAZE, Console y resolver activos.
 - No se ha cambiado DNS, Worker ni caché de Cloudflare. Tampoco se retiró ni detuvo ningún recurso anterior.
 
 ## Arquitectura propuesta
@@ -67,9 +68,9 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 ### 2. VM de destino y configuración
 
 - [x] Crear la VM 4 GiB en North Central US sin IP pública.
-- [x] Instalar usuarios separados, NSG sin entradas, límites de memoria, Redis, Caddy, resolver y healthcheck local. La configuración está preparada; faltan copias/retención y medir los cuatro procesos juntos.
+- [x] Instalar usuarios separados, NSG sin entradas, límites de memoria, Redis, Caddy, resolver y healthchecks locales. Falta confirmar copias/retención y medir PanBot junto con los otros servicios.
 - [ ] Crear un túnel persistente y rutas para web, consola y resolver; validar el acceso administrativo privado.
-- [x] Guardar por Key Vault los secretos de runtime y el estado inicial de PanBot; el servicio de PanBot permanece apagado en la VM nueva hasta la prueba de corte.
+- [x] Guardar por Key Vault los secretos de runtime y el estado inicial de PanBot; el servicio de PanBot permanece deshabilitado en la VM nueva hasta la prueba de corte.
 
 ### 3. Verificación antes de corte
 
@@ -104,7 +105,7 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 - El despacho de web/APK está bloqueado en servidor por defecto porque los workflows todavía publican a los destinos antiguos. No se habilitará hasta validar el nuevo destino privado.
 - Pasan las 16 pruebas de consola, `typecheck` y `lint` (0 errores; 96 warnings preexistentes en el repo). Edge local comprobó consola y KAZE a 390 px y 1440 px, sin desbordamiento ni errores JS.
 - En esta sesión, `npm test` terminó con 222 pruebas aprobadas y 2 omitidas; `npm run typecheck`, `npm run lint` y las 16 pruebas de Console terminaron correctamente.
-- En esta fase se crearon los recursos Azure del destino y se instaló la configuración base. El resolver quedó activo y saludable; Caddy valida el proxy local. Aún no están ejecutándose KAZE, Console ni PanBot en el destino nuevo. No se hizo ningún cambio de DNS, Worker ni caché.
+- En esta fase se crearon los recursos Azure del destino y se activaron KAZE y Console desde artefactos empaquetados fuera de la VM. Web, Console y resolver pasan healthchecks locales; la VM tiene alrededor de 3.2 GiB disponibles. PanBot permanece en la VM anterior para evitar dos conexiones a Discord. No se hizo ningún cambio de DNS, Worker ni caché.
 - Las consultas GraphQL devolvieron actividad real de zona e invocaciones del Worker; las métricas son independientes y muestran su periodo y fuente.
 
 ## Criterio de finalización

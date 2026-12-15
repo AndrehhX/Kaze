@@ -129,6 +129,13 @@ def main() -> None:
         0o640,
     )
     write_secret_file(
+        pathlib.Path("/etc/orunei/console.env"),
+        secret_value(access_token, "console-env"),
+        "root",
+        "root",
+        0o600,
+    )
+    write_secret_file(
         pathlib.Path("/opt/panbot/.env"),
         secret_value(access_token, "panbot-env"),
         "panbot",

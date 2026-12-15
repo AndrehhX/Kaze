@@ -11,6 +11,7 @@ Group=orunei-console
 WorkingDirectory=/opt/orunei-console/current
 EnvironmentFile=/etc/orunei/console.env
 Environment=NODE_ENV=production
+Environment=PORT=4179
 Environment=ORUNEI_DATA_DIR=/var/lib/orunei-console
 ExecStart=/usr/bin/node server.mjs
 Restart=always
@@ -22,7 +23,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=strict
 ProtectHome=true
-ReadWritePaths=/opt/orunei-console /var/lib/orunei-console
+ReadWritePaths=/var/lib/orunei-console
 
 [Install]
 WantedBy=multi-user.target

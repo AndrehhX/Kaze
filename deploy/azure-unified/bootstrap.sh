@@ -41,9 +41,10 @@ if ! getent passwd cloudflared >/dev/null; then
   useradd --system --home-dir /var/lib/cloudflared --create-home --shell /usr/sbin/nologin cloudflared
 fi
 
-install -d -o orunei -g orunei -m 0750 /opt/orunei-web/releases /opt/orunei-web/shared /opt/orunei-web/shared/cache /opt/orunei-web/shared/downloads
+install -d -o root -g root -m 0755 /opt/orunei-web /opt/orunei-web/releases /opt/orunei-web/bin
+install -d -o orunei -g orunei -m 0750 /opt/orunei-web/shared /opt/orunei-web/shared/cache /opt/orunei-web/shared/downloads
 install -d -o resolver -g resolver -m 0750 /opt/kaze-resolver
-install -d -o orunei-console -g orunei-console -m 0750 /opt/orunei-console
+install -d -o root -g root -m 0755 /opt/orunei-console /opt/orunei-console/releases
 install -d -o panbot -g panbot -m 0750 /opt/panbot
 install -d -o root -g root -m 0750 /etc/orunei
 install -d -o root -g cloudflared -m 0750 /etc/cloudflared

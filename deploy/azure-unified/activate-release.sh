@@ -50,7 +50,8 @@ if [[ -d "$DEST/.next/cache" ]]; then
   mv "$DEST/.next/cache" "$DEST/.next/cache-build"
 fi
 ln -s "$BASE/shared/cache" "$DEST/.next/cache"
-chown -R orunei:orunei "$DEST"
+chown -R root:orunei "$DEST"
+chmod -R u=rwX,g=rX,o= "$DEST"
 
 PREV=""
 if [[ -L "$BASE/current" ]]; then PREV="$(readlink -f "$BASE/current")"; fi
