@@ -19,7 +19,8 @@ Output: `app/build/outputs/apk/debug/app-debug.apk` (application id `com.kaze.mo
 minSdk 26, targetSdk 35).
 
 ```bash
-./gradlew testDebugUnitTest    # 51 JVM/Robolectric tests; AppSmokeTest needs internet (live AniList)
+./gradlew testDebugUnitTest    # JVM/Robolectric unit and component tests
+./gradlew testDebugUnitTest -Pkaze.uiTests=true   # includes AppSmokeTest; needs a working live catalogue
 ./gradlew connectedDebugAndroidTest   # on-device tests (Android Keystore); needs a device or emulator
 ./gradlew testDebugUnitTest --tests "*ScreenshotCapture*" -Pkaze.screenshots=true   # renders screens to app/build/screenshots
 ```
