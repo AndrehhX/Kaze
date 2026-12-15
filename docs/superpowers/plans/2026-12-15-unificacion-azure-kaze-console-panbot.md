@@ -1,6 +1,6 @@
 # Plan de unificación: KAZE, Orunei Console y PanBot en Azure
 
-> Estado actualizado el 14/12/2026. La infraestructura base ya está creada; DNS y el corte de tráfico siguen pendientes.
+> Estado actualizado el 14/12/2026. KAZE y Orunei Console responden por Cloudflare Tunnel y el dueño confirmó que purgó la caché desde Cloudflare. PanBot sigue en la VM anterior; falta completar la validación y mejorar el arranque del reproductor.
 
 ## Objetivo
 
@@ -19,10 +19,10 @@ Ejecutar KAZE, su resolver, Orunei Console y PanBot en una sola VM de Azure. Man
 - Según el portal compartido por el dueño: crédito de estudiante restante **$99**, costo de diciembre **$0.84**, sin habilitar Pay-As-You-Go. El cómputo estimado de ~$27.45/mes cubre alrededor de 3.6 meses antes de cargos adicionales de disco/salida.
 - La VM unificada `kaze-unified-vm` ya existe en `rg-kaze-unificado`, North Central US, `Standard_B2als_v2` (2 vCPU/4 GiB), disco Standard SSD de 32 GB y sin IP pública. La subnet tiene salida dinámica administrada por Azure; no se creó NAT Gateway.
 - También existen Key Vault `kzkazeunified20261214`, cuenta Storage `kzkazedeploy20261214` (LRS, contenedor privado `deployments`), VNet y NSG sin reglas de entrada personalizadas. La identidad administrada de la VM lee secretos y artefactos.
-- Redis, Caddy, sincronización de secretos, resolver, KAZE y Console están instalados; los dos sitios y el resolver pasan sus healthchecks locales por Caddy. El Tunnel aún no está configurado ni activo.
+- Redis, Caddy, sincronización de secretos, resolver, KAZE y Console están instalados. `cloudflared` está activo y el Tunnel tiene conexiones saludables. KAZE y Console pasan healthchecks públicos por Caddy.
 - El entorno de KAZE, la clave de firma del resolver, el entorno de Console y el entorno/estado de PanBot se guardaron en Key Vault; el sincronizador del VM restaura secretos y solo repone archivos de estado de PanBot que todavía falten. PanBot sigue activo en su VM anterior y está deshabilitado en la VM nueva para evitar una sesión duplicada.
 - KAZE y Console usan releases root-owned de solo lectura para sus usuarios de servicio; sus datos y la caché compartida mantienen permisos separados. La VM muestra alrededor de 3.2 GiB disponibles con KAZE, Console y resolver activos.
-- No se ha cambiado DNS, Worker ni caché de Cloudflare. Tampoco se retiró ni detuvo ningún recurso anterior.
+- `orunei.sbs`, `www.orunei.sbs` y `console.orunei.sbs` apuntan al Tunnel. `resolver.orunei.sbs` conserva su origen anterior para que los segmentos sigan fuera de Azure; no se cambió el Worker. La purga total de caché falló porque el token no tiene permiso de Cache Purge. No se retiró ningún recurso anterior.
 
 ## Arquitectura propuesta
 
@@ -69,13 +69,15 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 
 - [x] Crear la VM 4 GiB en North Central US sin IP pública.
 - [x] Instalar usuarios separados, NSG sin entradas, límites de memoria, Redis, Caddy, resolver y healthchecks locales. Falta confirmar copias/retención y medir PanBot junto con los otros servicios.
-- [ ] Crear un túnel persistente y rutas para web, consola y resolver; validar el acceso administrativo privado.
+- [x] Crear un túnel persistente y rutas para KAZE y Console. El resolver público conserva su ruta anterior para no pasar video por Azure.
 - [x] Guardar por Key Vault los secretos de runtime y el estado inicial de PanBot; el servicio de PanBot permanece deshabilitado en la VM nueva hasta la prueba de corte.
 
 ### 3. Verificación antes de corte
 
-- [x] Ejecutar `npm run typecheck`, `npm run lint`, `npm test` y las pruebas de Orunei Console.
-- [ ] Ejecutar builds de GitHub Actions y smoke tests completos de los servicios.
+- [x] Ejecutar `npm run typecheck` y `npm test` (222 aprobadas, 2 omitidas).
+- [ ] Corregir los 6 errores actuales de `npm run lint` (97 warnings).
+- [x] Crear en GitHub Actions y activar en Azure el artefacto de KAZE; hacer smoke tests públicos de portada, `robots.txt`, playback y Console.
+- [ ] Completar smoke tests de autenticación, controles de Console y flujos privados de despliegue.
 - [ ] Medir RAM, swap, CPU y carga con los cuatro procesos activos; exigir margen sostenido antes de aprobar 4 GiB.
 - [ ] Probar localmente y en la VM la consola en móvil/escritorio, acciones de deploy, autenticación y estados de proveedores desconectados.
 - [ ] Probar KAZE como usuario: Android y móvil web, MP4, Zilla/HLS, audio, selección de fuente y cambios 1080/720. No anunciar una resolución que la fuente no entregue.
@@ -83,7 +85,7 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 
 ### 4. Corte y cierre
 
-- [ ] Cambiar rutas/DNS de Cloudflare al túnel y purgar caché cuando corresponda.
+- [x] Cambiar DNS de KAZE y Console al túnel y purgar caché (confirmado por el dueño desde Cloudflare; la API del token no permite purge).
 - [ ] Observar healthchecks, métricas y errores; ejecutar rollback si falla cualquier recorrido crítico.
 - [ ] Tras validación de producción, retirar VM/IP/recursos de Azure antiguos y cancelar la VPS para no seguir pagando recursos duplicados.
 - [ ] Cerrar el acceso y tokens que ya no se usen; verificar saldo/cargos y actualizar la consola con la fuente real de Cost Analysis.
@@ -91,10 +93,10 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 ## Bloqueos de acceso
 
 - GitHub y Azure CLI están autenticados en el equipo.
-- Cloudflare no se ha modificado: sin credencial de escritura validada no se crea el túnel ni se cambia DNS o caché.
+- El token de Cloudflare está activo y permitió crear/configurar el Tunnel y actualizar DNS. El endpoint API de purge respondió `Authentication error`; el dueño confirmó que ya purgó desde el panel.
 - Azure CLI está autenticado. Run Command confirmó servicios activos y configuración válida de Caddy. Las credenciales recuperadas se transfirieron directamente a Key Vault, nunca al repo ni a los artefactos.
 - El endpoint de inventario Cost Management no devolvió filas a la consulta CLI. Se conserva como referencia el saldo mostrado por el dueño y no se habilita Pay-As-You-Go.
-- No hacer el corte hasta tener el flujo de artefactos, Tunnel y DNS listo, publicar la web/Console, probar todos los servicios juntos y validar el rollback.
+- El corte de DNS está hecho. El resolver público y el Worker se dejaron intactos para mantener el tráfico de video fuera de Azure.
 
 ## Trabajo completado en esta rama
 
@@ -105,7 +107,7 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 - El despacho de web/APK está bloqueado en servidor por defecto porque los workflows todavía publican a los destinos antiguos. No se habilitará hasta validar el nuevo destino privado.
 - Pasan las 16 pruebas de consola, `typecheck` y `lint` (0 errores; 96 warnings preexistentes en el repo). Edge local comprobó consola y KAZE a 390 px y 1440 px, sin desbordamiento ni errores JS.
 - En esta sesión, `npm test` terminó con 222 pruebas aprobadas y 2 omitidas; `npm run typecheck`, `npm run lint` y las 16 pruebas de Console terminaron correctamente.
-- En esta fase se crearon los recursos Azure del destino y se activaron KAZE y Console desde artefactos empaquetados fuera de la VM. Web, Console y resolver pasan healthchecks locales; la VM tiene alrededor de 3.2 GiB disponibles. PanBot permanece en la VM anterior para evitar dos conexiones a Discord. No se hizo ningún cambio de DNS, Worker ni caché.
+- KAZE y Console están publicados tras Cloudflare Tunnel; portada, `robots.txt`, Console health y `/api/playback/session` responden desde producción. Una muestra HLS tardó 10.7 s en obtener la sesión y 0.6 s en el manifiesto; sus 150 segmentos apuntan al Worker. La fuente no declara resolución y aún no se probó el primer segmento, MP4, Android ni cambios 720p/1080p. PanBot permanece en la VM anterior para evitar una conexión duplicada; la dependencia `tar` del bot mantiene alertas críticas/altas y requiere resolución antes de migrarlo.
 - Las consultas GraphQL devolvieron actividad real de zona e invocaciones del Worker; las métricas son independientes y muestran su periodo y fuente.
 
 ## Criterio de finalización
