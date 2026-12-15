@@ -72,6 +72,7 @@ La respuesta del permiso debe corresponder al audio/servidor solicitado; la repr
 
 - Resolver: publicado por Actions `49491135416`. Confirmó reinicio de `kaze-resolver` con systemd, `/health` y purga de claves Redis `stream:*`.
 - Web: build y activación completaron en Actions `49491564409`; `/` y `/robots.txt` devolvieron HTTP 200 con URL única. La acción automática de purga falló con error 10000 por el alcance de `CF_PURGE_TOKEN`; el dueño confirmó que hizo la purga manual. Para automatizar futuras purgas, el secreto debe tener `Zone → Cache Purge → Purge` limitado a `orunei.sbs`.
+- Verificación posterior de reproducción: el endpoint público del resolver devolvió HTTP 522. La llamada pública de sesión de reproducción agotó el tiempo de espera y una consulta interna de prueba devolvió HTTP 404 para el episodio consultado. La causa no está confirmada; por eso la reproducción de producción no queda verificada, aunque el health check interno del resolver sí respondió durante el despliegue.
 - APK: build Actions `49499735394` completó `testDebugUnitTest` y `assembleRelease` en verde, con `deploy=false`. No se publicó una APK nueva. `AppSmokeTest` y las capturas visuales quedan optativos en este runner headless; no hay dispositivo ADB conectado para comprobar reproducción real en Android.
 - La prueba local del reproductor web en escritorio y móvil pasó el cambio rápido entre MP4/HLS y japonés/subtitulado. El cambio de matcher anime/manga pasó las regresiones unitarias. La reproducción Android queda pendiente de un dispositivo físico o emulador.
 - La consola de métricas sigue pausada y fuera de este trabajo.
@@ -86,5 +87,5 @@ El cierre incluye: commit, ejecuciones de Actions, pruebas ejecutadas, recorrido
 - Los dos resolutores rechazan candidatos de anime sin coincidencia de título suficiente.
 - MangaDex ya no convierte el primer resultado aproximado en la obra asociada.
 - Android ya no sustituye un episodio sin stream por un video de demostración ajeno; devuelve el error del servicio para que se pueda reintentar.
-- La publicación de APK pasó a Azure Run Command porque la VM Kaze es privada; la publicación web y el bundle del resolver aún deben migrarse a ese mismo canal antes de poder reportarlos automatizados de extremo a extremo.
+- La publicación de APK, web y bundle del resolver usa Azure Run Command porque la VM Kaze es privada. La purga automática de Cloudflare requiere ampliar el alcance del token de CI; el dueño hizo manualmente la purga de esta publicación.
 - La consola de métricas queda fuera de este trabajo y sigue pausada.
