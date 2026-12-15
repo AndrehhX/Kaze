@@ -93,7 +93,6 @@ async function findMangaDexId(anilistId: number): Promise<string | null> {
     ].filter((t): t is string => Boolean(t && t.trim().length > 0));
 
     let matchedId: string | null = null;
-    let fallbackId: string | null = null;
     let failed = false;
 
     for (const title of queryTitles) {
@@ -125,10 +124,16 @@ async function findMangaDexId(anilistId: number): Promise<string | null> {
 
       // Las obras con enlace a OTRA ficha de AniList no son esta (p. ej. secuelas o spin-offs).
       const candidates = nonDoujin.filter((m) => !m.attributes.links?.al || m.attributes.links.al === String(anilistId));
-      const wanted = title.toLowerCase();
+      const normalizeTitle = (value: string) => value
+        .normalize("NFKD")
+        .replace(/[\u0300-\u036f]/g, "")
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, " ")
+        .trim();
+      const wanted = normalizeTitle(title);
       const exact = candidates.find((m) => {
         const titles = [...Object.values(m.attributes.title || {}), ...(m.attributes.altTitles ?? []).flatMap((a) => Object.values(a))];
-        return titles.some((t) => t.toLowerCase() === wanted);
+        return titles.some((t) => normalizeTitle(t) === wanted);
       });
 
       if (exact) {
@@ -136,10 +141,7 @@ async function findMangaDexId(anilistId: number): Promise<string | null> {
         break;
       }
 
-      // 3. Fallback to top non-doujinshi result, only if no other title gives a better match
-      if (!fallbackId && candidates.length > 0) fallbackId = candidates[0].id;
     }
-    matchedId ??= fallbackId;
 
     // Un fallo temporal de MangaDex no debe dejar la obra "sin capítulos" durante horas.
     if (matchedId || !failed) {

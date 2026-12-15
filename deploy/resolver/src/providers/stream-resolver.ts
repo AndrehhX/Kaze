@@ -130,6 +130,21 @@ function cleanSearchTitle(title: string): string {
     .trim();
 }
 
+function hasTitleEvidence(slug: string, title: string, romajiTitle: string): boolean {
+  const words = slug.toLowerCase().replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(Boolean);
+  const compact = words.join('');
+  const variants = [title, romajiTitle].map((value) =>
+    cleanSearchTitle(value)
+      .split(/\s+/)
+      .filter((token) => token.length > 2 && !['season', 'the', 'part', 'and', 'for', 'with', 'from', 'world', 'life'].includes(token)),
+  );
+  return variants.some((tokens) => {
+    if (!tokens.length) return false;
+    const matches = tokens.filter((token) => words.includes(token) || compact.includes(token)).length;
+    return matches >= Math.min(2, tokens.length);
+  });
+}
+
 function scoreSlug(slug: string, queryTokens: string[], seasonInfo: SeasonInfo): number {
   let score = 0;
   const slugLower = slug.toLowerCase();
@@ -212,7 +227,10 @@ export function matchBestSlug(candidates: string[], title: string, romajiTitle =
   }));
 
   scored.sort((a, b) => b.score - a.score);
-  return scored[0]?.slug || candidates[0];
+  // Un resultado sin coincidencias útiles no es una coincidencia válida.
+  return scored[0] && scored[0].score > 0 && hasTitleEvidence(scored[0].slug, title, romajiTitle)
+    ? scored[0].slug
+    : null;
 }
 
 function generateProviderSlugs(

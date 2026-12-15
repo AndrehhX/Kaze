@@ -1,3 +1,4 @@
+/* eslint-disable @typescript-eslint/no-require-imports -- This service is CommonJS (see deploy/resolver/package.json). */
 const http = require('http');
 const { URL } = require('url');
 const Redis = require('ioredis');

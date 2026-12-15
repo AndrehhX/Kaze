@@ -422,7 +422,7 @@ export function Player({
     return () => evs.forEach(([e, f]) => video.removeEventListener(e, f));
     // prefs are read at attach time only; later changes flow through the element.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [video, grant.episode.id]);
+  }, [video, grant.episode.id, asset.src]);
 
   useEffect(() => {
     resumed.current = false;
@@ -431,7 +431,7 @@ export function Player({
     setMediaError(null);
     setIsAdapting(false);
     setWaiting(true);
-  }, [grant.episode.id]);
+  }, [grant.episode.id, asset.src]);
 
   useEffect(() => {
     if (!isAdapting) return;

@@ -4,7 +4,9 @@ import android.media.MediaCodecList
 import android.net.Uri
 import android.util.Log
 import androidx.media3.common.MimeTypes
+import com.kaze.mobile.core.common.KazeError
 import com.kaze.mobile.core.common.Outcome
+import com.kaze.mobile.core.common.toKazeError
 import com.kaze.mobile.data.anilist.await
 import com.kaze.mobile.domain.playback.MediaAvailability
 import com.kaze.mobile.domain.playback.MediaProvider
@@ -14,6 +16,7 @@ import com.kaze.mobile.domain.playback.SideloadedSubtitle
 import com.kaze.mobile.domain.playback.SkipKind
 import com.kaze.mobile.domain.playback.SkipMarker
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -107,18 +110,18 @@ private data class PlaybackResponse(
 /**
  * Production media provider connecting directly to Orunei's playback session API.
  * Supports choosing between Japanese (SUB) and Latin Spanish (DUB), automated AniSkip markers,
- * offline playback of downloaded episodes, and seamless demo fallback.
+ * and offline playback of downloaded episodes. Unavailable streams return an error instead of
+ * substituting unrelated demo media.
  */
 @Singleton
 class OruneiMediaProvider @Inject constructor(
     private val http: OkHttpClient,
     private val json: Json,
-    private val demoFallback: DemoMediaProvider,
 ) : MediaProvider {
 
     override val id = "orunei-streaming"
 
-    private val sessionEndpoint = "https://www.orunei.sbs/api/playback/session"
+    internal var sessionEndpoint = "https://www.orunei.sbs/api/playback/session"
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
     override suspend fun availability(animeId: Int, episode: Int): MediaAvailability =
@@ -154,16 +157,16 @@ class OruneiMediaProvider @Inject constructor(
             val response = http.newCall(request).await()
             response.use { res ->
                 if (!res.isSuccessful) {
-                    Log.w("OruneiMediaProvider", "Session API returned ${res.code}, falling back to demo")
-                    return@withContext demoFallback.resolve(animeId, episode, animeTitle, preferredAudio)
+                    Log.w("OruneiMediaProvider", "Session API returned ${res.code} for anime $animeId episode $episode")
+                    return@withContext Outcome.Failure(KazeError.Server(res.code, null))
                 }
 
                 val text = res.body?.string().orEmpty()
                 val result = json.decodeFromString(PlaybackResponse.serializer(), text)
                 val grant = result.grant
                 if (grant == null || grant.asset.src.isBlank()) {
-                    Log.w("OruneiMediaProvider", "No playable grant in response, falling back to demo")
-                    return@withContext demoFallback.resolve(animeId, episode, animeTitle, preferredAudio)
+                    Log.w("OruneiMediaProvider", "No playable grant for anime $animeId episode $episode")
+                    return@withContext Outcome.Failure(KazeError.NotFound("streaming para este episodio"))
                 }
 
                 val asset = grant.asset
@@ -201,7 +204,8 @@ class OruneiMediaProvider @Inject constructor(
                     )
                 }
 
-                val serverLabel = grant.serverName ?: if (preferredAudio == "latino") "1080p Ultra Rápido (Audio Latino)" else "1080p Ultra Rápido (Sub Español)"
+                val serverLabel = grant.serverName?.takeIf { it.isNotBlank() }
+                    ?: if (asset.kind.equals("mp4", ignoreCase = true)) "MP4 Directo" else "Streaming HLS"
                 val expires = grant.expiresAt ?: (System.currentTimeMillis() + 6 * 3600_000)
 
                 Outcome.Success(
@@ -220,9 +224,11 @@ class OruneiMediaProvider @Inject constructor(
                     )
                 )
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            Log.w("OruneiMediaProvider", "Error resolving streaming session: ${e.message}, falling back to demo", e)
-            demoFallback.resolve(animeId, episode, animeTitle, preferredAudio)
+            Log.w("OruneiMediaProvider", "Error resolving anime $animeId episode $episode", e)
+            Outcome.Failure(e.toKazeError())
         }
     }
 }

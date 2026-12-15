@@ -294,5 +294,7 @@ export function matchBestSlug(candidates: string[], title: string, romajiTitle =
   }));
 
   scored.sort((a, b) => b.score - a.score);
-  return scored[0]?.slug || candidates[0];
+  // No elegir un título solo porque sea el menos malo: proveedores con resultados
+  // aproximados suelen devolver obras distintas para títulos antiguos o alternativos.
+  return scored[0] && scored[0].score > 0 ? scored[0].slug : null;
 }

@@ -22,6 +22,7 @@ on:
         default: true
 
 permissions:
+  actions: read
   contents: read
 
 concurrency:
@@ -70,28 +71,30 @@ jobs:
     timeout-minutes: 15
     environment: production
     steps:
-      - uses: actions/download-artifact@v4
-        with:
-          name: orunei-web
-          path: dist
-      - name: Subir y activar en la VPS
+      - uses: actions/checkout@v4
+      - name: Validar script de publicación
+        run: python3 -m py_compile deploy/automation/azure_artifacts.py deploy/automation/publish-web-azure.py
+      - name: Iniciar sesión en Azure
         env:
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
         run: |
-          RELEASE=$(date +%Y%m%d-%H%M%S)
-          mkdir -p ~/.ssh
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_key
-          chmod 600 ~/.ssh/id_key
-          scp -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new dist/orunei-web.tgz "$VPS_USER@$VPS_HOST:/tmp/orunei-web-$RELEASE.tgz"
-          ssh -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" "/opt/orunei-web/bin/activate-release.sh $RELEASE /tmp/orunei-web-$RELEASE.tgz"
+          APP_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.appId')
+          APP_SECRET=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.password')
+          TENANT_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.tenant')
+          az login --service-principal -u "$APP_ID" -p "$APP_SECRET" --tenant "$TENANT_ID"
+      - name: Publicar release en la VM privada
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          python3 deploy/automation/publish-web-azure.py
       - name: Purgar caché de Cloudflare (si hay token)
         env:
           CF_PURGE_TOKEN: ${{ secrets.CF_PURGE_TOKEN }}
           CF_ZONE_ID: ef54c9f98805bd8d6d0dc1f414fc88fd
         run: |
           if [ -z "$CF_PURGE_TOKEN" ]; then echo "Sin token de Cloudflare; se omite la purga."; exit 0; fi
-          curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
+          curl --fail --silent --show-error -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
             -H "Authorization: Bearer $CF_PURGE_TOKEN" -H "Content-Type: application/json" \
-            -d '{"purge_everything":true}' | head -c 300; echo
+            -d '{"purge_everything":true}' > "$RUNNER_TEMP/cf-purge.json"
+          jq -e '.success == true' "$RUNNER_TEMP/cf-purge.json" > /dev/null
+          echo "Purge de Cloudflare completada."

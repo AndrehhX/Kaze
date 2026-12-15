@@ -150,6 +150,14 @@ describe('Stream Resolver Season Matching', () => {
     expect(bestS2).toBe('rezero-kara-hajimeru-isekai-seikatsu-2nd-season');
   });
 
+  it('rechaza candidatos que no comparten el título consultado', async () => {
+    const { matchBestSlug } = await import('@/lib/media/providers/stream-resolver');
+    expect(matchBestSlug(['natsu-e-no-tobira'], 'Kaiketsu Zorro', 'Kaiketsu Zorro')).toBeNull();
+    expect(matchBestSlug(['kaiketsu-zorro'], 'Kaze to Ki no Uta', 'Kaze to Ki no Uta')).toBeNull();
+    expect(matchBestSlug(['kaze-to-ki-no-uta'], 'Kaze to Ki no Uta', 'Kaze to Ki no Uta')).toBe('kaze-to-ki-no-uta');
+    expect(matchBestSlug(['kaiketsu-zorro'], 'Kaiketsu Zorro', 'Kaiketsu Zorro')).toBe('kaiketsu-zorro');
+  });
+
   it('detecta secuelas sin número explícito y evita falsos positivos numéricos en T1', async () => {
     const { parseSeasonInfo } = await import('@/lib/media/providers/stream-resolver');
     expect(parseSeasonInfo('Tokyo Ghoul √A', 'Tokyo Ghoul √A').season).toBe(2);

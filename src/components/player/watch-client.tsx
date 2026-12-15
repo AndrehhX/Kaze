@@ -125,7 +125,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   const [codecPreference, setCodecPreference] = useState<"av1" | "h264">(() =>
     isAppleOrNonAV1() ? "h264" : "av1"
   );
-  const { data: grant, isLoading, error, refetch } = usePlaybackGrant(
+  const { data: grant, isLoading, isPlaceholderData, error, refetch } = usePlaybackGrant(
     seriesId,
     episodeId,
     preferredAudio,
@@ -276,7 +276,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
       <div className={cn("overflow-x-clip pt-4 transition-colors duration-500", theater && "bg-black/40")}>
         <div className={cn("mx-auto grid gap-6", theater ? "max-w-[1800px] px-0 sm:px-4" : "container-k lg:grid-cols-[1fr_340px]")}>
           <motion.div layout={!reduced} transition={m.spring} className="min-w-0">
-            {isLoading || !grant || grant.episode.id !== episodeId ? (
+            {isLoading || isPlaceholderData || !grant || grant.episode.id !== episodeId ? (
               // data-fs-player: si la página está en pantalla completa, el hueco del reproductor la
               // ocupa entera también mientras carga el episodio siguiente.
               <div data-fs-player className="aspect-video w-full">
@@ -381,6 +381,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         </button>
                         <button
                           type="button"
+                          aria-label="Japonés con subtítulos en español"
                           onClick={() => setPreferredAudio("sub")}
                           className={cn(
                             "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",

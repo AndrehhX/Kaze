@@ -45,7 +45,7 @@ export function buildServerOptions(
     return formatRank(x) - formatRank(y);
   });
 
-  // El selector representa calidades, no fuentes duplicadas: a igual resolución
-  // conserva la fuente activa; por defecto prefiere MP4 directo.
-  return options.filter((option, index, all) => all.findIndex((candidate) => candidate.name === option.name) === index);
+  // Conserva ambas opciones si comparten resolución: HLS y MP4 directo son rutas
+  // distintas y el usuario debe poder cambiar entre ellas aunque ambas sean 1080p.
+  return options;
 }

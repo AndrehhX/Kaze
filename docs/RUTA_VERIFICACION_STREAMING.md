@@ -1,0 +1,80 @@
+# Ruta de verificación del streaming
+
+Esta guía fija qué evidencia hace falta antes de decir que una corrección del streaming quedó lista. Aplica a web, Android, al Worker de Cloudflare y al catálogo MangaDex.
+
+## Estados que se reportan
+
+Cada cambio queda en uno de estos estados y se informa con el enlace a la ejecución y la evidencia:
+
+1. **Investigado**: causa reproducida o acotada con datos del código/servicio.
+2. **Corregido**: cambio local hecho y pruebas automáticas relevantes en verde.
+3. **Publicado**: Actions terminó sin errores y el origen confirma la versión/commit esperado.
+4. **Verificado en uso**: se completaron los recorridos de navegador o app indicados abajo. Un `200` en la página principal no cuenta como prueba de reproducción.
+
+Un estado no implica el siguiente. Si falla un paso, se reporta el paso exacto y no se dice que el flujo completo quedó listo.
+
+## Recorrido antes de publicar
+
+### 1. Resolver de anime
+
+- Ejecutar pruebas de temporadas, títulos alternativos, doblaje y candidatos sin relación para el resolver de la web y el bundle de la VPS.
+- Probar los títulos que originaron el reporte, incluyendo el ID de AniList y el proveedor que respondió.
+- Comprobar que ningún candidato sin coincidencia suficiente entrega un stream. Si no hay coincidencia fiable, mostrar “no disponible” en lugar de reproducir otra obra.
+- Nunca guardar ni copiar URLs firmadas de los streams en logs, capturas o commits.
+
+### 2. Cambio de audio y servidor
+
+En la página local, tanto escritorio como viewport móvil:
+
+- Iniciar un episodio con un stream real y confirmar que reproduce.
+- Cambiar entre latino, japonés/subtitulado y los servidores disponibles.
+- Cambiar dos veces rápidamente y volver a la opción inicial.
+- Confirmar que durante la espera no sigue sonando la fuente anterior, que el botón seleccionado corresponde al permiso solicitado y que el reproductor vuelve a reproducir desde una posición razonable.
+- Repetir en un episodio con fuentes MP4 y otro con HLS si hay ambos disponibles.
+
+La respuesta del permiso debe corresponder al audio/servidor solicitado; la reproducción debe entregar bytes del mismo stream. Una respuesta exitosa de la API por sí sola no comprueba el video.
+
+### 3. Worker de Cloudflare
+
+- Consultar salud y configuración del Worker sin editar DNS ni secretos.
+- Verificar una respuesta de rango real (`206`, `Content-Range` y cantidad de bytes coherente) a través de la ruta pública de segmentos.
+- Comparar `VPS_SEGMENT_WEIGHT` y la ruta de origen para confirmar que los segmentos los sirve el Worker según la política acordada.
+- Registrar únicamente código HTTP, tipo de asset, tamaño y latencia; ocultar parámetros y URLs de origen.
+
+### 4. Android
+
+- Instalar la APK firmada de la versión revisada en un dispositivo o emulador disponible.
+- Repetir cambio de audio, cambio de servidor y cambio rápido ida/vuelta en el mismo episodio.
+- Confirmar que Media3 libera el reproductor anterior, abre la nueva fuente, recupera posición/estado y no conserva el error anterior.
+- Probar un stream MP4 y uno HLS si el catálogo ofrece ambos.
+- Si no hay dispositivo conectado, declarar el recorrido Android pendiente aunque el APK compile y el origen responda.
+
+### 5. Manga
+
+- Validar la relación AniList–MangaDex por enlace de AniList o título normalizado coincidente.
+- Revisar un título encontrado y uno no encontrado; los resultados de búsqueda aproximados no se pueden usar como si fueran la misma obra.
+- Confirmar que el listado de capítulos tiene páginas utilizables y abrir la primera página. Un listado vacío no prueba que MangaDex no tenga capítulos si la búsqueda o el servidor fallaron.
+- Para reportes concretos, registrar ID de AniList, resultado de búsqueda y código HTTP; no registrar datos de cuenta.
+
+## Publicación y verificación de origen
+
+- Los checks de `CI` deben pasar antes de publicar: typecheck, lint y pruebas unitarias.
+- Web, resolver, Worker y APK conservan workflows separados; el cambio del resolver requiere compilar y publicar el bundle además de la web.
+- Las VMs de KAZE no aceptan SSH público. Los workflows de publicación deben usar Azure Run Command y fallar si la VM no confirma la versión o el hash esperado.
+- APK: publicar primero el archivo y después `app-version.json`; confirmar el `versionCode`, hash y sincronización de PanBot.
+- Web: confirmar el release activo y la respuesta local del origen; después revisar la URL pública con `?t=<identificador>` y purgar Cloudflare solo cuando el HTML servido siga viejo.
+- Worker: confirmar el script publicado y volver a medir segmentos tras la publicación.
+- No borrar releases anteriores: conservarlos como rollback.
+
+## Evidencia mínima en el informe
+
+El cierre incluye: commit, ejecuciones de Actions, pruebas ejecutadas, recorrido web (escritorio/móvil), recorrido Android (o razón concreta si no pudo hacerse), métricas HTTP del Worker y cualquier título de anime/manga que permanezca sin una fuente coincidente. No se usan frases como “todo funciona” si falta alguno de esos recorridos.
+
+## Estado del cambio actual
+
+- Se corrigió el estado visual del reproductor durante una solicitud de otra fuente y se actualizan sus manejadores/errores al cambiar la URL del asset.
+- Los dos resolutores rechazan candidatos de anime sin coincidencia de título suficiente.
+- MangaDex ya no convierte el primer resultado aproximado en la obra asociada.
+- Android ya no sustituye un episodio sin stream por un video de demostración ajeno; devuelve el error del servicio para que se pueda reintentar.
+- La publicación de APK pasó a Azure Run Command porque la VM Kaze es privada; la publicación web y el bundle del resolver aún deben migrarse a ese mismo canal antes de poder reportarlos automatizados de extremo a extremo.
+- La consola de métricas queda fuera de este trabajo y sigue pausada.

@@ -49,6 +49,14 @@ function expectOrder(hosts: string[], expected: string[]) {
 }
 
 describe('resolvePlayableStream — orden de fallback (caracterización)', () => {
+  it('rechaza un slug no relacionado en el resolutor desplegado', async () => {
+    const { matchBestSlug } = await import('../../deploy/resolver/src/providers/stream-resolver');
+    expect(matchBestSlug(['natsu-e-no-tobira'], 'Kaiketsu Zorro', 'Kaiketsu Zorro')).toBeNull();
+    expect(matchBestSlug(['kaiketsu-zorro'], 'Kaze to Ki no Uta', 'Kaze to Ki no Uta')).toBeNull();
+    expect(matchBestSlug(['kaze-to-ki-no-uta'], 'Kaze to Ki no Uta', 'Kaze to Ki no Uta')).toBe('kaze-to-ki-no-uta');
+    expect(matchBestSlug(['kaiketsu-zorro'], 'Kaiketsu Zorro', 'Kaiketsu Zorro')).toBe('kaiketsu-zorro');
+  });
+
   it('no etiqueta SUB ni doblaje latino como doblaje inglés sin proveedor verificado', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
