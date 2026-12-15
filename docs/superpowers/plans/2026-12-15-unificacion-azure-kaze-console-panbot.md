@@ -29,6 +29,7 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 
 - VM destino: `Standard_B2als_v2`, Linux, 4 GiB, North Central US, sin IP pública.
 - `cloudflared` inicia conexiones salientes; Cloudflare Tunnel está disponible en todos los planes y no requiere IP pública. El túnel por sí solo no invoca Workers; solo una ruta configurada para ejecutar un Worker lo haría.
+- **Salida a Internet de Azure**: desde el 31/03/2026 las VNet nuevas quedan privadas por defecto. Una VM sin IP pública asociada necesita una salida configurada para contactar Cloudflare, Discord, GitHub y repositorios. Para no añadir un NAT Gateway caro, la opción candidata es permitir la salida administrada dinámica de Azure en la subnet (sin recurso de IP pública adjunto) y bloquear todo el tráfico entrante con NSG; esa salida pública no es fija ni controlada por nosotros. Si se requiere subnet privada estricta, habrá que costear NAT Gateway y recalcular los meses de crédito antes de crearla.
 - Mantener servicios separados con systemd y límites de memoria: KAZE web, resolver, Console, PanBot, Caddy, Redis si la configuración vigente lo necesita y `cloudflared`.
 - Cloudflare Worker continúa resolviendo/proxyando Zilla. Verificar su configuración real antes del corte: el código usa 50 % para segmentos del resolver cuando `VPS_SEGMENT_WEIGHT` está vacío. No enviar segmentos a Azure sin medir el costo de egreso y el consumo de Workers.
 - Proteger Console con Cloudflare Access y autorización en cada endpoint. Los tokens de GitHub, Azure y Cloudflare permanecen en el servidor; no se exponen al navegador.
@@ -77,9 +78,18 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 ## Bloqueos de acceso
 
 - GitHub y Azure CLI están autenticados en el equipo.
-- No hay conector MCP de Cloudflare ni CLI `cloudflared`/`wrangler` instalada y autenticada en el equipo. El token actual de purga no debe suponerse válido para crear túneles, cambiar DNS o leer Analytics.
+- No hay conector MCP de Cloudflare ni CLI `cloudflared`/`wrangler` instalada y autenticada en el equipo. El token actualizado permitió leer DNS/Tunnel y Analytics de zona y Workers mediante GraphQL. La API REST antigua de Zone Analytics está retirada, así que la consola consulta GraphQL. No hay túneles existentes y no se ha hecho ningún cambio de Cloudflare. La API de lectura no confirma las concesiones de escritura; se comprobarán al crear el túnel y el registro DNS durante el corte.
 - Los alias SSH locales para VPS y PanBot no están configurados. Hay que usar Azure Run Command para diagnósticos puntuales o configurar el despliegue seguro previsto.
 - Por tanto, no se cambia DNS/Worker ni se hace corte hasta contar con acceso Cloudflare de mínimo privilegio y un mecanismo probado para desplegar al host privado.
+
+## Trabajo completado en esta rama
+
+- Se corrigieron la memoria real de la VM B2ats y los comentarios de infraestructura asociados.
+- Se añadió una primera versión privada de Orunei Console con login scrypt, cookie segura, control de origen, CSRF, lectura de GitHub Actions, auditoría de despacho y endpoints de agregados Cloudflare GraphQL.
+- La UI ya no afirma que producción está activa sin comprobarlo. Las analíticas reales de zona/Worker Cloudflare tienen endpoints privados y dejan datos vacíos si no hay credenciales; Umami de producto, costos, logs y estado de varios servicios continúan como prototipo.
+- El despacho de web/APK está bloqueado en servidor por defecto porque los workflows todavía publican a los destinos antiguos. No se habilitará hasta validar el nuevo destino privado.
+- Las pruebas de la consola pasan y se hizo una comprobación visual en Edge local, escritorio y móvil. No se desplegó nada ni se modificó ningún recurso externo.
+- Las consultas GraphQL devolvieron actividad real de zona e invocaciones del Worker; las métricas son independientes y muestran su periodo y fuente.
 
 ## Criterio de finalización
 
