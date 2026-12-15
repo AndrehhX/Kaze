@@ -73,7 +73,8 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 
 ### 3. Verificación antes de corte
 
-- [ ] Ejecutar typecheck, lint, pruebas, builds de GitHub Actions y smoke tests de servicios.
+- [x] Ejecutar `npm run typecheck`, `npm run lint`, `npm test` y las pruebas de Orunei Console.
+- [ ] Ejecutar builds de GitHub Actions y smoke tests completos de los servicios.
 - [ ] Medir RAM, swap, CPU y carga con los cuatro procesos activos; exigir margen sostenido antes de aprobar 4 GiB.
 - [ ] Probar localmente y en la VM la consola en móvil/escritorio, acciones de deploy, autenticación y estados de proveedores desconectados.
 - [ ] Probar KAZE como usuario: Android y móvil web, MP4, Zilla/HLS, audio, selección de fuente y cambios 1080/720. No anunciar una resolución que la fuente no entregue.
@@ -102,6 +103,7 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 - Se sustituyeron los paneles no conectados por estados explícitos; Azure Cost Management, Umami, rendimiento RUM y logs del sistema permanecen pendientes.
 - El despacho de web/APK está bloqueado en servidor por defecto porque los workflows todavía publican a los destinos antiguos. No se habilitará hasta validar el nuevo destino privado.
 - Pasan las 16 pruebas de consola, `typecheck` y `lint` (0 errores; 96 warnings preexistentes en el repo). Edge local comprobó consola y KAZE a 390 px y 1440 px, sin desbordamiento ni errores JS.
+- En esta sesión, `npm test` terminó con 222 pruebas aprobadas y 2 omitidas; `npm run typecheck`, `npm run lint` y las 16 pruebas de Console terminaron correctamente.
 - En esta fase se crearon los recursos Azure del destino y se instaló la configuración base. El resolver quedó activo y saludable; Caddy valida el proxy local. Aún no están ejecutándose KAZE, Console ni PanBot en el destino nuevo. No se hizo ningún cambio de DNS, Worker ni caché.
 - Las consultas GraphQL devolvieron actividad real de zona e invocaciones del Worker; las métricas son independientes y muestran su periodo y fuente.
 
