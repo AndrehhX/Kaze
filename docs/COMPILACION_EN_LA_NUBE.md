@@ -45,7 +45,7 @@ En *Settings → Secrets and variables → Actions* del repo:
 | `KEYSTORE_BASE64` | Secreto | Keystore de firma en base64 (vive fuera del repo) |
 | `KAZE_KEYSTORE_PASSWORD`, `KAZE_KEY_ALIAS`, `KAZE_KEY_PASSWORD` | Secretos | `mobile/local.properties` |
 | `ENV_PRODUCTION_LOCAL` | Secreto | Solo las líneas `NEXT_PUBLIC_*` de tu `.env.production.local` (la `SUPABASE_SERVICE_ROLE_KEY` **nunca** va al build: el servidor la lee de `/opt/orunei-web/shared/.env`) |
-| `CF_PURGE_TOKEN` | Secreto (opcional) | Token con permiso de purga de caché de la zona; sin él, el paso se omite |
+| `CF_PURGE_TOKEN` | Secreto (opcional) | Token con `Zone → Cache Purge → Purge` para `orunei.sbs`; sin él, el paso se omite. Si el token existe pero carece del alcance, el workflow falla para que no se reporte una purga inexistente |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_ANILIST_CLIENT_ID` | Variables | Las mismas `NEXT_PUBLIC_*` de producción (públicas por diseño; alimentan el `BuildConfig` de la app) |
 
 Rotación: si cambia alguna llave, actualiza su secreto (`gh secret set NOMBRE < archivo`). Los nombres de secretos no pueden usarse en condiciones `if:` de los workflows (GitHub lo rechaza al validar el archivo); las guardas van dentro del script del paso.

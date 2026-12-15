@@ -68,11 +68,13 @@ La respuesta del permiso debe corresponder al audio/servidor solicitado; la repr
 - Worker: confirmar el script publicado y volver a medir segmentos tras la publicación.
 - No borrar releases anteriores: conservarlos como rollback.
 
-## Bloqueos de publicación detectados el 15/12/2026
+## Estado de publicación verificado el 15/12/2026
 
-- Resolver: el bundle compiló, pero Azure rechazó Run Command por falta de `Microsoft.Compute/virtualMachines/runCommand/action` en la identidad de CI. La VM no confirmó ni el reinicio ni la purga de caché; no se reporta publicado.
-- APK: una ejecución quedó detenida en Gradle y se canceló antes de subir el artefacto o iniciar sesión en Azure. No hay APK nueva publicada.
-- La guía queda en estado operativo solo cuando los permisos Azure estén asignados y cada workflow termine con su marcador de éxito. La verificación del stream debe repetirse después de entonces.
+- Resolver: publicado por Actions `49491135416`. Confirmó reinicio de `kaze-resolver` con systemd, `/health` y purga de claves Redis `stream:*`.
+- Web: build y activación completaron en Actions `49491564409`; `/` y `/robots.txt` devolvieron HTTP 200 con URL única. La acción automática de purga falló con error 10000 por el alcance de `CF_PURGE_TOKEN`; el dueño confirmó que hizo la purga manual. Para automatizar futuras purgas, el secreto debe tener `Zone → Cache Purge → Purge` limitado a `orunei.sbs`.
+- APK: build Actions `49499735394` completó `testDebugUnitTest` y `assembleRelease` en verde, con `deploy=false`. No se publicó una APK nueva. `AppSmokeTest` y las capturas visuales quedan optativos en este runner headless; no hay dispositivo ADB conectado para comprobar reproducción real en Android.
+- La prueba local del reproductor web en escritorio y móvil pasó el cambio rápido entre MP4/HLS y japonés/subtitulado. El cambio de matcher anime/manga pasó las regresiones unitarias. La reproducción Android queda pendiente de un dispositivo físico o emulador.
+- La consola de métricas sigue pausada y fuera de este trabajo.
 
 ## Evidencia mínima en el informe
 
