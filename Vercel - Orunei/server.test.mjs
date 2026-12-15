@@ -148,12 +148,35 @@ test("consulta métricas de zona y entrega solo agregados permitidos", async () 
   }, { env: { CLOUDFLARE_API_TOKEN: "test-cf-token", CLOUDFLARE_ZONE_ID: "zone-test" }, fetchImpl });
 });
 
+test("lee DNS de Cloudflare sin exponer direcciones de origen", async () => {
+  const fetchImpl = async (url, init) => {
+    assert.match(String(url), /zones\/zone-test\/dns_records/);
+    assert.equal(init.headers.authorization, "Bearer test-cf-token");
+    return new Response(JSON.stringify({ success: true, result: [
+      { name: "www.orunei.sbs", type: "A", content: "203.0.113.10", proxied: true, ttl: 1, modified_on: "2026-12-14T12:00:00Z" },
+      { name: "mail.orunei.sbs", type: "CNAME", content: "mail.example.test", proxied: false, ttl: 3600, modified_on: "2026-12-14T12:00:00Z" },
+    ] }), { status: 200, headers: { "content-type": "application/json" } });
+  };
+  await withServer(async ({ base, password }) => {
+    const { cookie } = await login(base, password);
+    const response = await fetch(`${base}/api/cloudflare/dns`, { headers: { cookie } });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.records[0].target, "Oculto");
+    assert.equal(data.records[1].target, "mail.example.test");
+    assert.equal(JSON.stringify(data).includes("203.0.113.10"), false);
+  }, { env: { CLOUDFLARE_API_TOKEN: "test-cf-token", CLOUDFLARE_ZONE_ID: "zone-test" }, fetchImpl });
+});
+
 test("no inventa métricas de Cloudflare si falta configuración", async () => {
   await withServer(async ({ base, password }) => {
     const { cookie } = await login(base, password);
     const response = await fetch(`${base}/api/cloudflare/analytics`, { headers: { cookie } });
     assert.equal(response.status, 503);
     assert.equal((await response.json()).code, "not_configured");
+    const dns = await fetch(`${base}/api/cloudflare/dns`, { headers: { cookie } });
+    assert.equal(dns.status, 200);
+    assert.deepEqual((await dns.json()).records, []);
   });
 });
 
@@ -179,4 +202,129 @@ test("consulta invocaciones del Worker con permisos de analítica de cuenta", as
     assert.equal(data.subrequests, 10);
     assert.equal("scriptName" in data.series[0], false);
   }, { env: { CLOUDFLARE_API_TOKEN: "test-cf-token", CLOUDFLARE_ACCOUNT_ID: "account-test" }, fetchImpl });
+});
+
+test("guarda anuncios, valida los enlaces y sirve solo anuncios activos al sitio público", async () => {
+  await withServer(async ({ base, password }) => {
+    const { cookie } = await login(base, password);
+    const { csrfToken } = await (await fetch(`${base}/api/session`, { headers: { cookie } })).json();
+    const headers = { cookie, origin: "https://console.example.test", "content-type": "application/json", "x-csrf-token": csrfToken };
+    const payload = { announcements: [
+      { id: "discord-home", title: "Únete al Discord", message: "Watch parties y novedades", template: "modal", placement: "home", url: "https://discord.gg/example", buttonText: "Entrar", enabled: true, frequencyHours: 24, maxViews: 1 },
+      { id: "expired", title: "Evento anterior", message: "Ya pasó", enabled: true, endsAt: "2020-01-01T00:00:00.000Z" },
+    ] };
+    const saved = await fetch(`${base}/api/announcements`, { method: "POST", headers, body: JSON.stringify(payload) });
+    assert.equal(saved.status, 200);
+    const publicResponse = await fetch(`${base}/api/public/announcements?placement=home`);
+    assert.equal(publicResponse.status, 200);
+    assert.equal(publicResponse.headers.get("access-control-allow-origin"), "*");
+    const result = await publicResponse.json();
+    assert.equal(result.announcements.length, 1);
+    assert.equal(result.announcements[0].id, "discord-home");
+    assert.equal(result.announcements[0].message, "Watch parties y novedades");
+
+    const invalid = await fetch(`${base}/api/announcements`, { method: "POST", headers, body: JSON.stringify({ announcements: [{ title: "X", message: "Y", url: "javascript:alert(1)" }] }) });
+    assert.equal(invalid.status, 400);
+  });
+});
+
+test("inicia con el aviso de Discord actual para que se pueda editar desde la consola", async () => {
+  await withServer(async ({ base }) => {
+    const response = await fetch(`${base}/api/public/announcements?placement=home`);
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.announcements.length, 1);
+    assert.equal(data.announcements[0].id, "discord-community");
+    assert.equal(data.announcements[0].enabled, true);
+  });
+});
+
+test("no permite editar anuncios sin sesión y CSRF", async () => {
+  await withServer(async ({ base, password }) => {
+    const denied = await fetch(`${base}/api/announcements`, { method: "POST", headers: { origin: "https://console.example.test", "content-type": "application/json" }, body: JSON.stringify({ announcements: [] }) });
+    assert.equal(denied.status, 401);
+    const { cookie } = await login(base, password);
+    const wrongCsrf = await fetch(`${base}/api/announcements`, { method: "POST", headers: { cookie, origin: "https://console.example.test", "content-type": "application/json", "x-csrf-token": "wrong" }, body: JSON.stringify({ announcements: [] }) });
+    assert.equal(wrongCsrf.status, 403);
+  });
+});
+
+test("expone el registro de actividad propio sin campos adicionales", async () => {
+  await withServer(async ({ base, password }) => {
+    const { cookie } = await login(base, password);
+    const { csrfToken } = await (await fetch(`${base}/api/session`, { headers: { cookie } })).json();
+    await fetch(`${base}/api/announcements`, {
+      method: "POST",
+      headers: { cookie, origin: "https://console.example.test", "content-type": "application/json", "x-csrf-token": csrfToken },
+      body: JSON.stringify({ announcements: [] }),
+    });
+    const response = await fetch(`${base}/api/activity`, { headers: { cookie } });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.equal(data.events[0].action, "announcements.updated");
+    assert.equal(data.events[0].target, "0 anuncio(s)");
+    assert.deepEqual(Object.keys(data.events[0]).sort(), ["action", "actor", "at", "result", "target"]);
+  });
+});
+
+test("envía respuestas desde PanBot solo a canales permitidos y sin menciones activas", async () => {
+  const requests = [];
+  const fetchImpl = async (url, init = {}) => {
+    requests.push({ url: String(url), init });
+    if (String(url).endsWith("/users/@me")) return new Response(JSON.stringify({ id: "bot-id", username: "PanBot" }), { status: 200 });
+    if (String(url).endsWith("/channels/12345678901234567")) return new Response(JSON.stringify({ id: "12345678901234567", name: "soporte", type: 0 }), { status: 200 });
+    if (String(url).endsWith("/channels/12345678901234567/messages?limit=25")) return new Response(JSON.stringify([{ id: "11111111111111111", content: "¿Me ayudan con KAZE?", timestamp: "2026-12-14T11:00:00Z", author: { username: "Usuario", global_name: "Andre", bot: false }, unknown: "omit" }]), { status: 200 });
+    if (String(url).endsWith("/channels/12345678901234567/messages")) return new Response(JSON.stringify({ id: "76543210987654321", channel_id: "12345678901234567", timestamp: "2026-12-14T12:00:00Z" }), { status: 200 });
+    throw new Error("URL inesperada");
+  };
+  await withServer(async ({ base, password }) => {
+    const { cookie } = await login(base, password);
+    const { csrfToken } = await (await fetch(`${base}/api/session`, { headers: { cookie } })).json();
+    const status = await fetch(`${base}/api/discord/status`, { headers: { cookie } });
+    const statusBody = await status.json();
+    assert.equal(statusBody.connected, true);
+    assert.equal(statusBody.bot.username, "PanBot");
+    assert.equal(JSON.stringify(statusBody).includes("discord-secret"), false);
+    const messagesResponse = await fetch(`${base}/api/discord/messages?channelId=12345678901234567`, { headers: { cookie } });
+    const messages = await messagesResponse.json();
+    assert.equal(messagesResponse.status, 200);
+    assert.equal(messages.messages[0].author.username, "Andre");
+    assert.equal("unknown" in messages.messages[0], false);
+
+    const response = await fetch(`${base}/api/discord/send`, {
+      method: "POST",
+      headers: { cookie, origin: "https://console.example.test", "content-type": "application/json", "x-csrf-token": csrfToken },
+      body: JSON.stringify({ channelId: "12345678901234567", replyTo: "11111111111111111", content: "Ya revisé el reporte." }),
+    });
+    assert.equal(response.status, 202);
+    const body = JSON.parse(requests.at(-1).init.body);
+    assert.deepEqual(body.allowed_mentions, { parse: [] });
+    assert.deepEqual(body.message_reference, { message_id: "11111111111111111", channel_id: "12345678901234567", fail_if_not_exists: true });
+    assert.equal(requests.at(-1).init.headers.authorization, "Bot discord-secret");
+
+    const blocked = await fetch(`${base}/api/discord/send`, {
+      method: "POST",
+      headers: { cookie, origin: "https://console.example.test", "content-type": "application/json", "x-csrf-token": csrfToken },
+      body: JSON.stringify({ channelId: "99999999999999999", content: "No autorizado" }),
+    });
+    assert.equal(blocked.status, 400);
+  }, { env: { ORUNEI_DISCORD_BOT_TOKEN: "discord-secret", ORUNEI_DISCORD_ALLOWED_CHANNEL_IDS: "12345678901234567" }, fetchImpl });
+});
+
+test("limita los mensajes enviados desde la consola", async () => {
+  const fetchImpl = async (url) => {
+    if (String(url).endsWith("/channels/12345678901234567/messages")) return new Response(JSON.stringify({ id: "76543210987654321", timestamp: "2026-12-14T12:00:00Z" }), { status: 200 });
+    throw new Error("URL inesperada");
+  };
+  await withServer(async ({ base, password }) => {
+    const { cookie } = await login(base, password);
+    const { csrfToken } = await (await fetch(`${base}/api/session`, { headers: { cookie } })).json();
+    const request = () => fetch(`${base}/api/discord/send`, {
+      method: "POST",
+      headers: { cookie, origin: "https://console.example.test", "content-type": "application/json", "x-csrf-token": csrfToken },
+      body: JSON.stringify({ channelId: "12345678901234567", content: "Prueba" }),
+    });
+    for (let index = 0; index < 5; index += 1) assert.equal((await request()).status, 202);
+    assert.equal((await request()).status, 429);
+  }, { env: { ORUNEI_DISCORD_BOT_TOKEN: "discord-secret", ORUNEI_DISCORD_ALLOWED_CHANNEL_IDS: "12345678901234567" }, fetchImpl });
 });

@@ -1,6 +1,6 @@
 import { createServer as createHttpServer } from "node:http";
-import { appendFile, mkdir, readFile, stat } from "node:fs/promises";
-import { createHmac, randomBytes, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
+import { appendFile, mkdir, readFile, rename, stat, writeFile } from "node:fs/promises";
+import { createHmac, randomBytes, randomUUID, scrypt as scryptCallback, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -14,6 +14,9 @@ const SESSION_TTL_SECONDS = 8 * 60 * 60;
 const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 const LOGIN_MAX_FAILURES = 8;
 const failedLogins = new Map();
+const discordSendWindows = new Map();
+const ANNOUNCEMENT_TEMPLATES = new Set(["modal", "banner", "card"]);
+const ANNOUNCEMENT_PLACEMENTS = new Set(["home", "global"]);
 
 const workflowPolicies = Object.freeze({
   "build-web.yml": {
@@ -49,6 +52,8 @@ function envConfig(env = process.env) {
     cloudflareZoneId: env.CLOUDFLARE_ZONE_ID || "",
     cloudflareAccountId: env.CLOUDFLARE_ACCOUNT_ID || "",
     cloudflareWorkerName: env.CLOUDFLARE_WORKER_NAME || "orunei-stream",
+    discordToken: env.ORUNEI_DISCORD_BOT_TOKEN || "",
+    discordAllowedChannels: (env.ORUNEI_DISCORD_ALLOWED_CHANNEL_IDS || "").split(",").map((id) => id.trim()).filter((id) => /^\d{17,20}$/.test(id)).slice(0, 20),
     dataDir: env.ORUNEI_DATA_DIR || path.join(APP_DIR, ".local-data"),
     origin: env.ORUNEI_CONSOLE_ORIGIN || "",
   };
@@ -204,6 +209,170 @@ async function audit(config, entry) {
   await appendFile(pathName, `${JSON.stringify(entry)}\n`, { encoding: "utf8", mode: 0o600 });
 }
 
+function validateAnnouncements(value, now = Date.now()) {
+  if (!Array.isArray(value) || value.length > 20) {
+    throw Object.assign(new Error("Agrega como máximo 20 anuncios."), { status: 400 });
+  }
+  return value.map((item) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) throw Object.assign(new Error("Hay un anuncio inválido."), { status: 400 });
+    const title = typeof item.title === "string" ? item.title.trim() : "";
+    const message = typeof item.message === "string" ? item.message.trim() : "";
+    if (item.template !== undefined && !ANNOUNCEMENT_TEMPLATES.has(item.template)) throw Object.assign(new Error("La plantilla del anuncio no es válida."), { status: 400 });
+    if (item.placement !== undefined && !ANNOUNCEMENT_PLACEMENTS.has(item.placement)) throw Object.assign(new Error("La ubicación del anuncio no es válida."), { status: 400 });
+    const template = ANNOUNCEMENT_TEMPLATES.has(item.template) ? item.template : "modal";
+    const placement = ANNOUNCEMENT_PLACEMENTS.has(item.placement) ? item.placement : "home";
+    const url = typeof item.url === "string" ? item.url.trim() : "";
+    if (!title || title.length > 100 || !message || message.length > 1000) {
+      throw Object.assign(new Error("Cada anuncio necesita título (1–100) y mensaje (1–1000 caracteres)."), { status: 400 });
+    }
+    if (url) {
+      try {
+        if (new URL(url).protocol !== "https:") throw new Error();
+      } catch {
+        throw Object.assign(new Error("Los enlaces del anuncio deben usar HTTPS."), { status: 400 });
+      }
+    }
+    if (item.startsAt && !Number.isFinite(Date.parse(item.startsAt))) throw Object.assign(new Error("La fecha inicial no es válida."), { status: 400 });
+    if (item.endsAt && !Number.isFinite(Date.parse(item.endsAt))) throw Object.assign(new Error("La fecha final no es válida."), { status: 400 });
+    const startsAt = item.startsAt ? new Date(item.startsAt).toISOString() : null;
+    const endsAt = item.endsAt ? new Date(item.endsAt).toISOString() : null;
+    if (startsAt && endsAt && Date.parse(endsAt) <= Date.parse(startsAt)) throw Object.assign(new Error("La fecha final debe ir después de la inicial."), { status: 400 });
+    const frequencyHours = Number(item.frequencyHours ?? 24);
+    const maxViews = Number(item.maxViews ?? 1);
+    if (!Number.isInteger(frequencyHours) || frequencyHours < 1 || frequencyHours > 720 || !Number.isInteger(maxViews) || maxViews < 1 || maxViews > 20) {
+      throw Object.assign(new Error("La frecuencia debe ser de 1–720 horas y las vistas de 1–20."), { status: 400 });
+    }
+    return {
+      id: typeof item.id === "string" && /^[\w-]{1,64}$/.test(item.id) ? item.id : randomUUID(),
+      title,
+      message,
+      template,
+      placement,
+      url,
+      buttonText: typeof item.buttonText === "string" ? item.buttonText.trim().slice(0, 40) : "Ver más",
+      enabled: item.enabled === true,
+      frequencyHours,
+      maxViews,
+      startsAt,
+      endsAt,
+      updatedAt: new Date(now).toISOString(),
+    };
+  });
+}
+
+async function readAnnouncements(config) {
+  try {
+    const saved = JSON.parse(await readFile(path.join(config.dataDir, "announcements.json"), "utf8"));
+    return Array.isArray(saved.announcements) ? saved.announcements : [];
+  } catch (error) {
+    if (error.code === "ENOENT") return [{
+      id: "discord-community",
+      title: "Únete a nuestro Discord",
+      message: "¡Entra al servidor oficial de Pan con mantequilla × Orunei! Disfruta de Watch Parties en vivo, comenta los episodios semanales de anime, comparte memes y entérate antes que nadie de las novedades de la web y de la app KAZE Mobile.",
+      template: "modal",
+      placement: "home",
+      url: "https://discord.gg/eYpw7aVUdp",
+      buttonText: "Unirme al servidor de Discord",
+      enabled: true,
+      frequencyHours: 720,
+      maxViews: 1,
+      startsAt: null,
+      endsAt: null,
+      updatedAt: null,
+    }];
+    throw Object.assign(new Error("No se pudo leer la configuración de anuncios."), { status: 500 });
+  }
+}
+
+async function writeAnnouncements(config, announcements) {
+  await mkdir(config.dataDir, { recursive: true, mode: 0o700 });
+  const target = path.join(config.dataDir, "announcements.json");
+  const temporary = `${target}.${randomUUID()}.tmp`;
+  await writeFile(temporary, `${JSON.stringify({ version: 1, announcements }, null, 2)}\n`, { encoding: "utf8", mode: 0o600, flag: "wx" });
+  await rename(temporary, target);
+}
+
+function activeAnnouncements(announcements, now) {
+  const instant = now();
+  return announcements.filter((item) => item.enabled && (!item.startsAt || Date.parse(item.startsAt) <= instant) && (!item.endsAt || Date.parse(item.endsAt) > instant));
+}
+
+async function discordRequest(config, pathname, init = {}, fetchImpl = fetch) {
+  if (!config.discordToken) throw Object.assign(new Error("PanBot no está conectado en esta consola."), { status: 503, code: "not_configured" });
+  const response = await fetchImpl(`https://discord.com/api/v10${pathname}`, {
+    ...init,
+    headers: { authorization: `Bot ${config.discordToken}`, accept: "application/json", ...(init.body ? { "content-type": "application/json" } : {}), ...init.headers },
+    signal: AbortSignal.timeout(10_000),
+  });
+  if (!response.ok) {
+    const error = Object.assign(new Error(response.status === 401 ? "Discord rechazó la credencial del bot." : "Discord no pudo completar la solicitud."), { status: response.status === 429 ? 429 : 502, providerStatus: response.status });
+    throw error;
+  }
+  return response.status === 204 ? null : response.json();
+}
+
+async function discordChannels(config, fetchImpl) {
+  if (!config.discordToken || !config.discordAllowedChannels.length) return [];
+  const results = await Promise.all(config.discordAllowedChannels.map(async (id) => {
+    try {
+      const channel = await discordRequest(config, `/channels/${id}`, {}, fetchImpl);
+      return { id: channel.id, name: channel.name || "Canal sin nombre", type: channel.type };
+    } catch {
+      return { id, name: "Sin acceso", unavailable: true };
+    }
+  }));
+  return results;
+}
+
+async function cloudflareDns(config, now, fetchImpl = fetch) {
+  if (!config.cloudflareToken || !config.cloudflareZoneId) {
+    return { configured: false, records: [], updatedAt: new Date(now()).toISOString() };
+  }
+  const response = await fetchImpl(`https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(config.cloudflareZoneId)}/dns_records?per_page=100&page=1`, {
+    headers: { authorization: `Bearer ${config.cloudflareToken}`, accept: "application/json" },
+    signal: AbortSignal.timeout(10_000),
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok || result.success !== true || !Array.isArray(result.result)) {
+    throw Object.assign(new Error("Cloudflare DNS no pudo devolver los registros."), { status: 502, code: "provider_error" });
+  }
+  return {
+    configured: true,
+    records: result.result.map((record) => ({
+      name: String(record.name || "").slice(0, 253),
+      type: String(record.type || "").slice(0, 8),
+      proxied: record.proxied === true,
+      ttl: Number(record.ttl) === 1 ? "Auto" : Number(record.ttl) || null,
+      target: record.type === "CNAME" ? String(record.content || "").slice(0, 253) : "Oculto",
+      modifiedAt: record.modified_on || null,
+    })),
+    updatedAt: new Date(now()).toISOString(),
+  };
+}
+
+async function readAudit(config, limit = 50) {
+  try {
+    const lines = (await readFile(path.join(config.dataDir, "audit.jsonl"), "utf8")).split(/\r?\n/).filter(Boolean).slice(-Math.min(100, Math.max(1, limit)));
+    return lines.map((line) => {
+      try {
+        const item = JSON.parse(line);
+        return {
+          at: typeof item.at === "string" ? item.at : null,
+          actor: typeof item.actor === "string" ? item.actor.slice(0, 80) : "Sistema",
+          action: typeof item.action === "string" ? item.action.slice(0, 80) : "Acción",
+          target: typeof item.workflow === "string" ? item.workflow.slice(0, 100) : typeof item.channelId === "string" ? `Canal ${item.channelId}` : typeof item.count === "number" ? `${item.count} anuncio(s)` : "—",
+          result: typeof item.result === "string" ? item.result.slice(0, 40) : "correcto",
+        };
+      } catch {
+        return null;
+      }
+    }).filter(Boolean).reverse();
+  } catch (error) {
+    if (error.code === "ENOENT") return [];
+    throw Object.assign(new Error("No se pudo leer el registro de actividad."), { status: 500 });
+  }
+}
+
 async function githubRequest(config, pathname, init = {}, fetchImpl = fetch) {
   if (!config.githubToken) throw Object.assign(new Error("GitHub aún no está conectado."), { status: 503, code: "not_configured" });
   const response = await fetchImpl(`https://api.github.com${pathname}`, {
@@ -313,6 +482,7 @@ function integrationStates(config, env) {
     github: { connected: Boolean(config.githubToken), canDeploy: Boolean(config.githubToken && config.deploymentReady), source: "GitHub Actions" },
     azure: { connected: Boolean(env.AZURE_SUBSCRIPTION_ID), source: "Azure Resource Manager" },
     cloudflare: { connected: Boolean(config.cloudflareToken && config.cloudflareZoneId), workerAnalyticsConfigured: Boolean(config.cloudflareToken && config.cloudflareAccountId), source: "Cloudflare GraphQL Analytics" },
+    discord: { connected: Boolean(config.discordToken), configuredChannels: config.discordAllowedChannels.length, source: "Discord PanBot" },
     umami: { connected: Boolean(env.UMAMI_API_URL && env.UMAMI_API_TOKEN), source: "Umami" },
   };
 }
@@ -386,10 +556,37 @@ export function createConsoleServer({ env = process.env, now = () => Date.now(),
         return json(res, 200, { authenticated: false }, { "set-cookie": clearSessionCookie(config.production) });
       }
 
+      if (req.method === "GET" && url.pathname === "/api/public/announcements") {
+        const announcements = activeAnnouncements(await readAnnouncements(config), now).filter((item) => {
+          const placement = url.searchParams.get("placement");
+          return !placement || item.placement === placement || item.placement === "global";
+        });
+        return json(res, 200, { announcements, updatedAt: new Date(now()).toISOString() }, {
+          "access-control-allow-origin": "*",
+          "access-control-allow-methods": "GET, OPTIONS",
+          "access-control-allow-headers": "content-type",
+          "cache-control": "public, max-age=60, s-maxage=60",
+        });
+      }
+
       if (url.pathname.startsWith("/api/")) {
         if (!session) return json(res, 401, { error: "Inicia sesión para continuar." });
         if (req.method === "GET" && url.pathname === "/api/integrations") {
           return json(res, 200, { providers: integrationStates(config, env), updatedAt: new Date(now()).toISOString() });
+        }
+        if (req.method === "GET" && url.pathname === "/api/activity") {
+          try {
+            return json(res, 200, { events: await readAudit(config), updatedAt: new Date(now()).toISOString() });
+          } catch (error) {
+            return json(res, error.status || 500, { error: error.message });
+          }
+        }
+        if (req.method === "GET" && url.pathname === "/api/cloudflare/dns") {
+          try {
+            return json(res, 200, await cloudflareDns(config, now, fetchImpl));
+          } catch (error) {
+            return json(res, error.status || 502, { error: error.message, code: error.code || "provider_error" });
+          }
         }
         if (req.method === "GET" && url.pathname === "/api/github/runs") {
           try {
@@ -417,6 +614,76 @@ export function createConsoleServer({ env = process.env, now = () => Date.now(),
           try {
             return json(res, 200, await cloudflareWorkerAnalytics(config, hours, now, fetchImpl));
           } catch (error) {
+            return json(res, error.status || 502, { error: error.message, code: error.code || "provider_error" });
+          }
+        }
+        if (req.method === "GET" && url.pathname === "/api/announcements") {
+          try {
+            return json(res, 200, { announcements: await readAnnouncements(config), updatedAt: new Date(now()).toISOString() });
+          } catch (error) {
+            return json(res, error.status || 500, { error: error.message });
+          }
+        }
+        if (req.method === "POST" && url.pathname === "/api/announcements") {
+          if (!originAllowed(req, config) || req.headers["x-csrf-token"] !== session.csrf) return json(res, 403, { error: "Solicitud no permitida." });
+          try {
+            const body = await readJson(req);
+            const announcements = validateAnnouncements(body.announcements, now());
+            await writeAnnouncements(config, announcements);
+            await audit(config, { at: new Date(now()).toISOString(), actor: session.sub, action: "announcements.updated", count: announcements.length });
+            return json(res, 200, { announcements, updatedAt: new Date(now()).toISOString() });
+          } catch (error) {
+            return json(res, error.status || 500, { error: error.status ? error.message : "No se pudo guardar la configuración." });
+          }
+        }
+        if (req.method === "GET" && url.pathname === "/api/discord/status") {
+          if (!config.discordToken) return json(res, 200, { connected: false, configuredChannels: config.discordAllowedChannels.length, channels: [] });
+          try {
+            const user = await discordRequest(config, "/users/@me", {}, fetchImpl);
+            return json(res, 200, { connected: true, bot: { id: user.id, username: user.username, avatar: user.avatar }, configuredChannels: config.discordAllowedChannels.length, channels: await discordChannels(config, fetchImpl) });
+          } catch (error) {
+            return json(res, error.status || 502, { connected: false, error: error.message, code: error.code || "provider_error" });
+          }
+        }
+        if (req.method === "GET" && url.pathname === "/api/discord/messages") {
+          const channelId = url.searchParams.get("channelId") || "";
+          if (!config.discordAllowedChannels.includes(channelId)) return json(res, 400, { error: "El canal no está en la lista autorizada." });
+          try {
+            const messages = await discordRequest(config, `/channels/${channelId}/messages?limit=25`, {}, fetchImpl);
+            return json(res, 200, { messages: messages.map((message) => ({
+              id: message.id,
+              content: String(message.content || "").slice(0, 2000),
+              author: { username: String(message.author?.global_name || message.author?.username || "Usuario").slice(0, 80), bot: message.author?.bot === true },
+              timestamp: message.timestamp,
+              replyTo: message.message_reference?.message_id || null,
+            })) });
+          } catch (error) {
+            return json(res, error.status || 502, { error: error.message, code: error.code || "provider_error" });
+          }
+        }
+        if (req.method === "POST" && url.pathname === "/api/discord/send") {
+          if (!originAllowed(req, config) || req.headers["x-csrf-token"] !== session.csrf) return json(res, 403, { error: "Solicitud no permitida." });
+          const key = `discord:${config.dataDir}:${session.sub}`;
+          const previous = discordSendWindows.get(key);
+          if (previous && previous.until > now() && previous.count >= 5) return json(res, 429, { error: "Límite de 5 mensajes por 10 minutos. Espera antes de enviar otro." }, { "retry-after": String(Math.ceil((previous.until - now()) / 1000)) });
+          let body;
+          try { body = await readJson(req); } catch (error) { return json(res, error.status || 400, { error: error.message }); }
+          const channelId = typeof body.channelId === "string" ? body.channelId : "";
+          const content = typeof body.content === "string" ? body.content.trim() : "";
+          const replyTo = typeof body.replyTo === "string" && /^\d{17,20}$/.test(body.replyTo) ? body.replyTo : "";
+          if (!config.discordAllowedChannels.includes(channelId)) return json(res, 400, { error: "El canal no está en la lista autorizada." });
+          if (!content || content.length > 2000) return json(res, 400, { error: "Escribe un mensaje de 1–2000 caracteres." });
+          if (body.replyTo && !replyTo) return json(res, 400, { error: "El ID del mensaje al que responder no es válido." });
+          const next = previous && previous.until > now() ? { count: previous.count + 1, until: previous.until } : { count: 1, until: now() + 10 * 60 * 1000 };
+          discordSendWindows.set(key, next);
+          try {
+            const payload = { content, allowed_mentions: { parse: [] } };
+            if (replyTo) payload.message_reference = { message_id: replyTo, channel_id: channelId, fail_if_not_exists: true };
+            const sent = await discordRequest(config, `/channels/${channelId}/messages`, { method: "POST", body: JSON.stringify(payload) }, fetchImpl);
+            await audit(config, { at: new Date(now()).toISOString(), actor: session.sub, action: "discord.message_sent", channelId, reply: Boolean(replyTo), result: "accepted" });
+            return json(res, 202, { accepted: true, messageId: sent.id, channelId, createdAt: sent.timestamp });
+          } catch (error) {
+            next.count = Math.max(0, next.count - 1);
             return json(res, error.status || 502, { error: error.message, code: error.code || "provider_error" });
           }
         }

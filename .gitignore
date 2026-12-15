@@ -35,6 +35,8 @@ yarn-error.log*
 
 # vercel
 .vercel
+# Orunei Console runtime data (audit log and private announcement configuration)
+Vercel - Orunei/.local-data/
 
 # typescript
 *.tsbuildinfo
