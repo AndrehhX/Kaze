@@ -485,6 +485,17 @@ describe('entrega directa opt-in por proveedor', () => {
     expect(result).toContain(encodeURIComponent(targetUrl));
   });
 
+  it('envía la ruta /m3u8/ de Zilla al reescritor de playlists HLS', async () => {
+    const { getClientMediaUrl } = await import('@/lib/media/providers/stream-resolver');
+    const result = getClientMediaUrl({
+      provider: 'zilla-hls',
+      targetUrl: 'https://player.zilla-networks.com/m3u8/a1',
+      referer: 'https://player.zilla-networks.com/play/a1',
+    }, '');
+
+    expect(result).toContain('/stream.m3u8?url=');
+  });
+
   it('solo saca del proxy al proveedor expresamente habilitado', async () => {
     const { getClientMediaUrl } = await import('@/lib/media/providers/stream-resolver');
     expect(getClientMediaUrl({ provider: 'mp4upload', targetUrl: 'https://a.mp4upload.com/v.mp4' }, 'mp4upload')).toBe('https://a.mp4upload.com/v.mp4');

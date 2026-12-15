@@ -10,6 +10,8 @@ export interface StreamResolutionOptions {
   preferredAudio?: 'latino' | 'castellano' | 'ingles' | 'sub';
   preferredServer?: 'fast' | 'clean';
   codecPreference?: 'av1' | 'h264';
+  /** Asset IDs que ya fallaron en transporte y no deben repetirse en la cascada. */
+  excludeAssetIds?: string[];
 }
 
 export interface ResolvedStream {

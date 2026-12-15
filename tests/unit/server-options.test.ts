@@ -44,19 +44,32 @@ describe("opciones de calidad del reproductor", () => {
     ]);
   });
 
-  it("no duplica dos fuentes 1080p ni oculta una calidad 720p distinta", () => {
+  it("mantiene MP4 y HLS como opciones distintas aunque tengan la misma resolución", () => {
     const mp4 = stream({ quality: "1080p" });
     const hls1080 = stream({
       quality: "1080p",
       asset: { ...stream({}).asset, kind: "hls", src: "https://example.test/video.m3u8" },
     });
-    const hls720 = stream({
-      quality: "720p",
-      asset: { ...stream({}).asset, kind: "hls", src: "https://example.test/video-720.m3u8" },
+
+    expect(buildServerOptions("clean", mp4, "fast", hls1080)).toEqual([
+      { id: "clean", name: "1080p", badge: "MP4 Directo", description: "Directo desde el CDN, sin proxy" },
+      { id: "fast", name: "1080p", badge: "HLS", description: "Streaming por segmentos" },
+    ]);
+  });
+
+  it("no etiqueta una fuente con un formato distinto al modo solicitado", () => {
+    const hls = stream({
+      quality: "1080p",
+      asset: { ...stream({}).asset, kind: "hls", src: "https://example.test/video.m3u8" },
     });
 
-    expect(buildServerOptions("clean", mp4, "fast", hls1080).map((option) => option.name)).toEqual(["1080p"]);
-    expect(buildServerOptions("clean", mp4, "fast", hls720).map((option) => option.name)).toEqual(["1080p", "720p"]);
-    expect(buildServerOptions("clean", mp4, "fast", hls1080, "fast").map((option) => option.id)).toEqual(["fast"]);
+    expect(buildServerOptions("clean", hls, "fast", null)).toEqual([]);
+    expect(buildServerOptions("clean", null, "fast", hls)).toHaveLength(1);
+    expect(buildServerOptions("clean", null, "fast", hls)[0].id).toBe("fast");
+  });
+
+  it("toma la resolución declarada y no la inventa desde el nombre del proveedor", () => {
+    const mislabeled = stream({ quality: "720p", serverName: "HD (1080p)" });
+    expect(buildServerOptions("clean", mislabeled, "fast", null)[0].name).toBe("720p");
   });
 });

@@ -6,6 +6,7 @@ import { resolvePlayableStream, type ResolvedStream } from "./providers/stream-r
 import { isMalIdDubbedInSpanish, resolveMalId } from "./dub-catalog";
 import { withDirectPlayback } from "./direct-playback";
 import { buildServerOptions } from "./server-options";
+import { isStreamAvailable } from "./stream-availability";
 import type { CatalogSeries, Entitlement, PlaybackGrant, ServerOption } from "./types";
 
 /**
@@ -145,6 +146,12 @@ async function fetchFromVpsResolver(input: {
     if (res.ok) {
       const data = await res.json().catch(() => null);
       if (data && data.asset && data.asset.src) {
+        const expectedKind = input.preferredServer === "clean" ? "mp4" : input.preferredServer === "fast" ? "hls" : null;
+        if (expectedKind && data.asset.kind !== expectedKind) {
+          // Una respuesta cruzada no puede alimentar el botón de otro formato:
+          // permite que el resolver local busque una fuente del modo solicitado.
+          return { kind: "unavailable" };
+        }
         return { kind: "hit", stream: data as ResolvedStream };
       }
       if (data && data.notFound) {
@@ -177,14 +184,15 @@ async function resolveCachedStream(input: {
 }): Promise<ResolvedStream | null> {
   const key = `${input.anilistId}:${input.episodeNumber}:${input.preferredAudio ?? "sub"}:${input.preferredServer ?? "fast"}:${input.codecPreference ?? "av1"}`;
   const hit = getCachedStreamHit(key);
-  if (hit) return hit;
+  if (hit && await isStreamAvailable(hit.asset)) return hit;
+  if (hit) streamHitCache.delete(key);
 
   const existing = streamInFlight.get(key);
   if (existing) return existing;
 
   const task = (async () => {
     const vps = await fetchFromVpsResolver(input);
-    if (vps.kind === "hit") {
+    if (vps.kind === "hit" && await isStreamAvailable(vps.stream.asset)) {
       let best = vps.stream;
       // El microservicio de la VPS devuelve a veces el MP4 720p de MonosChinos aunque
       // AnimeAV1 tenga ese mismo episodio en MP4 1920x1080. Como los dos son MP4
