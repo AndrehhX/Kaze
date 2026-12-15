@@ -63,10 +63,30 @@ describe('reparto HLS entre Worker y VPS', () => {
     expect(lines.some((line) => line.startsWith(split.vpsBase))).toBe(false);
   });
 
-  it('usa el endpoint de la VPS y asigna 50/50 por defecto', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
+  it('por defecto mantiene todos los segmentos en el Worker y no consulta la VPS', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
     const base = 'https://resolver.orunei.sbs/api/stream/seg';
     const result = await buildSegmentSplit({ SEGMENT_SIGNING_KEY: 'test', VPS_SEGMENT_BASE: base }, playlist(4), 'https://test-streams.mux.dev/index.m3u8');
+    expect(result?.weights).toEqual({ worker: 100, vps: 0 });
+    expect(result?.vpsBase).toBe('');
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('ante un peso inválido también deja todos los segmentos en el Worker', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
+    const result = await buildSegmentSplit({
+      SEGMENT_SIGNING_KEY: 'test',
+      VPS_SEGMENT_BASE: 'https://resolver.orunei.sbs/api/stream/seg',
+      VPS_SEGMENT_WEIGHT: 'invalid',
+    }, playlist(4), 'https://test-streams.mux.dev/index.m3u8');
+    expect(result?.weights).toEqual({ worker: 100, vps: 0 });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('solo reparte a la VPS si se configura explícitamente', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
+    const base = 'https://resolver.orunei.sbs/api/stream/seg';
+    const result = await buildSegmentSplit({ SEGMENT_SIGNING_KEY: 'test', VPS_SEGMENT_BASE: base, VPS_SEGMENT_WEIGHT: '50' }, playlist(4), 'https://test-streams.mux.dev/index.m3u8');
     expect(result?.weights).toEqual({ worker: 50, vps: 50 });
     expect(result?.vpsBase).toBe(base);
     expect(getVpsSegmentBase({ VPS_SEGMENT_BASE: base })).toBe(base);
@@ -74,10 +94,11 @@ describe('reparto HLS entre Worker y VPS', () => {
     expect(getVpsSegmentBase({ VPS_SEGMENT_BASE: 'https://api.azurewebsites.net/api/stream/seg', VPS_SEGMENT_HOSTS: 'azurewebsites.net' })).toBe('');
   });
 
-  it('permite ajustar el peso de la VPS y peso inválido cae a 50', async () => {
-    vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
+  it('un peso de VPS fuera de rango también cae al Worker', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(new Response('ok', { status: 200 }));
     const result = await buildSegmentSplit({ SEGMENT_SIGNING_KEY: 'test', VPS_SEGMENT_BASE: 'https://resolver.orunei.sbs/api/stream/seg', VPS_SEGMENT_WEIGHT: '250' }, playlist(4), 'https://test-streams.mux.dev/index.m3u8');
-    expect(result?.weights).toEqual({ worker: 50, vps: 50 });
+    expect(result?.weights).toEqual({ worker: 100, vps: 0 });
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it.each(['https://myapp.azurewebsites.net/a.ts', 'https://media.example/a.ts'])('bloquea destinos Azure o configurados como backend: %s', async (target) => {

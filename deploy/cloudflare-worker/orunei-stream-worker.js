@@ -242,8 +242,10 @@ export async function buildSegmentSplit(env, content, baseUrl) {
   }
   const vpsBase = getVpsSegmentBase(env);
   const requestedWeightRaw = env.VPS_SEGMENT_WEIGHT;
-  const parsedWeight = requestedWeightRaw == null || String(requestedWeightRaw).trim() === '' ? 50 : Number(requestedWeightRaw);
-  const requestedVpsWeight = Number.isInteger(parsedWeight) && parsedWeight >= 0 && parsedWeight <= 100 ? parsedWeight : 50;
+  // Producción usa el Worker para todos los segmentos. La VPS solo entra si se
+  // configura explícitamente un peso mayor que cero para una migración controlada.
+  const parsedWeight = requestedWeightRaw == null || String(requestedWeightRaw).trim() === '' ? 0 : Number(requestedWeightRaw);
+  const requestedVpsWeight = Number.isInteger(parsedWeight) && parsedWeight >= 0 && parsedWeight <= 100 ? parsedWeight : 0;
   const vpsHealthy = requestedVpsWeight === 0 ? false : await vpsIsHealthy(vpsBase);
   if (!hosts.size) return null;
   const exp = Math.floor(Date.now() / 1000) + SPLIT_SIGNATURE_TTL;

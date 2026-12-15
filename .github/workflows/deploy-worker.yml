@@ -25,4 +25,4 @@ jobs:
         working-directory: deploy/cloudflare-worker
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PURGE_TOKEN }}
-        run: npx -y wrangler@4 deploy orunei-stream-worker.js --name orunei-stream --compatibility-date 2024-01-01 --keep-vars
+        run: npx -y wrangler@4 deploy orunei-stream-worker.js --name orunei-stream --compatibility-date 2024-01-01 --keep-vars --var VPS_SEGMENT_WEIGHT:0

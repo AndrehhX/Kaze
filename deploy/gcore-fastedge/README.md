@@ -2,7 +2,7 @@
 
 Borrador JavaScript para una función FastEdge aislada (alternativa principal, no requiere Rust ni `link.exe`). No está desplegado ni asociado a un recurso de producción. El handler consulta el host externo directamente; nunca llama a Azure ni a `resolver.orunei.sbs`.
 
-Esta función FastEdge queda como alternativa independiente para pruebas. El reparto local actual del Worker es **50 % Worker / 50 % VPS** mediante `VPS_SEGMENT_BASE` y `VPS_SEGMENT_WEIGHT`; no envía segmentos a FastEdge ni a Azure. No publiques FastEdge ni cambies el Worker a Gcore sin revisar primero límites, costes y la ruta de origen.
+Esta función FastEdge queda como alternativa independiente para pruebas. Producción entrega **100 % de los segmentos HLS desde el Worker de Cloudflare** y MP4 elegible va directo al CDN de origen. La ruta hacia la VPS solo se activa para rollback configurado explícitamente; no se envían segmentos a FastEdge ni a Azure. No publiques FastEdge ni cambies el Worker a Gcore sin revisar primero límites, costes y la ruta de origen.
 
 ## Requisitos y compilación JavaScript
 
