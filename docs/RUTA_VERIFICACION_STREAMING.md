@@ -89,3 +89,10 @@ El cierre incluye: commit, ejecuciones de Actions, pruebas ejecutadas, recorrido
 - Android ya no sustituye un episodio sin stream por un video de demostración ajeno; devuelve el error del servicio para que se pueda reintentar.
 - La publicación de APK, web y bundle del resolver usa Azure Run Command porque la VM Kaze es privada. La purga automática de Cloudflare requiere ampliar el alcance del token de CI; el dueño hizo manualmente la purga de esta publicación.
 - La consola de métricas queda fuera de este trabajo y sigue pausada.
+
+## Revisión de títulos clásicos solicitada el 15/12/2026
+
+- AniList identifica [`Kaiketsu Zorro`](https://anilist.co/anime/3010) como serie de 52 episodios, [`Natsu e no Tobira`](https://anilist.co/anime/2621) como película de un episodio y [`Kaze to Ki no Uta SANCTUS: Sei Naru Kana`](https://anilist.co/anime/1637) como OVA de un episodio. “La balada del viento y los árboles” corresponde al manga relacionado con este último; no es una serie animada con capítulos semanales.
+- El resolver integrado no encontró fuente para el episodio 1 de esos títulos en las consultas hechas: sub español limpio H.264, latino rápido/limpio H.264 y sub español rápido AV1. No se reporta resolución inventada ni se concluye que no exista una copia en otros catálogos.
+- La búsqueda del Worker encontró los tres títulos. Su endpoint de fuentes devolvió HTTP 403 para los tres y también para el título de control Jujutsu Kaisen; por tanto, la búsqueda funciona, pero el proveedor de fuentes del Worker está rechazando las consultas de forma general.
+- Como control, el resolver interno sí devolvió un MP4 real a 720p para Jujutsu Kaisen. La configuración de despliegue del Worker fija `VPS_SEGMENT_WEIGHT=0`, pero al no existir fuente resuelta para los clásicos no se pudo validar una reproducción suya a través del Worker.
