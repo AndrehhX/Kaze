@@ -121,6 +121,7 @@ class OruneiMediaProvider @Inject constructor(
 
     override val id = "orunei-streaming"
 
+    internal var av1CapabilityCheck: () -> Boolean = ::supportsAv1
     internal var sessionEndpoint = "https://www.orunei.sbs/api/playback/session"
     private val jsonMediaType = "application/json; charset=utf-8".toMediaType()
 
@@ -144,7 +145,7 @@ class OruneiMediaProvider @Inject constructor(
                 episodeId = episode.toString(),
                 preferredAudio = preferredAudio,
                 preferredServer = "clean",
-                codecPreference = if (supportsAv1()) "av1" else "h264",
+                codecPreference = if (av1CapabilityCheck()) "av1" else "h264",
             )
             val body = json.encodeToString(SessionPayload.serializer(), payload)
             val request = Request.Builder()

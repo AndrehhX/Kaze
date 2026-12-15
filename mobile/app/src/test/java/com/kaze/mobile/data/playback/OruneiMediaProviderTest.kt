@@ -25,6 +25,7 @@ class OruneiMediaProviderTest {
             json = Json { ignoreUnknownKeys = true },
         ).apply {
             sessionEndpoint = server.url("/api/playback/session").toString()
+            av1CapabilityCheck = { false }
         }
     }
 
