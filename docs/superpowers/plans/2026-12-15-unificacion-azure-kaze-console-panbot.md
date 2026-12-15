@@ -1,6 +1,6 @@
 # Plan de unificación: KAZE, Orunei Console y PanBot en Azure
 
-> Estado actualizado el 14/12/2026. No se han creado recursos ni cambiado DNS.
+> Estado actualizado el 14/12/2026. La infraestructura base ya está creada; DNS y el corte de tráfico siguen pendientes.
 
 ## Objetivo
 
@@ -14,10 +14,14 @@ Ejecutar KAZE, su resolver, Orunei Console y PanBot en una sola VM de Azure. Man
 - La prueba histórica de KAZE, resolver y bot en una VPS de 2 GiB dejó 958 MiB libres; Next.js alcanzó 208 MiB. Aún falta medir los cuatro procesos juntos en la VM de 4 GiB.
 - Orunei Console ya tiene backend Node, sesiones seguras, ejecuciones reales de GitHub, Analytics GraphQL de Cloudflare, DNS sin mostrar IPs de origen, edición de anuncios y respuestas controladas de PanBot. Costos Azure, Umami, métricas RUM y logs del sistema aún no están conectados.
 - La consola puede editar anuncios persistentes (modal/banner/tarjeta, vigencia y frecuencia) y KAZE lee ese feed por una ruta propia. PanBot muestra mensajes recientes y permite responder en canales autorizados; se queda desconectado si faltan credenciales.
-- PanBot está activo en la VM de 1 GiB. Azure Run Command mostró aproximadamente 510 MiB disponibles. El alias SSH `vps` resuelve pero falla con `Permission denied (publickey)`; no se pudo leer el `.env` del VPS desde este equipo.
+- PanBot sigue activo en su VM de 1 GiB para evitar dos instancias del bot. La conexión de administración disponible en este equipo es `vps-recovery`.
 - `Standard_B2als_v2` está disponible en North Central US; la cuota regional muestra 6 vCPU libres. Hay un grupo de Azure AI existente en esa región que no forma parte de este cambio y no se tocó.
 - Según el portal compartido por el dueño: crédito de estudiante restante **$99**, costo de diciembre **$0.84**, sin habilitar Pay-As-You-Go. El cómputo estimado de ~$27.45/mes cubre alrededor de 3.6 meses antes de cargos adicionales de disco/salida.
-- Cloudflare tiene registros proxied para `panel`, `resolver` y `www`; la raíz apunta a Vercel. `console.orunei.sbs` aún no tiene registro, y no existe un Tunnel. No se cambió nada.
+- La VM unificada `kaze-unified-vm` ya existe en `rg-kaze-unificado`, North Central US, `Standard_B2als_v2` (2 vCPU/4 GiB), disco Standard SSD de 32 GB y sin IP pública. La subnet tiene salida dinámica administrada por Azure; no se creó NAT Gateway.
+- También existen Key Vault `kzkazeunified20261214`, cuenta Storage `kzkazedeploy20261214` (LRS, contenedor privado `deployments`), VNet y NSG sin reglas de entrada personalizadas. La identidad administrada de la VM lee secretos y artefactos.
+- Redis, Caddy, sincronización de secretos y el resolver están instalados y activos. `/health` del resolver responde bien. El bundle actual de Caddy valida y enruta localmente KAZE, Console y resolver; el Tunnel aún no está configurado ni activo.
+- El entorno de KAZE, la clave de firma del resolver y el entorno/estado de PanBot se guardaron en Key Vault; el sincronizador del VM restaura secretos y solo repone archivos de estado de PanBot que todavía falten. PanBot no se ha iniciado en la VM nueva.
+- No se ha cambiado DNS, Worker ni caché de Cloudflare. Tampoco se retiró ni detuvo ningún recurso anterior.
 
 ## Arquitectura propuesta
 
@@ -58,14 +62,14 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 - [ ] Conectar Cost Management, Umami, métricas RUM, estado de Azure y logs del servidor.
 - [x] Añadir variables nombradas y documentación; ningún secreto ni IP va al repo.
 - [ ] Corregir workflows para un destino único: web, APK, archivos de versión y bot. Los secretos actuales todavía apuntan a VPS y PanBot separados.
-- [ ] Elegir y validar el mecanismo de despliegue sin IP pública ni SSH abierto. Los workflows actuales aún apuntan a la VPS.
+- [ ] Terminar el mecanismo de despliegue autenticado a Storage/VM y actualizar los workflows. Los workflows actuales aún apuntan a la VPS.
 
 ### 2. VM de destino y configuración
 
-- [ ] Crear la VM 4 GiB en North Central US sin IP pública y con disco educativo confirmado.
-- [ ] Instalar servicios con versiones fijas, usuarios separados, firewall cerrado, límites de memoria, copias y healthchecks.
-- [ ] Crear un túnel persistente y rutas para web, consola y resolver; el acceso SSH administrativo debe quedar privado.
-- [ ] Migrar estado de PanBot y los datos requeridos de KAZE/Redis mediante transferencia cifrada; no copiar secretos al artefacto ni a logs.
+- [x] Crear la VM 4 GiB en North Central US sin IP pública.
+- [x] Instalar usuarios separados, NSG sin entradas, límites de memoria, Redis, Caddy, resolver y healthcheck local. La configuración está preparada; faltan copias/retención y medir los cuatro procesos juntos.
+- [ ] Crear un túnel persistente y rutas para web, consola y resolver; validar el acceso administrativo privado.
+- [x] Guardar por Key Vault los secretos de runtime y el estado inicial de PanBot; el servicio de PanBot permanece apagado en la VM nueva hasta la prueba de corte.
 
 ### 3. Verificación antes de corte
 
@@ -85,10 +89,10 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 ## Bloqueos de acceso
 
 - GitHub y Azure CLI están autenticados en el equipo.
-- La clave local de Cloudflare permite consultar Analytics, DNS y la lista de Tunnels. No se probó ningún permiso de escritura ni se hizo cambio de zona.
-- Azure CLI está autenticado y Run Command permite diagnosticar PanBot. `ssh vps` falla por clave pública; por eso falta migrar de forma cifrada las variables runtime de KAZE desde `/opt/orunei-web/shared/.env`.
+- Cloudflare no se ha modificado: sin credencial de escritura validada no se crea el túnel ni se cambia DNS o caché.
+- Azure CLI está autenticado. Run Command confirmó servicios activos y configuración válida de Caddy. Las credenciales recuperadas se transfirieron directamente a Key Vault, nunca al repo ni a los artefactos.
 - El endpoint de inventario Cost Management no devolvió filas a la consulta CLI. Se conserva como referencia el saldo mostrado por el dueño y no se habilita Pay-As-You-Go.
-- No hacer el corte hasta recuperar el runtime de KAZE y validar un despliegue privado de punta a punta.
+- No hacer el corte hasta tener el flujo de artefactos, Tunnel y DNS listo, publicar la web/Console, probar todos los servicios juntos y validar el rollback.
 
 ## Trabajo completado en esta rama
 
@@ -97,7 +101,8 @@ KAZE Zilla/HLS ──► Cloudflare Worker ──► proveedor de medios
 - KAZE consulta los avisos por `/api/announcements`, con fallback al anuncio de Discord existente si la consola no está disponible. Se probó localmente que pausar el anuncio en la consola quita ese aviso de KAZE.
 - Se sustituyeron los paneles no conectados por estados explícitos; Azure Cost Management, Umami, rendimiento RUM y logs del sistema permanecen pendientes.
 - El despacho de web/APK está bloqueado en servidor por defecto porque los workflows todavía publican a los destinos antiguos. No se habilitará hasta validar el nuevo destino privado.
-- Pasan las 16 pruebas de consola, `typecheck` y `lint` (0 errores; 96 warnings preexistentes en el repo). Edge local comprobó consola y KAZE a 390 px y 1440 px, sin desbordamiento ni errores JS. No se desplegó ni se modificó ningún recurso externo.
+- Pasan las 16 pruebas de consola, `typecheck` y `lint` (0 errores; 96 warnings preexistentes en el repo). Edge local comprobó consola y KAZE a 390 px y 1440 px, sin desbordamiento ni errores JS.
+- En esta fase se crearon los recursos Azure del destino y se instaló la configuración base. El resolver quedó activo y saludable; Caddy valida el proxy local. Aún no están ejecutándose KAZE, Console ni PanBot en el destino nuevo. No se hizo ningún cambio de DNS, Worker ni caché.
 - Las consultas GraphQL devolvieron actividad real de zona e invocaciones del Worker; las métricas son independientes y muestran su periodo y fuente.
 
 ## Criterio de finalización

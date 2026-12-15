@@ -1,0 +1,28 @@
+[Unit]
+Description=KAZE stream resolver
+After=network-online.target redis-server.service orunei-secrets.service
+Requires=redis-server.service orunei-secrets.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=resolver
+Group=resolver
+WorkingDirectory=/opt/kaze-resolver
+Environment=NODE_ENV=production
+Environment=PORT=3001
+Environment=NODE_OPTIONS=--max-old-space-size=256
+ExecStart=/usr/bin/node server.js
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+MemoryHigh=400M
+MemoryMax=512M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/kaze-resolver
+
+[Install]
+WantedBy=multi-user.target

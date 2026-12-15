@@ -1,0 +1,12 @@
+{
+  "name": "kaze-resolver-service",
+  "version": "1.0.0",
+  "description": "High performance Redis cache & stream resolver service for Kaze",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "dependencies": {
+    "ioredis": "^5.4.1"
+  }
+}

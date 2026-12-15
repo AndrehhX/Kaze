@@ -1,0 +1,88 @@
+#!/usr/bin/env bash
+# Activa un artefacto standalone ya compilado en GitHub Actions.
+set -Eeuo pipefail
+
+REL="${1:?falta el nombre del release}"
+TGZ="${2:?falta la ruta del artefacto}"
+BASE=/opt/orunei-web
+DEST="$BASE/releases/$REL"
+
+if [[ ! "$REL" =~ ^[A-Za-z0-9._-]+$ || ! -f "$TGZ" || -e "$DEST" ]]; then
+  echo "El artefacto no existe o el release ya está instalado." >&2
+  exit 1
+fi
+
+python3 - "$TGZ" <<'PY'
+import pathlib
+import sys
+import tarfile
+
+archive_path = pathlib.Path(sys.argv[1])
+with tarfile.open(archive_path, "r:gz") as archive:
+    members = archive.getmembers()
+    if not members:
+        raise SystemExit("El artefacto está vacío.")
+    for member in members:
+        path = pathlib.PurePosixPath(member.name)
+        if path.is_absolute() or ".." in path.parts:
+            raise SystemExit("El artefacto contiene una ruta fuera del release.")
+        if member.issym() or member.islnk():
+            target = pathlib.PurePosixPath(member.linkname)
+            joined = path.parent.joinpath(target)
+            depth = 0
+            for part in joined.parts:
+                if part == "..":
+                    depth -= 1
+                elif part not in ("", ".", "/"):
+                    depth += 1
+                if depth < 0:
+                    raise SystemExit("El artefacto contiene un enlace fuera del release.")
+PY
+
+mkdir -p "$DEST" "$BASE/shared/cache" "$BASE/shared/downloads"
+tar -xzf "$TGZ" -C "$DEST" --no-same-owner
+test -f "$DEST/server.js"
+test -d "$DEST/.next/static"
+
+# La caché de Next se comparte entre releases. Conservamos cualquier caché que
+# ya venga en el artefacto con otro nombre, en vez de borrarla.
+if [[ -d "$DEST/.next/cache" ]]; then
+  mv "$DEST/.next/cache" "$DEST/.next/cache-build"
+fi
+ln -s "$BASE/shared/cache" "$DEST/.next/cache"
+chown -R orunei:orunei "$DEST"
+
+PREV=""
+if [[ -L "$BASE/current" ]]; then PREV="$(readlink -f "$BASE/current")"; fi
+if [[ -n "$PREV" && -d "$PREV/.next/static" ]]; then
+  cp -an "$PREV/.next/static/." "$DEST/.next/static/" || true
+fi
+
+ln -s "$DEST" "$BASE/.current-next"
+mv -Tf "$BASE/.current-next" "$BASE/current"
+if ! systemctl restart orunei-web; then
+  echo "No arrancó orunei-web con $REL." >&2
+  if [[ -n "$PREV" && -d "$PREV" ]]; then
+    ln -s "$PREV" "$BASE/.current-rollback"
+    mv -Tf "$BASE/.current-rollback" "$BASE/current"
+    systemctl restart orunei-web || true
+  fi
+  exit 1
+fi
+
+for _ in $(seq 1 40); do
+  if curl -fsS -o /dev/null --max-time 3 http://127.0.0.1:3000/robots.txt; then
+    echo "Release activo y healthcheck correcto: $REL"
+    exit 0
+  fi
+  sleep 1
+done
+
+echo "El healthcheck falló para $REL; se conserva el release para diagnóstico." >&2
+journalctl -u orunei-web -n 30 --no-pager >&2 || true
+if [[ -n "$PREV" && -d "$PREV" ]]; then
+  ln -s "$PREV" "$BASE/.current-rollback"
+  mv -Tf "$BASE/.current-rollback" "$BASE/current"
+  systemctl restart orunei-web
+fi
+exit 1

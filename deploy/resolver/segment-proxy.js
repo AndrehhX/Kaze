@@ -12,9 +12,19 @@
  * Se instala en /opt/kaze-resolver/segment-proxy.js y lo usa server.js en /api/stream/seg.
  */
 const crypto = require('crypto');
+const fs = require('fs');
 const { Readable } = require('stream');
 
-const SECRET = process.env.SEGMENT_SIGNING_KEY || '';
+function loadSigningSecret() {
+  if (process.env.SEGMENT_SIGNING_KEY) return process.env.SEGMENT_SIGNING_KEY;
+  try {
+    return fs.readFileSync(process.env.SEGMENT_SIGNING_KEY_FILE || '/opt/kaze-resolver/.segment-key', 'utf8').trim();
+  } catch {
+    return '';
+  }
+}
+
+const SECRET = loadSigningSecret();
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const ALLOWED_CDN_DOMAINS = [

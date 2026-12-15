@@ -1,0 +1,28 @@
+[Unit]
+Description=Orunei Console
+After=network-online.target orunei-secrets.service
+Requires=orunei-secrets.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=orunei-console
+Group=orunei-console
+WorkingDirectory=/opt/orunei-console/current
+EnvironmentFile=/etc/orunei/console.env
+Environment=NODE_ENV=production
+Environment=ORUNEI_DATA_DIR=/var/lib/orunei-console
+ExecStart=/usr/bin/node server.mjs
+Restart=always
+RestartSec=3
+TimeoutStopSec=10
+MemoryHigh=320M
+MemoryMax=400M
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/orunei-console /var/lib/orunei-console
+
+[Install]
+WantedBy=multi-user.target
