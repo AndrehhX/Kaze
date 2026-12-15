@@ -11,7 +11,8 @@ User=panbot
 Group=panbot
 WorkingDirectory=/opt/panbot
 Environment=NODE_ENV=production
-# B2ats_v2 tiene 8 GB; límite prudente por si el canvas o la voz se desmadran.
+# B2ats_v2 tiene 1 GiB de RAM total; este límite es solo para el heap de V8.
+# Vigilar RSS y swap: la memoria nativa de canvas/voz no entra en este límite.
 Environment=NODE_OPTIONS=--max-old-space-size=1024
 # Los secretos los lee el propio Node de /opt/panbot/.env (process.loadEnvFile),
 # así no dependemos del parseo de systemd.

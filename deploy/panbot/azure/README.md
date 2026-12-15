@@ -17,7 +17,7 @@ cd crunchy\deploy\panbot\azure
 .\create-vm.ps1
 ```
 
-Por defecto: **Standard_B2ats_v2** (2 vCPU / 8 GB), Ubuntu 24.04, disco Premium
+Por defecto: **Standard_B2ats_v2** (2 vCPU / 1 GiB), Ubuntu 24.04, disco Premium
 de 64 GB, región `chilecentral`, zona 2. Ese tamaño es el que entra en las
 **750 h/mes gratuitas** de Azure for Students, y el disco de 64 GB entra en los
 2×64 GB gratis.
@@ -36,12 +36,11 @@ Si cambias de red (o usas Cloudflare WARP y te cambia la IP):
 .\allow-my-ip.ps1
 ```
 
-Si la suscripción no cubriera esas 750 h, la VM costaría ~60 $/mes y habría que
-bajarla a `Standard_B1s` (~8-10 $/mes):
-
-```powershell
-az vm resize -g rg-panbot -n panbot-vm --size Standard_B1s
-```
+La tarifa pública consultada para `Standard_B2ats_v2` en Chile Central ronda
+**9,64 $/mes** (730 h, Linux), antes de impuestos o descuentos. Las 750 h de la
+oferta cubren una VM encendida todo el mes; confirma el consumo en Cost Analysis.
+No cambies automáticamente a `Standard_B1s`: verifica primero el precio y la
+disponibilidad en la suscripción, porque también tiene 1 GiB.
 
 ## 2. Copiar el código
 
@@ -131,6 +130,9 @@ la VM, súbelos a Blob con `azcopy` o desde tu PC con `scp`.
   salida.
 - **Node 22**: lo instala `cloud-init.yaml`, junto con `build-essential` y 2 GB
   de swap.
-- **Coste aproximado**: con las 750 h de B2ats_v2 y el disco de 64 GB, lo único
-  que se paga es la IP pública (~3,6 $/mes) y el egress por encima de 15 GB.
+- **Coste aproximado**: si la cuota de 750 h cubre la VM y el disco Premium P6
+  de 64 GB entra en la asignación educativa, el cargo principal restante es la
+  IP pública estándar (~3,65 $/mes). Azure publica los primeros 100 GB/mes de
+  salida a Internet como gratuitos; el exceso depende de la región. Revisa el
+  consumo real en Cost Analysis antes de estimar la factura.
 - **El MCP de Discord** (`/opt/panbot-mcp`) es aparte; no se mueve con este kit.

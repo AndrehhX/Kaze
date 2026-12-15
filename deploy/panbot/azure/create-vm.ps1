@@ -5,7 +5,7 @@
 #   .\create-vm.ps1
 #   .\create-vm.ps1 -Location chilecentral -Zone 2 -Size Standard_B2ats_v2
 #
-# Standard_B2ats_v2 (2 vCPU / 8 GB) entra en las 750 h/mes gratuitas de Azure
+# Standard_B2ats_v2 (2 vCPU / 1 GiB) entra en las 750 h/mes gratuitas de Azure
 # for Students. Ojo: no existe en todas las regiones y la suscripción tiene la
 # política "Allowed resource deployment regions", que solo permite:
 #   canadacentral, brazilsouth, northcentralus, chilecentral, francecentral
