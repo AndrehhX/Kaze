@@ -21,10 +21,14 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.kaze.mobile.MainActivity
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
+import org.junit.rules.RuleChain
+import org.junit.rules.TestRule
+import org.junit.runner.Description
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
+import org.junit.runners.model.Statement
 import java.io.File
 
 /**
@@ -35,59 +39,67 @@ import java.io.File
 @Config(sdk = [34], qualifiers = "w411dp-h891dp-xxhdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class ScreenshotCapture {
-    @get:Rule val rule = createAndroidComposeRule<MainActivity>()
+    private val composeRule = createAndroidComposeRule<MainActivity>()
+    private val optInRule = TestRule { base, _: Description ->
+        object : Statement() {
+            override fun evaluate() {
+                assumeTrue(System.getProperty("kaze.screenshots") == "true")
+                base.evaluate()
+            }
+        }
+    }
+    @get:Rule val rules: TestRule = RuleChain.outerRule(optInRule).around(composeRule)
 
     private val outDir = File(System.getProperty("kaze.screenshotDir") ?: "build/screenshots")
 
     private fun waitFor(text: String, timeout: Long = 45_000) =
-        rule.waitUntil(timeout) { rule.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.waitUntil(timeout) { composeRule.onAllNodesWithText(text, substring = true, ignoreCase = true).fetchSemanticsNodes().isNotEmpty() }
 
     private fun shot(name: String) {
-        rule.waitForIdle()
+        composeRule.waitForIdle()
         Thread.sleep(2_500) // let Coil finish decoding posters
-        rule.waitForIdle()
+        composeRule.waitForIdle()
         outDir.mkdirs()
-        val view = rule.activity.window.decorView
+        val view = composeRule.activity.window.decorView
         val bmp = Bitmap.createBitmap(view.width, view.height, Bitmap.Config.ARGB_8888)
-        rule.runOnUiThread { view.draw(android.graphics.Canvas(bmp)) }
+        composeRule.runOnUiThread { view.draw(android.graphics.Canvas(bmp)) }
         File(outDir, "$name.png").outputStream().use { bmp.compress(Bitmap.CompressFormat.PNG, 90, it) }
     }
 
     private fun enter(themeLabel: String) {
         waitFor("Tu universo de anime")
         shot("00_onboarding_welcome")
-        rule.onNodeWithText("Continuar", ignoreCase = true).performClick()
+        composeRule.onNodeWithText("Continuar", ignoreCase = true).performClick()
         waitFor("Elige tu estilo visual")
-        rule.onAllNodes(hasContentDescription(themeLabel, substring = true)).onFirst().performClick()
+        composeRule.onAllNodes(hasContentDescription(themeLabel, substring = true)).onFirst().performClick()
         shot("01_onboarding_themes")
-        rule.onNodeWithText("Continuar", ignoreCase = true).performClick()
+        composeRule.onNodeWithText("Continuar", ignoreCase = true).performClick()
         waitFor("¿Qué te apasiona ver?")
-        rule.onNodeWithText("Entrar a KAZE", ignoreCase = true).performClick()
+        composeRule.onNodeWithText("Entrar a KAZE", ignoreCase = true).performClick()
         waitFor("#1 TRENDING", 60_000)
     }
 
     private fun journey(theme: String, label: String) {
-        assumeTrue(System.getProperty("kaze.screenshots") == "true")
         enter(label)
         shot("${theme}_home_hero")
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(3)
+        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToIndex(3)
         shot("${theme}_home_rails")
-        rule.onNodeWithText("Explorar").performClick()
+        composeRule.onNodeWithText("Explorar").performClick()
         waitFor("Encuentra tu próxima obsesión")
         shot("${theme}_discover")
-        rule.onNodeWithText("Buscar entre más de 20,000 animes").performClick()
-        rule.onNodeWithContentDescription("Buscar anime").performTextInput("Frieren")
-        rule.onNodeWithContentDescription("Buscar anime").performImeAction()
-        rule.waitUntil(45_000) { rule.onAllNodes(hasContentDescription("Frieren", substring = true)).fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("Buscar entre más de 20,000 animes").performClick()
+        composeRule.onNodeWithContentDescription("Buscar anime").performTextInput("Frieren")
+        composeRule.onNodeWithContentDescription("Buscar anime").performImeAction()
+        composeRule.waitUntil(45_000) { composeRule.onAllNodes(hasContentDescription("Frieren", substring = true)).fetchSemanticsNodes().isNotEmpty() }
         shot("${theme}_search")
-        rule.onAllNodes(hasContentDescription("Frieren", substring = true)).onFirst().performClick()
+        composeRule.onAllNodes(hasContentDescription("Frieren", substring = true)).onFirst().performClick()
         waitFor("Empezar a ver", 60_000)
         shot("${theme}_detail")
-        rule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Personajes", ignoreCase = true))
+        composeRule.onAllNodes(hasScrollToNodeAction()).onFirst().performScrollToNode(hasText("Personajes", ignoreCase = true))
         shot("${theme}_detail_characters")
-        rule.onNodeWithContentDescription("Atrás", substring = true).performClick()
-        rule.onNodeWithContentDescription("Atrás", substring = true).performClick()
-        rule.onNodeWithText("Perfil").performClick()
+        composeRule.onNodeWithContentDescription("Atrás", substring = true).performClick()
+        composeRule.onNodeWithContentDescription("Atrás", substring = true).performClick()
+        composeRule.onNodeWithText("Perfil").performClick()
         waitFor("Invitado")
         shot("${theme}_profile")
     }
