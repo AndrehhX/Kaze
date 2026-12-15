@@ -86,7 +86,7 @@ android {
                 test.systemProperty("kaze.screenshots", (project.findProperty("kaze.screenshots") ?: "false").toString())
                 test.systemProperty("kaze.screenshotDir", layout.buildDirectory.dir("screenshots").get().asFile.absolutePath)
                 if (project.findProperty("kaze.screenshots") != "true") {
-                    test.filter { excludeTestsMatching("com.kaze.mobile.ui.ScreenshotCapture") }
+                    test.exclude("**/ScreenshotCapture.class")
                 }
             }
         }
