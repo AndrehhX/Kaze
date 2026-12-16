@@ -99,9 +99,9 @@ jobs:
       - name: Activar en la VM privada de Azure
         run: |
           SCRIPT=$(cat <<EOF
-          set -Eeuo pipefail
+          set -eu
           TOKEN_JSON=\$(curl -fsS -H 'Metadata:true' 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F')
-          TOKEN=\$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<<"\$TOKEN_JSON")
+          TOKEN=\$(printf '%s' "\$TOKEN_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
           ARTIFACT=/tmp/orunei-web-${RELEASE}.tgz
           curl -fsS -H "Authorization: Bearer \$TOKEN" -H 'x-ms-version: 2023-11-03' "https://kzkazedeploy20261214.blob.core.windows.net/deployments/${BLOB}" -o "\$ARTIFACT"
           /usr/local/sbin/orunei-activate-web-release '${RELEASE}' "\$ARTIFACT"
