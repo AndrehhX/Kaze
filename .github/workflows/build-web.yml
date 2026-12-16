@@ -82,41 +82,48 @@ jobs:
           APP_SECRET=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.password')
           TENANT_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.tenant')
           az login --service-principal -u "$APP_ID" -p "$APP_SECRET" --tenant "$TENANT_ID"
-      - name: Abrir SSH temporal para este runner
+      - name: Publicar artefacto en Blob Storage privado
         run: |
-          IP=$(curl -fsS https://api.ipify.org)
-          az network nsg rule create \
-            --resource-group rg-kaze-unificado \
-            --nsg-name nsg-kaze-unificado \
-            --name gh-actions-web-deploy \
-            --priority 100 \
-            --access Allow \
-            --protocol Tcp \
-            --direction Inbound \
-            --source-address-prefixes "$IP/32" \
-            --destination-port-ranges 22 \
+          RELEASE="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          BLOB="releases/orunei-web-${RELEASE}.tgz"
+          echo "RELEASE=$RELEASE" >> "$GITHUB_ENV"
+          echo "BLOB=$BLOB" >> "$GITHUB_ENV"
+          az storage blob upload \
+            --account-name kzkazedeploy20261214 \
+            --container-name deployments \
+            --name "$BLOB" \
+            --file dist/orunei-web.tgz \
+            --auth-mode login \
+            --overwrite true \
             --output none
-          sleep 10
-      - name: Subir y activar en la VM unificada de Azure
-        env:
-          KAZE_VM_SSH_KEY: ${{ secrets.KAZE_UNIFIED_SSH_KEY }}
+      - name: Activar en la VM privada de Azure
         run: |
-          RELEASE=$(date +%Y%m%d-%H%M%S)
-          VM_HOST=$(az vm show --show-details --resource-group rg-kaze-unificado --name kaze-unified-vm --query publicIps -o tsv)
-          mkdir -p ~/.ssh
-          printf '%s\n' "$KAZE_VM_SSH_KEY" > ~/.ssh/id_key
-          chmod 600 ~/.ssh/id_key
-          scp -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new dist/orunei-web.tgz "kazeadmin@$VM_HOST:/tmp/orunei-web-$RELEASE.tgz"
-          ssh -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new "kazeadmin@$VM_HOST" "/opt/orunei-web/bin/activate-release.sh $RELEASE /tmp/orunei-web-$RELEASE.tgz"
-      - name: Cerrar SSH temporal del NSG
-        if: always()
-        run: az network nsg rule delete --resource-group rg-kaze-unificado --nsg-name nsg-kaze-unificado --name gh-actions-web-deploy --output none || true
+          SCRIPT=$(cat <<EOF
+          set -Eeuo pipefail
+          TOKEN_JSON=\$(curl -fsS -H 'Metadata:true' 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F')
+          TOKEN=\$(python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])' <<<"\$TOKEN_JSON")
+          ARTIFACT=/tmp/orunei-web-${RELEASE}.tgz
+          curl -fsS -H "Authorization: Bearer \$TOKEN" -H 'x-ms-version: 2023-11-03' "https://kzkazedeploy20261214.blob.core.windows.net/deployments/${BLOB}" -o "\$ARTIFACT"
+          /usr/local/sbin/orunei-activate-web-release '${RELEASE}' "\$ARTIFACT"
+          EOF
+          )
+          OUTPUT=$(az vm run-command invoke \
+            --resource-group rg-kaze-unificado \
+            --name kaze-unified-vm \
+            --command-id RunShellScript \
+            --scripts "$SCRIPT" \
+            --query 'value[].message' \
+            -o tsv)
+          printf '%s\n' "$OUTPUT"
+          grep -F "Release activo y healthcheck correcto: $RELEASE" <<< "$OUTPUT"
       - name: Purgar caché de Cloudflare (si hay token)
         env:
           CF_PURGE_TOKEN: ${{ secrets.CF_PURGE_TOKEN }}
           CF_ZONE_ID: ef54c9f98805bd8d6d0dc1f414fc88fd
         run: |
           if [ -z "$CF_PURGE_TOKEN" ]; then echo "Sin token de Cloudflare; se omite la purga."; exit 0; fi
-          curl -sS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
+          RESPONSE=$(curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
             -H "Authorization: Bearer $CF_PURGE_TOKEN" -H "Content-Type: application/json" \
-            -d '{"purge_everything":true}' | head -c 300; echo
+            -d '{"purge_everything":true}')
+          echo "$RESPONSE" | jq -e '.success == true' >/dev/null
+          echo "Caché de Cloudflare purgada."
