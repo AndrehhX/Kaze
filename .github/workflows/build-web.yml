@@ -16,7 +16,7 @@ on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: 'Desplegar a la VPS tras compilar'
+        description: 'Desplegar a la VM unificada de Azure tras compilar'
         required: true
         type: boolean
         default: true
@@ -74,18 +74,43 @@ jobs:
         with:
           name: orunei-web
           path: dist
-      - name: Subir y activar en la VPS
+      - name: Iniciar sesión en Azure
         env:
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          APP_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.appId')
+          APP_SECRET=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.password')
+          TENANT_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.tenant')
+          az login --service-principal -u "$APP_ID" -p "$APP_SECRET" --tenant "$TENANT_ID"
+      - name: Abrir SSH temporal para este runner
+        run: |
+          IP=$(curl -fsS https://api.ipify.org)
+          az network nsg rule create \
+            --resource-group rg-kaze-unificado \
+            --nsg-name nsg-kaze-unificado \
+            --name gh-actions-web-deploy \
+            --priority 100 \
+            --access Allow \
+            --protocol Tcp \
+            --direction Inbound \
+            --source-address-prefixes "$IP/32" \
+            --destination-port-ranges 22 \
+            --output none
+          sleep 10
+      - name: Subir y activar en la VM unificada de Azure
+        env:
+          KAZE_VM_SSH_KEY: ${{ secrets.KAZE_UNIFIED_SSH_KEY }}
         run: |
           RELEASE=$(date +%Y%m%d-%H%M%S)
+          VM_HOST=$(az vm show --show-details --resource-group rg-kaze-unificado --name kaze-unified-vm --query publicIps -o tsv)
           mkdir -p ~/.ssh
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_key
+          printf '%s\n' "$KAZE_VM_SSH_KEY" > ~/.ssh/id_key
           chmod 600 ~/.ssh/id_key
-          scp -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new dist/orunei-web.tgz "$VPS_USER@$VPS_HOST:/tmp/orunei-web-$RELEASE.tgz"
-          ssh -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new "$VPS_USER@$VPS_HOST" "/opt/orunei-web/bin/activate-release.sh $RELEASE /tmp/orunei-web-$RELEASE.tgz"
+          scp -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new dist/orunei-web.tgz "kazeadmin@$VM_HOST:/tmp/orunei-web-$RELEASE.tgz"
+          ssh -i ~/.ssh/id_key -o StrictHostKeyChecking=accept-new "kazeadmin@$VM_HOST" "/opt/orunei-web/bin/activate-release.sh $RELEASE /tmp/orunei-web-$RELEASE.tgz"
+      - name: Cerrar SSH temporal del NSG
+        if: always()
+        run: az network nsg rule delete --resource-group rg-kaze-unificado --nsg-name nsg-kaze-unificado --name gh-actions-web-deploy --output none || true
       - name: Purgar caché de Cloudflare (si hay token)
         env:
           CF_PURGE_TOKEN: ${{ secrets.CF_PURGE_TOKEN }}

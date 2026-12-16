@@ -6,7 +6,7 @@
 
 | Workflow | Archivo | Cuándo corre | Qué hace |
 | --- | --- | --- | --- |
-| **Build web (Orunei)** | `.github/workflows/build-web.yml` | Push a `main` (solo rutas de la web) → compila y deja artefacto. Manual con `deploy=true` → además despliega | `npm ci` + `next build` (Node 22) → paquete standalone → (deploy) copia a la VPS, activa el release y purga Cloudflare |
+| **Build web (Orunei)** | `.github/workflows/build-web.yml` | Push a `main` (solo rutas de la web) → compila y deja artefacto. Manual con `deploy=true` → además despliega | `npm ci` + `next build` (Node 22) → paquete standalone → (deploy) abre SSH temporal en el NSG de Azure, activa el release en `kaze-unified-vm` y purga Cloudflare |
 | **Build APK (KAZE)** | `.github/workflows/build-apk.yml` | Solo manual (`workflow_dispatch`) | Gradle `assembleRelease` (JDK 17) y, si `deploy=true`, publica APK + `app-version.json` en la VPS y copia el JSON a PanBot (Azure) |
 | **CI** (existente) | `.github/workflows/ci.yml` | Push a `main` | Typecheck, lint y tests. No produce releases |
 
@@ -15,7 +15,7 @@ Validado el 8/12/2026: build web verde (4m05s) con despliegue real a la VPS veri
 ## Web (`Build web`)
 
 - **Compila** en cada push a `main` cuando cambian `src/**`, `public/**`, `package.json`, `package-lock.json`, `next.config.ts`, `tsconfig.json`, configuración de estilos o el propio workflow. El artefacto `orunei-web.tgz` queda 7 días.
-- **Despliega** solo si se lanza a mano con `deploy=true`: descarga el artefacto, lo sube por SSH a la VPS y ejecuta el mismo `/opt/orunei-web/bin/activate-release.sh` de siempre (con rollback automático al release anterior si no arranca), y purga la caché de Cloudflare si hay token cargado.
+- **Despliega** solo si se lanza a mano con `deploy=true`: descarga el artefacto, abre SSH en `nsg-kaze-unificado` únicamente para la IP del runner, lo sube a `kaze-unified-vm` (`rg-kaze-unificado`) y ejecuta `/opt/orunei-web/bin/activate-release.sh` (con rollback automático si el release no arranca). Al final cierra la regla temporal y purga Cloudflare si el token está cargado.
 - El paso de compilación **reintenta hasta 3 veces con 75 s de espera**: el prerender pega a AniList y su rate limit por IP (~90 pet/min) es la causa habitual de fallos (`AniList rate limit reached` al prerenderizar `/seasonal` o `/`). Si aun así falla, re-lanza el workflow (otro runner = otra IP).
 - Las variables `NEXT_PUBLIC_*` se escriben tal cual en `.env.production.local` desde el secreto `ENV_PRODUCTION_LOCAL` (solo líneas `NEXT_PUBLIC_*`).
 
@@ -35,6 +35,7 @@ En *Settings → Secrets and variables → Actions* del repo:
 | --- | --- | --- |
 | `VPS_SSH_KEY` | Secreto | Contenido de `~/.ssh/vps_orunei` |
 | `VPS_HOST`, `VPS_USER` | Secretos | `HostName`/`User` del alias `vps` en tu `~/.ssh/config` |
+| `KAZE_UNIFIED_SSH_KEY` | Secreto | Llave `~/.ssh/kaze-unified-ncus`, autorizada en `kaze-unified-vm` para `kazeadmin` |
 | `PANBOT_SSH_KEY`, `PANBOT_HOST`, `PANBOT_USER` | Secretos | Igual, del alias `panbot-azure` |
 | `KEYSTORE_BASE64` | Secreto | Keystore de firma en base64 (vive fuera del repo) |
 | `KAZE_KEYSTORE_PASSWORD`, `KAZE_KEY_ALIAS`, `KAZE_KEY_PASSWORD` | Secretos | `mobile/local.properties` |
