@@ -2,6 +2,7 @@
 
 import os
 import re
+import struct
 import subprocess
 import sys
 import time
@@ -82,23 +83,42 @@ def record_launch():
 def analytics_switch():
     label = find(("Estadísticas anónimas",))
     _, top, _, bottom = bounds(label)
-    center = (top + bottom) // 2
-    for node in ui_nodes():
-        if node.get("checkable") == "true":
-            _, start, _, end = bounds(node)
-            if start <= center <= end:
-                return node
-    raise AssertionError("No se pudo comprobar el interruptor de estadísticas")
+    # El texto se alinea arriba con la descripción; el interruptor se centra en toda la fila.
+    switches = [(node, bounds(node)) for node in ui_nodes() if node.get("checkable") == "true"]
+    matching = [(node, start) for node, (_, start, _, end) in switches
+                if start <= bottom + (bottom - top) and end >= top]
+    return min(matching, key=lambda match: abs(match[1] - top))[0] if matching else None
+
+
+def analytics_track_active():
+    # Algunos builds de Compose sólo exponen la fila. La pista activa es violeta
+    # en el tema Midnight Neon de esta instalación limpia.
+    _, top, _, bottom = bounds(find(("Estadísticas anónimas",)))
+    screen = adb("exec-out", "screencap", capture=True)
+    width, height, pixel_format = struct.unpack_from("<III", screen)
+    header = len(screen) - width * height * 4
+    assert pixel_format in (1, 2) and header in (12, 16), "Formato de captura inesperado"
+    violet = 0
+    for y in range(top, min(height, bottom + 2 * (bottom - top)), 4):
+        for x in range(int(width * 0.79), int(width * 0.91), 4):
+            index = header + (y * width + x) * 4
+            red, green, blue = screen[index:index + 3]
+            violet += red > 110 and blue > 155 and blue - green > 55 and red - green > 30
+    return violet > 35
 
 
 def disable_analytics():
     tap("Más opciones")
     switch = analytics_switch()
-    if switch.get("checked") == "true":
-        tap_node(switch)
-    assert analytics_switch().get("checked") == "false", "Las estadísticas siguen activadas"
-    tap("Atrás")
-    tap("Ajustes")
+    if switch is not None:
+        if switch.get("checked") == "true":
+            tap_node(switch)
+        assert analytics_switch().get("checked") == "false", "Las estadísticas siguen activadas"
+    else:
+        assert analytics_track_active(), "No se identificó la pista violeta de estadísticas"
+        tap("Estadísticas anónimas")
+        assert not analytics_track_active(), "Las estadísticas siguen activadas"
+    print("Estadísticas anónimas desactivadas antes de habilitar la red.")
 
 
 def verify_google_browser(google):
@@ -145,7 +165,7 @@ def verify_roulette():
     print("La Ruleta completó el sorteo con el catálogo público de AniList.")
 
 
-def verify():
+def start_guest():
     adb("shell", "cmd", "uimode", "night", "yes")
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
     launch()
@@ -153,6 +173,25 @@ def verify():
         tap("Continuar")
     tap("Entrar a KAZE", "Omitir")
     find(("Inicio",))
+
+
+def verify_live_paths():
+    start_guest()
+    tap("Perfil")
+    tap("Ajustes")
+    disable_analytics()
+    tap("Atrás")
+    tap("Inicio")
+    tap("Notificaciones")
+    tap("Iniciar sesión")
+    google = find(("Continuar con Google",))
+    screenshot("06-acceso-google")
+    verify_google_browser(google)
+    verify_roulette()
+
+
+def verify():
+    start_guest()
     record_launch()
     find(("Inicio",))
     find(("Sin conexión",))
@@ -169,8 +208,6 @@ def verify():
     tap("Ajustes")
     find(("Notificaciones",))
     screenshot("04-ajustes")
-    if VERIFY_LIVE:
-        disable_analytics()
     tap("Notificaciones")
     find(("Avisos apagados en Android",))
     tap("Activar")
@@ -189,13 +226,15 @@ def verify():
     screenshot("06-acceso-google")
     print("Verificados el arranque, el perfil de invitado, ajustes, el permiso de Android, "
           "la aparición y apertura del aviso de prueba y el acceso visible a Google.")
-    if VERIFY_LIVE:
-        verify_google_browser(google)
-        verify_roulette()
 
 
 try:
-    verify()
+    if VERIFY_LIVE:
+        verify_live_paths()
+    else:
+        verify()
 except (AssertionError, subprocess.SubprocessError, ET.ParseError):
     screenshot("error")
+    adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True)
+    adb("pull", "/sdcard/kaze-window.xml", str(EVIDENCE / "error.xml"))
     raise
