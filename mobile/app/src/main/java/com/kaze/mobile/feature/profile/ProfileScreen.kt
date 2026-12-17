@@ -56,6 +56,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material3.Icon
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -288,13 +289,8 @@ internal fun EditorialProfileHero(
     val ambient = LocalAmbientEffects.current
     val largeText = LocalDensity.current.fontScale > 1.3f
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val height = when {
-            maxWidth >= 520.dp -> 328.dp
-            id.isGuest && art.isNullOrBlank() -> 232.dp
-            else -> 278.dp
-        }
+        val height = if (maxWidth >= 520.dp) 312.dp else if (art.isNullOrBlank()) 220.dp else 262.dp
         val stackedIdentity = largeText || maxWidth < 320.dp
-        val panelShape = RoundedCornerShape(24.dp)
         Box(
             Modifier.fillMaxWidth().height(height)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -305,12 +301,12 @@ internal fun EditorialProfileHero(
                         drawRect(fade, blendMode = BlendMode.DstIn)
                     }
                 }
-                .background(c.surface)
+                .background(Brush.verticalGradient(listOf(c.surfaceHigh, c.background)))
                 .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.16f else 0.44f) else Modifier),
         ) {
             if (!art.isNullOrBlank()) AnimeImage(art, null, Modifier.fillMaxSize(), placeholderColor = c.surface)
             else if (ambient) KazeWindMark(
-                Modifier.align(Alignment.TopEnd).offset(x = 44.dp, y = (-24).dp).size(232.dp).alpha(0.46f),
+                Modifier.align(Alignment.TopEnd).offset(x = 34.dp, y = (-32).dp).size(206.dp).alpha(0.20f),
             )
             Box(Modifier.fillMaxSize().kazeAmbientLight(tint, if (c.isLight) 0.16f else 0.36f, centerX = 1f))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
@@ -321,24 +317,23 @@ internal fun EditorialProfileHero(
             )))
         }
         Column(
-            Modifier.fillMaxWidth().padding(start = 20.dp, top = height - 102.dp, end = 20.dp, bottom = 6.dp)
-                .staggeredReveal(0)
-                .kazeGlass(panelShape, tint)
-                .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.08f else 0.17f) else Modifier)
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            Modifier.fillMaxWidth().padding(start = 24.dp, top = height - 112.dp, end = 24.dp, bottom = 14.dp)
+                .staggeredReveal(0),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            val avatar = Modifier.size(86.dp).border(2.dp, tint, CircleShape).padding(4.dp)
             if (stackedIdentity) {
-                ProfileAvatar(id, Modifier.size(76.dp).border(2.dp, tint, CircleShape), large = true)
+                ProfileAvatar(id, avatar, large = true)
                 ProfileIdentityText(id)
             } else Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                ProfileAvatar(id, Modifier.size(76.dp).border(2.dp, tint, CircleShape), large = true)
+                ProfileAvatar(id, avatar, large = true)
                 ProfileIdentityText(id, Modifier.weight(1f))
             }
             if (id.bio.isNotBlank()) Text(id.bio, style = Kaze.type.body, color = c.textMuted)
+            HorizontalDivider(color = c.outline)
         }
         actions()
     }
@@ -348,7 +343,7 @@ internal fun EditorialProfileHero(
 private fun ProfileIdentityText(id: ProfileIdentity, modifier: Modifier = Modifier) {
     val c = Kaze.colors
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(id.displayName, style = Kaze.type.headline, color = c.text, modifier = Modifier.semantics { heading() })
+        Text(id.displayName, style = Kaze.type.display, color = c.text, modifier = Modifier.semantics { heading() })
         val username = id.username?.takeIf { it.isNotBlank() }
         if (username != null) Text("@$username", style = Kaze.type.bodySmall, color = c.textMuted)
         else if (id.isGuest) Text("Perfil de invitado", style = Kaze.type.bodySmall, color = c.textMuted)
@@ -384,27 +379,33 @@ private fun ProfileNumbers(library: List<LibraryEntry>?, favoriteCount: Int, tin
                 .map { value -> format.format(value) }
         }
     }
-    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(
+        Modifier.fillMaxWidth().padding(horizontal = 24.dp, vertical = 10.dp)
+            .kazeGlass(RoundedCornerShape(22.dp), tint)
+            .staggeredReveal(1),
+    ) {
         Box(
-            Modifier.fillMaxWidth().heightIn(min = 114.dp).kazeGlass(Kaze.style.cardShape, tint)
-                .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.14f else 0.30f) else Modifier)
+            Modifier.fillMaxWidth().heightIn(min = 94.dp)
+                .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.12f else 0.22f, centerX = 0.10f) else Modifier)
                 .clickable(role = Role.Button, onClickLabel = "Ver estadísticas", onClick = onStats),
         ) {
-            if (ambient) KazeWindMark(Modifier.align(Alignment.BottomEnd).offset(x = 13.dp, y = 22.dp).size(106.dp))
-            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                if (values == null) SkeletonBlock(Modifier.width(60.dp).height(40.dp))
+                else Text(values[0], style = Kaze.type.display, color = c.text)
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                    Text("Episodios registrados", style = Kaze.type.label, color = c.textMuted)
-                    if (values == null) SkeletonBlock(Modifier.width(96.dp).height(38.dp))
-                    else Text(values[0], style = Kaze.type.display, color = c.text)
+                    Text("Episodios registrados", style = Kaze.type.titleSmall, color = c.text)
+                    Text("Ver estadísticas", style = Kaze.type.bodySmall, color = c.textMuted)
                 }
                 Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.text)
             }
         }
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = c.outline)
+        Row(Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 10.dp)) {
             listOf("Animes", "Completados", "Favoritos").forEachIndexed { index, label ->
                 Column(
-                    Modifier.weight(1f).heightIn(min = 74.dp).clip(Kaze.style.cardShape).background(c.surface)
-                        .padding(horizontal = 6.dp, vertical = 10.dp).semantics(mergeDescendants = true) {},
+                    Modifier.weight(1f).padding(horizontal = 3.dp, vertical = 6.dp)
+                        .semantics(mergeDescendants = true) {},
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     if (values == null) SkeletonBlock(Modifier.width(36.dp).height(18.dp))

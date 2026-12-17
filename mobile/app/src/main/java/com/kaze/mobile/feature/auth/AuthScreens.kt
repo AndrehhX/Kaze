@@ -2,6 +2,8 @@ package com.kaze.mobile.feature.auth
 
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,10 +12,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -21,6 +27,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -31,30 +39,40 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import com.kaze.mobile.R
 import com.kaze.mobile.core.common.Outcome
 import com.kaze.mobile.core.designsystem.components.KazeButton
 import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeCard
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
-import com.kaze.mobile.core.designsystem.components.KazeWindMark
+import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
-import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.motion.staggeredReveal
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.data.backend.AuthRepository
 import com.kaze.mobile.data.backend.AuthState
@@ -130,7 +148,7 @@ fun AuthField(label: String, value: String, onChange: (String) -> Unit, password
     Column {
         Text(label, style = Kaze.type.label, color = c.textMuted)
         Spacer(Modifier.height(4.dp))
-        Row(Modifier.fillMaxWidth().background(c.surfaceHigh, Kaze.style.chipShape).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+        Row(Modifier.fillMaxWidth().background(c.surfaceHigh, RoundedCornerShape(14.dp)).padding(start = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             BasicTextField(
                 value, onChange, singleLine = true,
                 textStyle = Kaze.type.body.copy(color = c.text), cursorBrush = SolidColor(c.primary),
@@ -161,28 +179,75 @@ fun LoginScreen(onBack: () -> Unit, onRegister: () -> Unit, onForgot: () -> Unit
     LaunchedEffect(signedIn, form.done) {
         if (signedIn || form.done) { vm.clear(); onDone() }
     }
-    Column(Modifier.fillMaxSize().kazeAtmosphere().imePadding().verticalScroll(rememberScrollState())) {
+    val colors = Kaze.colors
+    Column(
+        Modifier.fillMaxSize().kazeAtmosphere().imePadding().verticalScroll(rememberScrollState()),
+        horizontalAlignment = Alignment.CenterHorizontally,
+    ) {
         KazeTopBar("Iniciar sesión", onBack)
-        Column(Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            KazeWindMark(Modifier.size(54.dp))
-            Text("Bienvenido de nuevo", style = Kaze.type.display, color = Kaze.colors.text)
-            if (!vm.isConfigured) BackendNotConfiguredCard()
-            Column(
-                Modifier.fillMaxWidth().kazeGlass(Kaze.style.cardShape).padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp),
+        Column(
+            Modifier.widthIn(max = 472.dp).fillMaxWidth().padding(start = 24.dp, end = 24.dp, bottom = 32.dp),
+            verticalArrangement = Arrangement.spacedBy(22.dp),
+        ) {
+            Row(
+                Modifier.fillMaxWidth().clip(RoundedCornerShape(26.dp))
+                    .kazeAmbientLight(colors.accent, if (colors.isLight) 0.15f else 0.33f)
+                    .staggeredReveal(0).padding(top = 20.dp, bottom = 20.dp, end = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically,
             ) {
-                KazeButton("Continuar con Google", {
-                    vm.googleSignIn { url ->
-                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess
-                    }
-                }, kind = KazeButtonKind.Secondary, enabled = vm.isConfigured && !form.busy, modifier = Modifier.fillMaxWidth())
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("Entra a KAZE", style = Kaze.type.display, color = colors.text)
+                    Text("Tu biblioteca y tus episodios, en todos tus dispositivos.", style = Kaze.type.bodySmall, color = colors.textMuted)
+                }
+                Image(painterResource(R.drawable.kaze_chibi_intro), null,
+                    Modifier.size(74.dp).clip(CircleShape))
+            }
+            if (!vm.isConfigured) BackendNotConfiguredCard()
+            Column(Modifier.fillMaxWidth().staggeredReveal(1), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                GoogleAccessButton(enabled = vm.isConfigured && !form.busy) {
+                    vm.googleSignIn { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    HorizontalDivider(Modifier.weight(1f), color = colors.outline)
+                    Text("o con tu correo", style = Kaze.type.label, color = colors.textMuted)
+                    HorizontalDivider(Modifier.weight(1f), color = colors.outline)
+                }
                 AuthField("Correo electrónico", email, { email = it.take(254) }, keyboard = KeyboardType.Email)
                 AuthField("Contraseña", password, { password = it.take(128) }, password = true)
                 FormMessages(form)
                 KazeButton("Iniciar sesión", { vm.signIn(email, password) }, loading = form.busy, enabled = vm.isConfigured, modifier = Modifier.fillMaxWidth())
-                KazeButton("¿Olvidaste tu contraseña?", onForgot, kind = KazeButtonKind.Ghost, enabled = vm.isConfigured)
+                TextButton(onClick = onForgot, enabled = vm.isConfigured, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                    Text("¿Olvidaste tu contraseña?")
+                }
             }
             KazeButton("Crear una cuenta", onRegister, kind = KazeButtonKind.Secondary, enabled = vm.isConfigured, modifier = Modifier.fillMaxWidth())
+        }
+    }
+}
+
+@Composable
+private fun GoogleAccessButton(enabled: Boolean, onClick: () -> Unit) {
+    val ink = if (enabled) Color(0xFF1F1F1F) else Color(0xFF626562)
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        modifier = Modifier.fillMaxWidth().semantics { role = Role.Button },
+        shape = RoundedCornerShape(26.dp),
+        color = Color.White,
+        contentColor = ink,
+        border = BorderStroke(1.dp, Color(0xFF747775)),
+    ) {
+        Row(
+            Modifier.heightIn(min = 48.dp).padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Image(painterResource(R.drawable.google_sign_in_mark), null, Modifier.size(18.dp))
+            Text(
+                "Continuar con Google",
+                fontFamily = FontFamily(Font(R.font.google_sans_medium, FontWeight.Medium)),
+                fontWeight = FontWeight.Medium, fontSize = 14.sp, lineHeight = 20.sp,
+            )
         }
     }
 }
