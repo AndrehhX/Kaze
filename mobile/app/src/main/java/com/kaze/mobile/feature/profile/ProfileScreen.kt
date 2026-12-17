@@ -278,6 +278,7 @@ internal fun EditorialProfileHero(
     val largeText = LocalDensity.current.fontScale > 1.3f
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val height = if (maxWidth >= 520.dp) 328.dp else 278.dp
+        val stackedIdentity = largeText || maxWidth < 320.dp
         val panelShape = RoundedCornerShape(24.dp)
         Box(
             Modifier.fillMaxWidth().height(height).background(c.surface)
@@ -299,7 +300,7 @@ internal fun EditorialProfileHero(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            if (largeText || maxWidth < 320.dp) {
+            if (stackedIdentity) {
                 ProfileAvatar(id, Modifier.size(76.dp).border(2.dp, tint, CircleShape), large = true)
                 ProfileIdentityText(id)
             } else Row(
