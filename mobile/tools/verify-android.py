@@ -127,10 +127,9 @@ def verify_google_browser(google):
     browser = re.search(r"(?m)^([\w.]+)/[\w.$]+\s*$", resolved)
     assert browser, "El emulador no tiene un navegador para OAuth"
     tap_node(google)
-    for _ in range(12):
-        windows = adb("shell", "dumpsys", "window", "windows", capture=True).decode()
-        focus = [line for line in windows.splitlines() if "mCurrentFocus=" in line]
-        if any(browser.group(1) + "/" in line for line in focus):
+    deadline = time.monotonic() + 28
+    while time.monotonic() < deadline:
+        if any(node.get("package") == browser.group(1) for node in ui_nodes()):
             screenshot("08-navegador-sin-conexion")
             print("Google entregó el control al navegador con Android en modo avión.")
             break
