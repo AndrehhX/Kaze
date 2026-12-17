@@ -9,12 +9,14 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -83,7 +85,7 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
         Image(
             painterResource(R.drawable.kaze_chibi_intro),
             contentDescription = null,
-            modifier = Modifier.size(186.dp)
+            modifier = Modifier.size(162.dp)
                 .graphicsLayer {
                     val motion = progress.value
                     val sway = sin(reveal(motion, 0.06f, 0.35f) * PI.toFloat())
@@ -93,7 +95,9 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                     scaleX = lerp(0.91f + 0.09f * reveal(motion, 0f, 0.22f), 0.77f, gather)
                     scaleY = scaleX
                     alpha = reveal(motion, 0f, 0.15f) * (1f - reveal(motion, 0.45f, 0.70f))
-                },
+                }
+                .clip(CircleShape)
+                .graphicsLayer { scaleX = 1.16f; scaleY = 1.16f },
         )
         val sceneWidth = maxWidth
         val sceneHeight = maxHeight
