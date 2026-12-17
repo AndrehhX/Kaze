@@ -21,12 +21,20 @@ on:
         description: 'Instalar y probar la APK en un emulador'
         type: boolean
         default: false
+      reuse_run:
+        description: 'Ejecución anterior de la que tomar la APK para el emulador'
+        type: string
+      verify_live:
+        description: 'Probar el navegador y la Ruleta con el catálogo público de AniList'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
 
 jobs:
   build:
+    if: ${{ inputs.reuse_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -137,8 +145,11 @@ jobs:
         run: az network nsg rule delete -g RG-PANBOT --nsg-name "$NSG_NAME" --name gh-actions-deploy || true
 
   verify:
-    if: ${{ inputs.verify && !inputs.deploy }}
+    if: ${{ !cancelled() && inputs.verify && !inputs.deploy && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.reuse_run != '')) }}
     needs: build
+    permissions:
+      actions: read
+      contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -147,9 +158,12 @@ jobs:
         with:
           name: kaze-apk
           path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run || github.run_id }}
       - name: Instalar y recorrer KAZE en Android 15
         env:
           SYSTEM_IMAGE: system-images;android-35;google_apis;x86_64
+          VERIFY_LIVE: ${{ inputs.verify_live }}
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
@@ -169,6 +183,7 @@ jobs:
             exit 1
           fi
           adb shell input keyevent 82
+          sha256sum candidate/app-release.apk
           adb install candidate/app-release.apk
           python3 mobile/tools/verify-android.py "$RUNNER_TEMP/kaze-verification"
       - uses: actions/upload-artifact@v4

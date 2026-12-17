@@ -1,5 +1,6 @@
 """Prueba de instalación de la APK release en un emulador Android limpio."""
 
+import os
 import re
 import subprocess
 import sys
@@ -10,6 +11,7 @@ from pathlib import Path
 PACKAGE = "com.kaze.mobile"
 EVIDENCE = Path(sys.argv[1])
 EVIDENCE.mkdir(parents=True, exist_ok=True)
+VERIFY_LIVE = os.getenv("VERIFY_LIVE") == "true"
 
 
 def adb(*args, capture=False):
@@ -20,18 +22,26 @@ def screenshot(name):
     (EVIDENCE / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", capture=True))
 
 
+def bounds(el):
+    return tuple(map(int, re.findall(r"\d+", el.get("bounds", ""))))
+
+
 def tap_node(el):
-    left, top, right, bottom = map(int, re.findall(r"\d+", el.get("bounds", "")))
+    left, top, right, bottom = bounds(el)
     assert right > left and bottom > top, "Control fuera de pantalla"
     adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+
+def ui_nodes():
+    adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True)
+    xml = adb("exec-out", "cat", "/sdcard/kaze-window.xml", capture=True)
+    return list(ET.fromstring(xml).iter("node"))
 
 
 def find(labels, timeout=22, required=True):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
-        adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True)
-        xml = adb("exec-out", "cat", "/sdcard/kaze-window.xml", capture=True)
-        nodes = list(ET.fromstring(xml).iter("node"))
+        nodes = ui_nodes()
         if any("Pixel Launcher" in el.get("text", "") and "responding" in el.get("text", "") for el in nodes):
             close = next((el for el in nodes if el.get("text") == "Close app"), None)
             if close is not None:
@@ -69,6 +79,72 @@ def record_launch():
     adb("pull", "/sdcard/kaze-start.mp4", str(EVIDENCE / "01-arranque.mp4"))
 
 
+def analytics_switch():
+    label = find(("Estadísticas anónimas",))
+    _, top, _, bottom = bounds(label)
+    center = (top + bottom) // 2
+    for node in ui_nodes():
+        if node.get("checkable") == "true":
+            _, start, _, end = bounds(node)
+            if start <= center <= end:
+                return node
+    raise AssertionError("No se pudo comprobar el interruptor de estadísticas")
+
+
+def disable_analytics():
+    tap("Más opciones")
+    switch = analytics_switch()
+    if switch.get("checked") == "true":
+        tap_node(switch)
+    assert analytics_switch().get("checked") == "false", "Las estadísticas siguen activadas"
+    tap("Atrás")
+    tap("Ajustes")
+
+
+def verify_google_browser(google):
+    resolved = adb("shell", "cmd", "package", "resolve-activity", "--brief",
+                   "-a", "android.intent.action.VIEW", "-d", "https://example.invalid", capture=True).decode()
+    browser = re.search(r"(?m)^([\w.]+)/[\w.$]+\s*$", resolved)
+    assert browser, "El emulador no tiene un navegador para OAuth"
+    tap_node(google)
+    for _ in range(12):
+        activities = adb("shell", "dumpsys", "activity", "activities", capture=True).decode()
+        top = [line for line in activities.splitlines() if "ResumedActivity" in line]
+        if any(browser.group(1) + "/" in line for line in top):
+            screenshot("08-navegador-sin-conexion")
+            print("Google entregó el control al navegador con Android en modo avión.")
+            break
+        time.sleep(0.7)
+    else:
+        raise AssertionError("El botón de Google no abrió el navegador")
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
+        "-d", "kaze://auth-callback?error=access_denied", PACKAGE)
+    find(("Se canceló el acceso o el enlace dejó de ser válido. Inténtalo de nuevo.",), timeout=12)
+    find(("Continuar con Google",))
+    print("El retorno de cancelación muestra un mensaje y permite intentarlo otra vez.")
+
+
+def verify_roulette():
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+    launch()
+    tap("Explorar")
+    tap("Ruleta de anime")
+    spin = find(("Girar",))
+    with subprocess.Popen(["adb", "shell", "screenrecord", "--size", "720x1600",
+                           "--time-limit", "15", "/sdcard/kaze-roulette.mp4"]) as recorder:
+        time.sleep(0.75)
+        tap_node(spin)
+        try:
+            find(("Resultado del sorteo",), timeout=70)
+            screenshot("09-ruleta")
+        finally:
+            recorder.wait(timeout=23)
+            if recorder.returncode == 0:
+                adb("pull", "/sdcard/kaze-roulette.mp4", str(EVIDENCE / "09-ruleta.mp4"))
+    print("La Ruleta completó el sorteo con el catálogo público de AniList.")
+
+
 def verify():
     adb("shell", "cmd", "uimode", "night", "yes")
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
@@ -93,6 +169,8 @@ def verify():
     tap("Ajustes")
     find(("Notificaciones",))
     screenshot("04-ajustes")
+    if VERIFY_LIVE:
+        disable_analytics()
     tap("Notificaciones")
     find(("Avisos apagados en Android",))
     tap("Activar")
@@ -111,6 +189,9 @@ def verify():
     screenshot("06-acceso-google")
     print("Verificados el arranque, el perfil de invitado, ajustes, el permiso de Android, "
           "la aparición y apertura del aviso de prueba y el acceso visible a Google.")
+    if VERIFY_LIVE:
+        verify_google_browser(google)
+        verify_roulette()
 
 
 try:
