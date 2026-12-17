@@ -310,5 +310,8 @@ export function matchBestSlug(candidates: string[], title: string, romajiTitle =
   if (scored.length === 0) return null;
 
   scored.sort((a, b) => b.score - a.score);
-  return scored[0]?.slug || candidates[0];
+  // Una etiqueta de temporada por sí sola no acredita que el resultado sea el anime
+  // buscado. Si el título tampoco coincide con suficiente fuerza, no reproducirlo.
+  const best = scored[0];
+  return best && best.score >= 100 ? best.slug : null;
 }

@@ -130,14 +130,7 @@ export async function resolveFromJKanime(
   if (candidates.length > 0) {
     const bestSlug = matchBestSlug(candidates, animeTitle, romajiTitle, format);
     if (bestSlug && !slugsToTry.includes(bestSlug)) {
-      const stream = await trySlug(bestSlug);
-      if (stream) return stream;
-    }
-    for (const cand of candidates) {
-      if (cand !== bestSlug && !slugsToTry.includes(cand)) {
-        const stream = await trySlug(cand);
-        if (stream) return stream;
-      }
+      return await trySlug(bestSlug);
     }
   }
 

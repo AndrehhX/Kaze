@@ -136,6 +136,35 @@ describe('Stream Resolver Season Matching', () => {
     expect(parseSeasonInfo('Kimetsu no Yaiba: Mugen Ressha-hen Movie').isMovieOrOva).toBe(true);
   });
 
+  it('no intenta un resultado ajeno de JKanime cuando no hay coincidencia fiable', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/buscar/')) {
+        return new Response('<a href="https://jkanime.net/otra-serie-2nd-season/">Otra serie</a>', { status: 200 });
+      }
+      if (url.includes('/otra-serie-2nd-season/1/')) {
+        return new Response('<iframe src="https://jkanime.net/jkplayer/um?e=otro"></iframe>', { status: 200 });
+      }
+      if (url.includes('/jkplayer/')) {
+        return new Response('https://cdn.example/episode.m3u8', { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    });
+    const { resolveFromJKanime } = await import('@/lib/media/providers/stream/providers/jkanime');
+
+    const result = await resolveFromJKanime(
+      '39587',
+      'Re:ZERO -Starting Life in Another World- Season 2',
+      1,
+      'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season',
+      'TV',
+    );
+
+    expect(result).toBeNull();
+    expect(spy.mock.calls.some(([input]) => String(input).includes('/otra-serie-2nd-season/1/'))).toBe(false);
+    spy.mockRestore();
+  });
+
   it('asigna el mejor slug para la temporada solicitada', async () => {
     const { matchBestSlug } = await import('@/lib/media/providers/stream-resolver');
     const candidates = [
@@ -148,6 +177,17 @@ describe('Stream Resolver Season Matching', () => {
 
     const bestS2 = matchBestSlug(candidates, 'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season', 'Re:Zero kara Hajimeru Isekatsu 2nd Season');
     expect(bestS2).toBe('rezero-kara-hajimeru-isekai-seikatsu-2nd-season');
+  });
+
+  it('rechaza resultados que solo coinciden en la etiqueta de temporada', async () => {
+    const { matchBestSlug } = await import('@/lib/media/providers/stream-resolver');
+    expect(
+      matchBestSlug(
+        ['another-anime-2nd-season'],
+        'Re:ZERO -Starting Life in Another World- Season 2',
+        'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season',
+      ),
+    ).toBeNull();
   });
 
   it('detecta secuelas sin número explícito y evita falsos positivos numéricos en T1', async () => {
