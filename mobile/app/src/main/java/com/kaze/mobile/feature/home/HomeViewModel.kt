@@ -128,8 +128,10 @@ class HomeViewModel @Inject constructor(
 
     fun refresh() { refresh.value += 1 }
 
-    fun toggleInList(anime: Anime) = viewModelScope.launch {
-        if (libraryIds.value.containsKey(anime.id)) library.remove(listOf(anime.id))
-        else library.addOrUpdate(anime, LibraryStatus.PLANNING)
+    fun toggleInList(anime: Anime) {
+        viewModelScope.launch {
+            if (libraryIds.value.containsKey(anime.id)) library.remove(listOf(anime.id))
+            else library.addOrUpdate(anime, LibraryStatus.PLANNING)
+        }
     }
 }
