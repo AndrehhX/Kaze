@@ -1,5 +1,99 @@
 name: Build APK (KAZE)
 
+
+on:
+  workflow_dispatch:
+    inputs:
+      notes:
+        description: 'Notas de la versión'
+        required: true
+        type: string
+      required:
+        description: 'Actualización obligatoria'
+        required: true
+        type: boolean
+        default: false
+      deploy:
+        description: 'Publicar en la VPS tras compilar'
+        required: true
+        type: boolean
+        default: true
+      verify:
+        description: 'Instalar y probar la APK en un emulador'
+        type: boolean
+        default: false
+      reuse_run:
+        description: 'Ejecución anterior de la que tomar la APK para probar o publicar'
+        type: string
+      verify_live:
+        description: 'Probar el navegador y la Ruleta con el catálogo público de AniList'
+        type: boolean
+        default: false
+      verify_update_code:
+        description: 'Versión pública esperada al comprobar el aviso en una APK anterior'
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: ${{ inputs.reuse_run == '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Leer versión
+        id: ver
+        run: |
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' mobile/app/build.gradle.kts)
+          NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' mobile/app/build.gradle.kts)
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "Version $NAME ($CODE)"
+      - name: Preparar firma y config local
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KAZE_KEYSTORE_PASSWORD: ${{ secrets.KAZE_KEYSTORE_PASSWORD }}
+          KAZE_KEY_ALIAS: ${{ secrets.KAZE_KEY_ALIAS }}
+          KAZE_KEY_PASSWORD: ${{ secrets.KAZE_KEY_PASSWORD }}
+          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          ANILIST_CLIENT_ID: ${{ vars.NEXT_PUBLIC_ANILIST_CLIENT_ID }}
+        run: |
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          {
+            echo "sdk.dir=$ANDROID_HOME"
+            echo "SUPABASE_URL=$SUPABASE_URL"
+            echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
+            echo "ANILIST_CLIENT_ID=$ANILIST_CLIENT_ID"
+            echo "KAZE_KEYSTORE=$RUNNER_TEMP/release.keystore"
+            echo "KAZE_KEYSTORE_PASSWORD=$KAZE_KEYSTORE_PASSWORD"
+            echo "KAZE_KEY_ALIAS=$KAZE_KEY_ALIAS"
+            echo "KAZE_KEY_PASSWORD=$KAZE_KEY_PASSWORD"
+          } > mobile/local.properties
+      - name: Compilar APK release
+        working-directory: mobile
+        env:
+          VERIFY_CONTRACTS: ${{ inputs.verify && !inputs.deploy }}
+        run: |
+          chmod +x gradlew
+          if [[ "$VERIFY_CONTRACTS" == true ]]; then
+            ./gradlew --no-daemon testDebugUnitTest --tests '*ReleaseContractsTest' assembleRelease
+          else
+            ./gradlew --no-daemon assembleRelease
+          fi
+      - uses: actions/upload-artifact@v4
+        with:
+          name: kaze-apk
+          path: mobile/app/build/outputs/apk/release/app-release.apk
+          retention-days: 7
+
   deploy:
     needs: build
     if: ${{ !cancelled() && inputs.deploy && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.reuse_run != '')) }}
@@ -119,158 +213,6 @@ name: Build APK (KAZE)
             'select(.versionCode == $code) | .url | select(. == ("https://www.orunei.sbs/kaze.apk?v=" + ($code|tostring)))' global.json)
           curl -fsSL --retry 3 -A "$AGENT" "$URL" -o "$RUNNER_TEMP/kaze-public.apk"
           printf '%s  %s\n' "$APP_DIGEST" "$RUNNER_TEMP/kaze-public.apk" | sha256sum -c
-on:
-  workflow_dispatch:
-    inputs:
-      notes:
-        description: 'Notas de la versión'
-        required: true
-        type: string
-      required:
-        description: 'Actualización obligatoria'
-        required: true
-        type: boolean
-        default: false
-      deploy:
-        description: 'Publicar en la VPS tras compilar'
-        required: true
-        type: boolean
-        default: true
-      verify:
-        description: 'Instalar y probar la APK en un emulador'
-        type: boolean
-        default: false
-      reuse_run:
-        description: 'Ejecución anterior de la que tomar la APK para probar o publicar'
-        type: string
-      verify_live:
-        description: 'Probar el navegador y la Ruleta con el catálogo público de AniList'
-        type: boolean
-        default: false
-      verify_update_code:
-        description: 'Versión pública esperada al comprobar el aviso en una APK anterior'
-        type: string
-
-permissions:
-  contents: read
-
-jobs:
-  build:
-    if: ${{ inputs.reuse_run == '' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: 17
-          cache: gradle
-      - name: Leer versión
-        id: ver
-        run: |
-          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' mobile/app/build.gradle.kts)
-          NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' mobile/app/build.gradle.kts)
-          echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "name=$NAME" >> "$GITHUB_OUTPUT"
-          echo "Version $NAME ($CODE)"
-      - name: Preparar firma y config local
-        env:
-          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KAZE_KEYSTORE_PASSWORD: ${{ secrets.KAZE_KEYSTORE_PASSWORD }}
-          KAZE_KEY_ALIAS: ${{ secrets.KAZE_KEY_ALIAS }}
-          KAZE_KEY_PASSWORD: ${{ secrets.KAZE_KEY_PASSWORD }}
-          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
-          ANILIST_CLIENT_ID: ${{ vars.NEXT_PUBLIC_ANILIST_CLIENT_ID }}
-        run: |
-          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-          {
-            echo "sdk.dir=$ANDROID_HOME"
-            echo "SUPABASE_URL=$SUPABASE_URL"
-            echo "SUPABASE_ANON_KEY=$SUPABASE_ANON_KEY"
-            echo "ANILIST_CLIENT_ID=$ANILIST_CLIENT_ID"
-            echo "KAZE_KEYSTORE=$RUNNER_TEMP/release.keystore"
-            echo "KAZE_KEYSTORE_PASSWORD=$KAZE_KEYSTORE_PASSWORD"
-            echo "KAZE_KEY_ALIAS=$KAZE_KEY_ALIAS"
-            echo "KAZE_KEY_PASSWORD=$KAZE_KEY_PASSWORD"
-          } > mobile/local.properties
-      - name: Compilar APK release
-        working-directory: mobile
-        env:
-          VERIFY_CONTRACTS: ${{ inputs.verify && !inputs.deploy }}
-        run: |
-          chmod +x gradlew
-          if [[ "$VERIFY_CONTRACTS" == true ]]; then
-            ./gradlew --no-daemon testDebugUnitTest --tests '*ReleaseContractsTest' assembleRelease
-          else
-            ./gradlew --no-daemon assembleRelease
-          fi
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kaze-apk
-          path: mobile/app/build/outputs/apk/release/app-release.apk
-          retention-days: 7
-      - name: Iniciar sesión en Azure
-        if: ${{ inputs.deploy }}
-        env:
-          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
-        run: |
-          APP_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.appId')
-          APP_SECRET=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.password')
-          TENANT_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.tenant')
-          az login --service-principal -u "$APP_ID" -p "$APP_SECRET" --tenant "$TENANT_ID"
-      - name: Abrir SSH temporal solo para este runner
-        if: ${{ inputs.deploy }}
-        run: |
-          IP=$(curl -s https://api.ipify.org)
-          NSG=$(az network nsg list -g RG-PANBOT --query "[0].name" -o tsv)
-          echo "NSG_NAME=$NSG" >> "$GITHUB_ENV"
-          az network nsg rule create -g RG-PANBOT --nsg-name "$NSG" --name gh-actions-deploy --priority 100 --access Allow --protocol Tcp --direction Inbound --source-address-prefixes "$IP/32" --destination-port-ranges 22
-          sleep 10
-      - name: Publicar en VPS y avisar a PanBot (Azure)
-        if: ${{ inputs.deploy }}
-        env:
-          VPS_SSH_KEY: ${{ secrets.VPS_SSH_KEY }}
-          VPS_HOST: ${{ secrets.VPS_HOST }}
-          VPS_USER: ${{ secrets.VPS_USER }}
-          PANBOT_SSH_KEY: ${{ secrets.PANBOT_SSH_KEY }}
-          PANBOT_HOST: ${{ secrets.PANBOT_HOST }}
-          PANBOT_USER: ${{ secrets.PANBOT_USER }}
-          APP_CODE: ${{ steps.ver.outputs.code }}
-          APP_NAME: ${{ steps.ver.outputs.name }}
-          NOTES: ${{ inputs.notes }}
-          REQUIRED: ${{ inputs.required }}
-        run: |
-          python3 - <<'PY'
-          import json, os
-          code = int(os.environ["APP_CODE"])
-          req = os.environ.get("REQUIRED", "false").lower() == "true"
-          info = {
-              "versionCode": code,
-              "versionName": os.environ["APP_NAME"],
-              "url": f"https://www.orunei.sbs/kaze.apk?v={code}",
-              "notes": os.environ.get("NOTES", ""),
-              "minVersionCode": code if req else 0,
-          }
-          open("app-version.json", "w").write(json.dumps(info, indent=2))
-          PY
-          mkdir -p ~/.ssh
-          printf '%s\n' "$VPS_SSH_KEY" > ~/.ssh/id_vps && chmod 600 ~/.ssh/id_vps
-          printf '%s\n' "$PANBOT_SSH_KEY" > ~/.ssh/id_panbot && chmod 600 ~/.ssh/id_panbot
-          APK=mobile/app/build/outputs/apk/release/app-release.apk
-          scp -i ~/.ssh/id_vps -o StrictHostKeyChecking=accept-new "$APK" "$VPS_USER@$VPS_HOST:/tmp/kaze.apk"
-          scp -i ~/.ssh/id_vps -o StrictHostKeyChecking=accept-new app-version.json "$VPS_USER@$VPS_HOST:/tmp/app-version.json"
-          ssh -i ~/.ssh/id_vps "$VPS_USER@$VPS_HOST" "set -e; d=/opt/orunei-web/shared/downloads; mkdir -p \$d; install -m 644 /tmp/kaze.apk \$d/kaze.apk; install -m 644 /tmp/app-version.json \$d/app-version.json; rm -f /tmp/kaze.apk /tmp/app-version.json; sha256sum \$d/kaze.apk"
-          scp -i ~/.ssh/id_panbot -o StrictHostKeyChecking=accept-new app-version.json "$PANBOT_USER@$PANBOT_HOST:/opt/panbot/app-version.json" || echo "Aviso: no se pudo copiar el JSON a PanBot (best-effort)"
-      - name: Verificar publicación
-        if: ${{ inputs.deploy }}
-        env:
-          APP_CODE: ${{ steps.ver.outputs.code }}
-        run: python3 -c "import json,os,urllib.request; req=urllib.request.Request('https://www.orunei.sbs/app-version.json?t=1', headers={'User-Agent':'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36'}); d=json.load(urllib.request.urlopen(req, timeout=20)); assert d['versionCode']==int(os.environ['APP_CODE']), d; print('app-version.json OK:', d['versionCode'])"
-      - name: Cerrar regla temporal del NSG
-        if: ${{ always() && inputs.deploy }}
-        run: az network nsg rule delete -g RG-PANBOT --nsg-name "$NSG_NAME" --name gh-actions-deploy || true
 
   verify:
     if: ${{ !cancelled() && inputs.verify && !inputs.deploy && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.reuse_run != '')) }}

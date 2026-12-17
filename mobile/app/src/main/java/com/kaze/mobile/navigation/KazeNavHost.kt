@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -87,6 +88,9 @@ fun KazeAppShell(
     hideHomeBrandMark: Boolean = false,
     onHomeBrandPositioned: ((Rect) -> Unit)? = null,
 ) {
+    val sessionSignedIn by rememberUpdatedState(signedIn)
+    val homeMarkHidden by rememberUpdatedState(hideHomeBrandMark)
+    val homeMarkPositioned by rememberUpdatedState(onHomeBrandPositioned)
     val backStack by nav.currentBackStackEntryAsState()
     // Estadísticas: cada pantalla cuenta como una visita en Umami ("/anime/154587", "/mis-listas"…).
     androidx.compose.runtime.LaunchedEffect(backStack) {
@@ -146,8 +150,8 @@ fun KazeAppShell(
                                 onSeasonal = { nav.navigate(SeasonalRoute()) },
                                 onSeeAll = { genre -> nav.navigate(SearchRoute(genre = genre)) },
                                 friendsSection = { social.HomeFriendsRail(openId) { nav.navigate(FriendsRoute) } },
-                                hideBrandMark = hideHomeBrandMark,
-                                onBrandPositioned = onHomeBrandPositioned,
+                                hideBrandMark = homeMarkHidden,
+                                onBrandPositioned = homeMarkPositioned,
                             )
                         }
                         screen<DiscoverRoute> {
@@ -159,13 +163,13 @@ fun KazeAppShell(
                                 onRoulette = { nav.navigate(RouletteRoute) },
                                 onSeasonal = { nav.navigate(SeasonalRoute()) },
                                 onSimilarity = { nav.navigate(SimilarityRoute(LIBRARY_SEED_FALLBACK)) },
-                                onDna = { if (signedIn) nav.navigate(DnaRoute) else nav.navigate(LoginRoute) },
+                                onDna = { if (sessionSignedIn) nav.navigate(DnaRoute) else nav.navigate(LoginRoute) },
                             )
                         }
                         screen<LibraryRoute>(deepLinks = listOf(navDeepLink<LibraryRoute>(basePath = "kaze://lists"))) { entry ->
                             LibraryScreen(
                                 initialTab = entry.toRoute<LibraryRoute>().tab,
-                                signedIn = signedIn,
+                                signedIn = sessionSignedIn,
                                 onLogin = { nav.navigate(LoginRoute) },
                                 columns = columns, onOpen = openId,
                                 onOpenCollection = { nav.navigate(CollectionRoute(it)) }, onDna = { nav.navigate(DnaRoute) },
