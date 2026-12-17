@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -214,7 +213,7 @@ fun ErrorState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(if (offline) Icons.Filled.CloudOff else Icons.Filled.ErrorOutline, null, tint = c.primary, modifier = Modifier.size(44.dp))
+        KazeMascot(size = 96.dp, pose = MascotPose.Error)
         Text(if (offline) "Sin conexión" else title, style = Kaze.type.title, color = c.text, textAlign = TextAlign.Center)
         Text(message, style = Kaze.type.body, color = c.textMuted, textAlign = TextAlign.Center)
         if (onRetry != null) KazeButton("Reintentar", onRetry, kind = KazeButtonKind.Secondary)

@@ -70,7 +70,7 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                     center = origin, radius = radius,
                 )
                 onDrawBehind {
-                    val fade = 1f - reveal(progress.value, 0.49f, 0.95f)
+                    val fade = 1f - reveal(progress.value, 0.56f, 0.98f)
                     drawRect(Color(0xFF080810), alpha = fade)
                     drawCircle(glow, radius = radius, alpha = fade * reveal(progress.value, 0f, 0.25f))
                 }
@@ -83,18 +83,18 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                 .graphicsLayer {
                     val motion = progress.value
                     val sway = sin(reveal(motion, 0.06f, 0.35f) * PI.toFloat())
-                    val gather = reveal(motion, 0.30f, 0.62f)
+                    val gather = reveal(motion, 0.45f, 0.70f)
                     rotationZ = -2f * sway
                     translationY = -3.dp.toPx() * sway
                     scaleX = lerp(0.89f + 0.11f * reveal(motion, 0f, 0.22f), 0.55f, gather)
                     scaleY = scaleX
-                    alpha = reveal(motion, 0f, 0.15f) * (1f - reveal(motion, 0.37f, 0.61f))
+                    alpha = reveal(motion, 0f, 0.15f) * (1f - reveal(motion, 0.45f, 0.70f))
                 }
                 .clip(CircleShape)
                 .drawWithCache {
                     val mask = Path()
                     onDrawWithContent {
-                        val gather = reveal(progress.value, 0.34f, 0.64f)
+                        val gather = reveal(progress.value, 0.47f, 0.73f)
                         if (gather == 0f) {
                             drawContent()
                         } else {
@@ -119,16 +119,16 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
         KazeWindMark(
             Modifier.size(markSize).graphicsLayer {
                 val motion = progress.value
-                val travel = reveal(motion, 0.65f, 1f)
+                val travel = reveal(motion, 0.69f, 1f)
                 val target = brandPosition()
                 val destinationScale = (target?.width ?: 28.dp.toPx()) / size.width
-                scaleX = lerp(0.86f + 0.14f * reveal(motion, 0.44f, 0.63f), destinationScale, travel)
+                scaleX = lerp(0.86f + 0.14f * reveal(motion, 0.52f, 0.70f), destinationScale, travel)
                 scaleY = scaleX
                 if (target != null) {
                     translationX = (target.center.x - sceneWidth.toPx() / 2f) * travel
                     translationY = (target.center.y - sceneHeight.toPx() / 2f) * travel
                 }
-                alpha = reveal(motion, 0.45f, 0.64f) * (if (target == null) 1f - travel else 1f)
+                alpha = reveal(motion, 0.50f, 0.69f) * (if (target == null) 1f - travel else 1f)
             },
         )
     }

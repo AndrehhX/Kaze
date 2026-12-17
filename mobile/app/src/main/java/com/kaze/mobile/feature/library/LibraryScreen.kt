@@ -607,7 +607,7 @@ private fun DownloadsTab(vm: LibraryViewModel, onBrowse: () -> Unit, onPlay: (Do
             }
         }
         if (downloads.isEmpty()) item(key = "empty") {
-            MascotEmptyState("No hay descargas… ¡aún!", "Toca el botón de descarga en cualquier episodio para verlo cuando estés sin conexión.", action = "Explorar animes", onAction = onBrowse)
+            MascotEmptyState("Aún no tienes descargas", "Descarga un episodio para verlo sin conexión.", action = "Explorar animes", onAction = onBrowse)
         }
         byAnime.forEach { eps ->
             val first = eps.first()

@@ -10,6 +10,7 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,6 +68,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -76,8 +78,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -91,6 +96,10 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.SingletonImageLoader
+import coil3.request.ImageRequest
+import coil3.request.SuccessResult
+import coil3.toBitmap
 import com.kaze.mobile.core.common.KazeError
 import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.EmptyState
@@ -272,35 +281,40 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
     val context = androidx.compose.ui.platform.LocalContext.current
     val posterWidth = 132.dp
     val posterPixels = with(LocalDensity.current) { posterWidth.roundToPx().coerceAtLeast(1) }
-    val pool = s.pool
-    val winnerIndex = s.winnerIndex
-    LaunchedEffect(s.spinId, winnerIndex, reduced, posterPixels) {
-        if (pool.isEmpty() || winnerIndex == null) return@LaunchedEffect
-        val target = (pool.size * 2 + winnerIndex).toFloat()
-        if (reduced || lastCompletedSpin == s.spinId) {
-            offset.snapTo(target)
-        } else {
-            offset.snapTo(0f)
-            val priority = ((0..4).map { it % pool.size } +
-                (-3..3).map { (winnerIndex + it + pool.size * 3) % pool.size }).distinct()
-            val loader = coil3.SingletonImageLoader.get(context)
-            val permits = Semaphore(4)
-            withTimeoutOrNull(400) {
-                coroutineScope {
-                    priority.mapNotNull { pool[it].coverUrl }.map { cover ->
-                        async {
-                            permits.withPermit {
-                                loader.execute(coil3.request.ImageRequest.Builder(context).data(cover)
-                                    .size(posterPixels, (posterPixels / 0.7f).roundToInt())
-                                    .build())
-                            }
-                        }
-                    }.awaitAll()
+    val reel = remember(s.pool, s.winnerIndex) {
+        val winner = s.winnerIndex
+        if (winner == null || s.pool.isEmpty()) emptyList()
+        else (minOf(s.pool.size, 10) - 1 downTo 0).map { distance ->
+            s.pool[(winner + s.pool.size - distance) % s.pool.size]
+        }
+    }
+    val covers = remember(reel, posterPixels) { mutableStateMapOf<Int, ImageBitmap>() }
+    LaunchedEffect(s.spinId, reel, reduced, posterPixels) {
+        if (reel.isEmpty()) return@LaunchedEffect
+        val target = (reel.size * 2 + reel.lastIndex).toFloat()
+        val skipSpin = reduced || lastCompletedSpin == s.spinId
+        offset.snapTo(if (skipSpin) target else 0f)
+        val priority = (listOf(reel.lastIndex, 0) + reel.indices).distinct()
+        val loader = SingletonImageLoader.get(context)
+        val permits = Semaphore(4)
+        coroutineScope {
+            val downloads = priority.map { index ->
+                async {
+                    val anime = reel[index]
+                    val url = anime.previewCoverUrl ?: anime.coverUrl ?: return@async
+                    permits.withPermit {
+                        val request = ImageRequest.Builder(context).data(url)
+                            .size(posterPixels, (posterPixels / 0.7f).roundToInt()).build()
+                        val result = withTimeoutOrNull(3500) { loader.execute(request) } as? SuccessResult
+                        result?.let { covers[anime.id] = it.image.toBitmap().asImageBitmap() }
+                    }
                 }
             }
-            offset.animateTo(target, tween(1900, easing = SpinEasing))
+            // Las demás portadas siguen cargándose durante el giro sin volver a solicitarse al entrar en pantalla.
+            withTimeoutOrNull(520) { downloads.take(if (skipSpin) 1 else 3).awaitAll() }
+            if (!skipSpin) offset.animateTo(target, tween(1900, easing = SpinEasing))
+            lastCompletedSpin = s.spinId
         }
-        lastCompletedSpin = s.spinId
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
@@ -308,17 +322,15 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
         Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
             val itemW = posterWidth
             val pxW = with(LocalDensity.current) { itemW.toPx() }
-            if (pool.isEmpty()) {
+            if (reel.isEmpty()) {
                 Text(if (s.loading) "Buscando animes…" else "Elige filtros y gira la ruleta", style = Kaze.type.title, color = c.textMuted)
             } else {
                 val center = offset.value
                 val first = floor(center).toInt() - 3
                 for (i in first..first + 6) {
                     if (i < 0) continue
-                    // key(i): cada póster conserva su imagen mientras se desliza. Sin la clave, cada
-                    // fotograma reasignaba otra portada al mismo hueco y la carga se reiniciaba sin fin.
                     key(i) {
-                    val a = pool[i % pool.size]
+                    val a = reel[i % reel.size]
                     val dx = (i - center) * pxW * 1.08f
                     val dist = kotlin.math.abs(i - center)
                     Box(
@@ -333,7 +345,17 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
                                 cameraDistance = 14f * density
                             }
                             .clip(Kaze.style.posterShape)
-                    ) { AnimeImage(a.coverUrl, null, Modifier.fillMaxSize(), placeholderColor = parseHexColor(a.color)) }
+                            .background(parseHexColor(a.color) ?: c.surfaceHigh),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        val cover = covers[a.id]
+                        if (cover != null) Image(cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                        else Text(
+                            a.displayTitle, Modifier.background(c.background.copy(alpha = 0.80f)).padding(8.dp),
+                            style = Kaze.type.label, color = c.text, maxLines = 3,
+                            overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                        )
+                    }
                     }
                 }
                 // Selection frame
@@ -368,7 +390,7 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
         }
 
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            KazeButton(if (s.pool.isEmpty()) "Girar" else "Volver a girar", vm::spin, icon = Icons.Filled.Casino, loading = s.loading, modifier = Modifier.fillMaxWidth())
+            KazeButton(if (reel.isEmpty()) "Girar" else "Volver a girar", vm::spin, icon = Icons.Filled.Casino, loading = s.loading, modifier = Modifier.fillMaxWidth())
             s.error?.let { Text(it.userMessage, style = Kaze.type.bodySmall, color = c.error) }
             Text("Géneros", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

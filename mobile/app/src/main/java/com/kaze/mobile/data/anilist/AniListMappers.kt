@@ -21,6 +21,7 @@ fun MediaDto.toAnime(): Anime = Anime(
     titleEnglish = title?.english,
     titleNative = title?.native,
     coverUrl = coverImage?.extraLarge ?: coverImage?.large,
+    previewCoverUrl = coverImage?.large,
     bannerUrl = bannerImage,
     color = coverImage?.color,
     score = averageScore,

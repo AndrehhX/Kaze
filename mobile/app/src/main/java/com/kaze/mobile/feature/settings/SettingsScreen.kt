@@ -2,6 +2,7 @@ package com.kaze.mobile.feature.settings
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -53,6 +54,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -66,8 +68,10 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kaze.mobile.BuildConfig
+import com.kaze.mobile.core.designsystem.components.KazeMascot
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
 import com.kaze.mobile.core.designsystem.components.KazeWindMark
+import com.kaze.mobile.core.designsystem.components.MascotPose
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.components.kazeGlass
@@ -196,7 +200,7 @@ private enum class SettingsSection(val title: String, val icon: ImageVector) {
     More("Más opciones", Icons.Filled.Tune),
 }
 
-private enum class SettingsArt { WIND, ORBIT, PULSE, STACK, SIGNAL, TRAIL }
+private enum class SettingsArt { ORBIT, PULSE, STACK, SIGNAL, TRAIL }
 
 @Composable
 private fun SettingsDashboard(theme: String, onAppearance: () -> Unit, onSection: (SettingsSection) -> Unit) {
@@ -204,14 +208,32 @@ private fun SettingsDashboard(theme: String, onAppearance: () -> Unit, onSection
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
         val columns = if (maxWidth >= 312.dp && LocalDensity.current.fontScale <= 1.35f) 2 else 1
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SettingsTile("Apariencia", Icons.Filled.Palette, c.accent, SettingsArt.WIND,
-                onAppearance, Modifier.fillMaxWidth().staggeredReveal(0), theme)
+            val heroShape = RoundedCornerShape(26.dp)
+            Row(
+                Modifier.fillMaxWidth().heightIn(min = 144.dp).clip(heroShape)
+                    .background(Brush.horizontalGradient(listOf(
+                        c.surface, lerp(c.surfaceHigh, c.accent, if (c.isLight) 0.18f else 0.28f),
+                    )))
+                    .border(1.dp, c.outline, heroShape)
+                    .clickable(role = Role.Button, onClick = onAppearance)
+                    .staggeredReveal(0).padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f).padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Filled.Palette, null, tint = c.primary, modifier = Modifier.size(20.dp))
+                    Text("Apariencia", style = Kaze.type.headline, color = c.text)
+                    Text(theme, style = Kaze.type.label, color = c.textMuted)
+                }
+                KazeMascot(size = if (columns == 2) 124.dp else 80.dp, pose = MascotPose.Phone)
+            }
             SettingsSection.entries.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { section ->
                         val tint = when (section) {
-                            SettingsSection.Account, SettingsSection.Notifications -> c.accent
-                            SettingsSection.Playback, SettingsSection.Downloads -> c.secondary
+                            SettingsSection.Account -> c.accent
+                            SettingsSection.Playback -> c.secondary
+                            SettingsSection.Downloads -> c.success
+                            SettingsSection.Notifications -> c.warning
                             SettingsSection.More -> c.primary
                         }
                         val art = when (section) {
@@ -238,21 +260,22 @@ private fun SettingsTile(
     art: SettingsArt,
     onClick: () -> Unit,
     modifier: Modifier,
-    description: String? = null,
 ) {
     val c = Kaze.colors
     val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 12.dp)
     Box(
-        modifier.heightIn(min = if (description == null) 108.dp else 138.dp)
+        modifier.heightIn(min = 108.dp)
             .pressScale(interaction, 0.98f)
-            .kazeGlass(Kaze.style.cardShape, tint)
+            .clip(shape)
+            .background(Brush.horizontalGradient(listOf(c.surface, lerp(c.surfaceHigh, tint, if (c.isLight) 0.09f else 0.20f))))
+            .border(1.dp, tint.copy(alpha = if (c.isLight) 0.21f else 0.29f), shape)
             .clickable(interaction, androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick),
     ) {
         SettingsIllustration(art, tint, Modifier.matchParentSize())
         Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(icon, null, tint = c.text, modifier = Modifier.size(18.dp))
+            Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
             Text(title, style = Kaze.type.titleSmall, color = c.text)
-            if (description != null) Text(description, style = Kaze.type.bodySmall, color = c.textMuted)
         }
     }
 }
@@ -270,7 +293,7 @@ private fun SettingsIllustration(art: SettingsArt, tint: Color, modifier: Modifi
             radius = 56f * unit, center = origin,
         )
         when (art) {
-            SettingsArt.WIND, SettingsArt.TRAIL -> repeat(if (art == SettingsArt.WIND) 5 else 3) { index ->
+            SettingsArt.TRAIL -> repeat(3) { index ->
                 val slide = (index * 13 - 32) * unit
                 drawLine(
                     Brush.linearGradient(listOf(Color.Transparent, ink, reflection), origin, origin + Offset(40f * unit, -38f * unit)),

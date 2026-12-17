@@ -30,6 +30,7 @@ data class Anime(
     val nextAiringAt: Long? = null,
     val trailer: Trailer? = null,
     val isAdult: Boolean = false,
+    val previewCoverUrl: String? = null,
 ) {
     val displayTitle: String get() = titleEnglish?.takeIf { it.isNotBlank() } ?: title
     val formatLabel: String? get() = format?.let(::prettyEnum)

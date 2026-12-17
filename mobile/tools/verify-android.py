@@ -20,12 +20,24 @@ def screenshot(name):
     (EVIDENCE / f"{name}.png").write_bytes(adb("exec-out", "screencap", "-p", capture=True))
 
 
+def tap_node(el):
+    left, top, right, bottom = map(int, re.findall(r"\d+", el.get("bounds", "")))
+    assert right > left and bottom > top, "Control fuera de pantalla"
+    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+
+
 def find(labels, timeout=22, required=True):
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True)
         xml = adb("exec-out", "cat", "/sdcard/kaze-window.xml", capture=True)
-        for el in ET.fromstring(xml).iter("node"):
+        nodes = list(ET.fromstring(xml).iter("node"))
+        if any("Pixel Launcher" in el.get("text", "") and "responding" in el.get("text", "") for el in nodes):
+            close = next((el for el in nodes if el.get("text") == "Close app"), None)
+            if close is not None:
+                tap_node(close)
+                continue
+        for el in nodes:
             if any(el.get(key) in labels for key in ("text", "content-desc", "resource-id")):
                 return el
         time.sleep(0.35)
@@ -37,9 +49,7 @@ def find(labels, timeout=22, required=True):
 def tap(*labels):
     el = find(labels)
     assert el.get("enabled") == "true", f"Control desactivado: {labels[0]}"
-    left, top, right, bottom = map(int, re.findall(r"\d+", el.get("bounds", "")))
-    assert right > left and bottom > top, f"Control fuera de pantalla: {labels[0]}"
-    adb("shell", "input", "tap", str((left + right) // 2), str((top + bottom) // 2))
+    tap_node(el)
 
 
 def launch():
@@ -73,6 +83,10 @@ def verify():
     find(("Reintentar",))
     screenshot("02-inicio")
 
+    tap("Mis listas")
+    tap("Descargas")
+    find(("Aún no tienes descargas",))
+    screenshot("07-descargas")
     tap("Perfil")
     find(("Ajustes",))
     screenshot("03-perfil-invitado")
