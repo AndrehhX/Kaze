@@ -8,7 +8,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -28,6 +27,7 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -47,24 +47,35 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Bolt
+import androidx.compose.material.icons.filled.DarkMode
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.FavoriteBorder
+import androidx.compose.material.icons.filled.Spa
+import androidx.compose.material.icons.filled.WbSunny
+import androidx.compose.material.icons.filled.WaterDrop
 import androidx.compose.material.icons.filled.Undo
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.Icon
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
@@ -73,6 +84,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
@@ -84,17 +96,19 @@ import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.EmptyState
 import com.kaze.mobile.core.designsystem.components.ErrorState
 import com.kaze.mobile.core.designsystem.components.KazeButton
-import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeCard
 import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.KazeSpinner
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
 import com.kaze.mobile.core.designsystem.components.ScoreBadge
+import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
 import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.motion.staggeredReveal
+import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.theme.Kaze
+import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.domain.model.AniListCatalog
 import com.kaze.mobile.domain.model.Anime
 import com.kaze.mobile.domain.model.AnimeSeason
@@ -103,6 +117,12 @@ import com.kaze.mobile.domain.model.prettyEnum
 import com.kaze.mobile.domain.recommendation.Mood
 import com.kaze.mobile.ui.components.AnimeListRow
 import com.kaze.mobile.ui.components.PosterCard
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.floor
@@ -121,16 +141,16 @@ fun SeasonalScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, co
     LaunchedEffect(nearEnd) { if (nearEnd) vm.loadMore() }
 
     Column(Modifier.fillMaxSize()) {
-        KazeTopBar("Seasonal anime", onBack, subtitle = "AniList seasonal chart")
+        KazeTopBar("Temporadas", onBack)
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
             KazeIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Temporada anterior", vm::previous)
             AnimatedContent(s.season to s.year, Modifier.weight(1f), label = "season") { (season, year) ->
-                Text("${prettyEnum(season.name)} $year", style = Kaze.type.headline, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
+                Text("${season.spanishLabel} $year", style = Kaze.type.headline, color = c.text, textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
             KazeIconButton(Icons.AutoMirrored.Filled.ArrowForward, "Próxima temporada", vm::next)
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            items(AnimeSeason.entries) { season -> KazeChip(prettyEnum(season.name), selected = s.season == season, onClick = { vm.select(season) }) }
+            items(AnimeSeason.entries) { season -> KazeChip(season.spanishLabel, selected = s.season == season, onClick = { vm.select(season) }) }
             item { Spacer(Modifier.width(12.dp)) }
             items(listOf(null, "TV", "MOVIE", "ONA", "OVA")) { f -> KazeChip(f?.let(::prettyEnum) ?: "All formats", selected = s.format == f, onClick = { vm.setFormat(f) }) }
             item { Spacer(Modifier.width(12.dp)) }
@@ -159,24 +179,48 @@ fun SeasonalScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, co
 
 // =============================== Mood Explorer ===============================
 
+private val AnimeSeason.spanishLabel: String
+    get() = when (this) {
+        AnimeSeason.WINTER -> "Invierno"
+        AnimeSeason.SPRING -> "Primavera"
+        AnimeSeason.SUMMER -> "Verano"
+        AnimeSeason.FALL -> "Otoño"
+    }
+
 @Composable
 fun MoodScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm: MoodViewModel = hiltViewModel()) {
     val s by vm.state.collectAsStateWithLifecycle()
     val c = Kaze.colors
+    val ambient = LocalAmbientEffects.current
+    val largeText = LocalDensity.current.fontScale > 1.2f
     androidx.compose.foundation.lazy.LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
         item { KazeTopBar("Explorador de emociones", onBack, subtitle = "¿Cómo quieres sentirte esta noche?") }
         item {
-            FlowRow(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp), maxItemsInEachRow = 4) {
+            FlowRow(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp), maxItemsInEachRow = if (largeText) 2 else 3) {
                 Mood.entries.forEach { m ->
-                    val selected = s.mood == m
-                    KazeCard(
-                        Modifier.width(80.dp).height(92.dp),
-                        onClick = { vm.pick(m) }, onClickLabel = "Estado de ánimo ${m.label}",
-                        highlighted = selected, padding = PaddingValues(8.dp),
+                    val isSelected = s.mood == m
+                    val (icon, tint) = when (m) {
+                        Mood.ROMANTIC -> Icons.Filled.FavoriteBorder to Color(0xFFDC6489)
+                        Mood.EMOTIONAL -> Icons.Filled.WaterDrop to Color(0xFF5F83BD)
+                        Mood.RELAXING -> Icons.Filled.Spa to Color(0xFF58A493)
+                        Mood.EXCITING -> Icons.Filled.Bolt to Color(0xFFD98453)
+                        Mood.MYSTERIOUS -> Icons.Filled.AutoAwesome to Color(0xFF9A75D0)
+                        Mood.DARK -> Icons.Filled.DarkMode to Color(0xFF796BC1)
+                        Mood.COMFORTING -> Icons.Filled.WbSunny to Color(0xFFBA8C50)
+                        Mood.EPIC -> Icons.Filled.Explore to Color(0xFF608BC4)
+                    }
+                    Box(
+                        Modifier.weight(1f).heightIn(min = 94.dp).clip(Kaze.style.cardShape).background(c.surface)
+                            .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.13f else 0.30f) else Modifier)
+                            .then(if (isSelected) Modifier.border(1.dp, c.primary, Kaze.style.cardShape) else Modifier)
+                            .clickable(role = Role.Button, onClickLabel = "Elegir ${m.label}") { vm.pick(m) }
+                            .semantics { selected = isSelected },
                     ) {
-                        Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                            Text(m.glyph, style = Kaze.type.headline, color = if (selected) c.accent else c.primary)
-                            Text(m.label, style = Kaze.type.bodySmall, color = c.text, maxLines = 1)
+                        Icon(icon, null, tint = tint.copy(alpha = 0.21f),
+                            modifier = Modifier.align(Alignment.TopEnd).offset(x = 8.dp, y = (-5).dp).size(58.dp))
+                        Column(Modifier.align(Alignment.BottomStart).padding(9.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Icon(icon, null, tint = if (isSelected) c.accentText else c.textMuted, modifier = Modifier.size(20.dp))
+                            Text(m.label, style = Kaze.type.bodySmall, color = c.text)
                         }
                     }
                 }
@@ -223,30 +267,49 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
     val c = Kaze.colors
     val reduced = Kaze.reducedMotion
     val offset = remember { Animatable(0f) }
-    var landed by remember { mutableStateOf(false) }
+    var lastCompletedSpin by rememberSaveable { mutableIntStateOf(-1) }
 
     val context = androidx.compose.ui.platform.LocalContext.current
-    LaunchedEffect(s.spinId) {
-        // Precargar todas las portadas del sorteo para que aparezcan mientras gira.
-        val loader = coil3.SingletonImageLoader.get(context)
-        s.pool.forEach { a -> a.coverUrl?.let { loader.enqueue(coil3.request.ImageRequest.Builder(context).data(it).build()) } }
-        val winner = s.winnerIndex ?: return@LaunchedEffect
-        landed = false
-        val loops = 4
-        val target = (loops * s.pool.size + winner).toFloat()
-        offset.snapTo(0f)
-        if (reduced) offset.snapTo(target) else offset.animateTo(target, tween(3600, easing = SpinEasing))
-        landed = true
+    val posterWidth = 132.dp
+    val posterPixels = with(LocalDensity.current) { posterWidth.roundToPx().coerceAtLeast(1) }
+    val pool = s.pool
+    val winnerIndex = s.winnerIndex
+    LaunchedEffect(s.spinId, winnerIndex, reduced, posterPixels) {
+        if (pool.isEmpty() || winnerIndex == null) return@LaunchedEffect
+        val target = (pool.size * 2 + winnerIndex).toFloat()
+        if (reduced || lastCompletedSpin == s.spinId) {
+            offset.snapTo(target)
+        } else {
+            offset.snapTo(0f)
+            val priority = ((0..4).map { it % pool.size } +
+                (-3..3).map { (winnerIndex + it + pool.size * 3) % pool.size }).distinct()
+            val loader = coil3.SingletonImageLoader.get(context)
+            val permits = Semaphore(4)
+            withTimeoutOrNull(400) {
+                coroutineScope {
+                    priority.mapNotNull { pool[it].coverUrl }.map { cover ->
+                        async {
+                            permits.withPermit {
+                                loader.execute(coil3.request.ImageRequest.Builder(context).data(cover)
+                                    .size(posterPixels, (posterPixels / 0.7f).roundToInt())
+                                    .build())
+                            }
+                        }
+                    }.awaitAll()
+                }
+            }
+            offset.animateTo(target, tween(1900, easing = SpinEasing))
+        }
+        lastCompletedSpin = s.spinId
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        KazeTopBar("Anime Roulette", onBack, subtitle = "Genuinely random — no editorial picks")
+        KazeTopBar("Ruleta de anime", onBack)
         Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
-            val itemW = 132.dp
+            val itemW = posterWidth
             val pxW = with(LocalDensity.current) { itemW.toPx() }
-            val pool = s.pool
             if (pool.isEmpty()) {
-                Text(if (s.loading) "Shuffling the catalogue…" else "Set your filters and spin", style = Kaze.type.title, color = c.textMuted)
+                Text(if (s.loading) "Buscando animes…" else "Elige filtros y gira la ruleta", style = Kaze.type.title, color = c.textMuted)
             } else {
                 val center = offset.value
                 val first = floor(center).toInt() - 3
@@ -266,7 +329,7 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
                                 val sc = 1f - (dist * 0.16f).coerceAtMost(0.4f)
                                 scaleX = sc; scaleY = sc
                                 alpha = 1f - (dist * 0.25f).coerceAtMost(0.75f)
-                                rotationY = (i - center) * -14f
+                                rotationY = (i - center).coerceIn(-3f, 3f) * -7f
                                 cameraDistance = 14f * density
                             }
                             .clip(Kaze.style.posterShape)
@@ -276,50 +339,51 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
                 // Selection frame
                 Box(
                     Modifier.width(itemW + 10.dp).aspectRatio(0.7f)
-                        .border(3.dp, Brush.linearGradient(listOf(c.primary, c.accent)), Kaze.style.posterShape)
+                        .border(2.dp, c.primary, Kaze.style.posterShape)
                 )
             }
         }
 
         val winner = s.winnerIndex?.let { s.pool.getOrNull(it) }
         AnimatedContent(
-            targetState = if (landed) winner else null,
-            transitionSpec = { (scaleIn(spring(0.55f, Spring.StiffnessMediumLow), 0.85f) + fadeIn()) togetherWith fadeOut(tween(100)) },
+            targetState = if (lastCompletedSpin == s.spinId) winner else null,
+            transitionSpec = {
+                fadeIn(tween(if (reduced) 0 else KazeMotion.Controls)) togetherWith fadeOut(tween(if (reduced) 0 else KazeMotion.Micro))
+            },
             label = "winner",
         ) { w ->
             if (w != null) {
-                KazeCard(Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, highlighted = true, onClick = { onOpenAnime(w, null) }, onClickLabel = "Open ${w.displayTitle}") {
+                KazeCard(Modifier.fillMaxWidth().padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite }, onClick = { onOpenAnime(w, null) }, onClickLabel = "Abrir ${w.displayTitle}") {
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Fate has chosen", style = Kaze.type.overline, color = c.accentText)
+                        Text("Resultado del sorteo", style = Kaze.type.overline, color = c.accentText)
                         Text(w.displayTitle, style = Kaze.type.headline, color = c.text)
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                             ScoreBadge(w.score)
-                            Text(listOfNotNull(w.formatLabel, w.seasonLabel, w.episodes?.let { "$it eps" }).joinToString(" · "), style = Kaze.type.bodySmall, color = c.textMuted)
+                            Text(listOfNotNull(w.formatLabel, w.seasonLabel, w.episodes?.let { if (it == 1) "1 episodio" else "$it episodios" }).joinToString(" · "), style = Kaze.type.bodySmall, color = c.textMuted)
                         }
-                        Text(w.genres.joinToString(" • "), style = Kaze.type.bodySmall, color = c.primary)
-                        Text("Picked uniformly at random from ${s.pool.size} matching titles.", style = Kaze.type.bodySmall, color = c.textMuted)
+                        Text(w.genres.joinToString(" · ") { com.kaze.mobile.domain.model.genreLabel(it) }, style = Kaze.type.bodySmall, color = c.textMuted)
                     }
                 }
             } else Spacer(Modifier.height(1.dp))
         }
 
         Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            KazeButton(if (s.pool.isEmpty()) "Spin" else "Spin again", vm::spin, icon = Icons.Filled.Casino, loading = s.loading, modifier = Modifier.fillMaxWidth())
+            KazeButton(if (s.pool.isEmpty()) "Girar" else "Volver a girar", vm::spin, icon = Icons.Filled.Casino, loading = s.loading, modifier = Modifier.fillMaxWidth())
             s.error?.let { Text(it.userMessage, style = Kaze.type.bodySmall, color = c.error) }
-            Text("Genres", style = Kaze.type.title, color = c.text)
+            Text("Géneros", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 AniListCatalog.genres.filterNot { it == "Ecchi" }.forEach { g -> KazeChip(com.kaze.mobile.domain.model.genreLabel(g), selected = g in s.genres, onClick = { vm.toggleGenre(g) }) }
             }
-            Text("Format", style = Kaze.type.title, color = c.text)
+            Text("Formato", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(null, "TV", "MOVIE", "ONA").forEach { f -> KazeChip(f?.let(::prettyEnum) ?: "Any", selected = s.format == f, onClick = { vm.setFormat(f) }) }
+                listOf(null, "TV", "MOVIE", "ONA").forEach { f -> KazeChip(when (f) { null -> "Todos"; "MOVIE" -> "Película"; else -> f }, selected = s.format == f, onClick = { vm.setFormat(f) }) }
             }
             Text("Calificación mínima", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(null, 60, 70, 80).forEach { m -> KazeChip(m?.let { "$it%+" } ?: "Any", selected = s.minScore == m, onClick = { vm.setMinScore(m) }) }
+                listOf(null, 60, 70, 80).forEach { m -> KazeChip(m?.let { "$it%+" } ?: "Cualquiera", selected = s.minScore == m, onClick = { vm.setMinScore(m) }) }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Skip anime already in my library", style = Kaze.type.body, color = c.text, modifier = Modifier.weight(1f))
+                Text("Omitir animes de mi biblioteca", style = Kaze.type.body, color = c.text, modifier = Modifier.weight(1f))
                 Switch(s.excludeOwned, vm::setExcludeOwned, colors = SwitchDefaults.colors(checkedTrackColor = c.primary))
             }
             Spacer(Modifier.height(100.dp))

@@ -71,7 +71,7 @@ fun PosterCard(
         modifier
             .then(if (width != null) Modifier.width(width) else Modifier)
             .pressScale(interaction)
-            .clickable(interaction, indication = null, role = Role.Button, onClickLabel = "Open ${anime.displayTitle}", onClick = onClick)
+            .clickable(interaction, indication = null, role = Role.Button, onClickLabel = "Abrir ${anime.displayTitle}", onClick = onClick)
             .semantics(mergeDescendants = true) { contentDescription = anime.displayTitle + (anime.score?.let { ", score $it percent" } ?: "") },
     ) {
         Box(
@@ -129,22 +129,25 @@ fun WideEpisodeCard(
     Column(
         modifier
             .width(260.dp)
-            .pressScale(interaction)
-            .clickable(interaction, null, role = Role.Button, onClickLabel = "Open ${anime.displayTitle}", onClick = onClick),
+            .pressScale(interaction, 0.98f)
+            .clip(Kaze.style.cardShape)
+            .background(c.surface)
+            .clickable(interaction, null, role = Role.Button, onClickLabel = "Abrir ${anime.displayTitle}", onClick = onClick),
     ) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(Kaze.style.cardShape)) {
+        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             AnimeImage(imageUrl, null, Modifier.fillMaxSize(), placeholderColor = parseHexColor(anime.color))
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)))))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.3f to Color.Transparent, 1f to Color.Black.copy(alpha = 0.86f))))
             Box(
-                Modifier.align(Alignment.Center).size(44.dp).clip(androidx.compose.foundation.shape.CircleShape)
-                    .background(c.primary.copy(alpha = 0.9f)),
+                Modifier.align(Alignment.BottomEnd).padding(12.dp).size(38.dp).clip(androidx.compose.foundation.shape.CircleShape)
+                    .background(Color.Black.copy(alpha = 0.72f)),
                 contentAlignment = Alignment.Center,
-            ) { Icon(Icons.Filled.PlayArrow, null, tint = c.onPrimary) }
-            Text(label, style = Kaze.type.label, color = Color.White, modifier = Modifier.align(Alignment.BottomStart).padding(10.dp))
+            ) { Icon(Icons.Filled.PlayArrow, null, tint = Color.White) }
+            Text(label, style = Kaze.type.label, color = Color.White,
+                modifier = Modifier.align(Alignment.BottomStart).padding(start = 12.dp, end = 56.dp, bottom = 16.dp))
             if (progress != null) ProgressLine(progress, Modifier.align(Alignment.BottomCenter))
         }
-        Spacer(Modifier.height(8.dp))
-        Text(anime.displayTitle, style = Kaze.type.titleSmall, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(anime.displayTitle, style = Kaze.type.titleSmall, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp))
     }
 }
 
@@ -156,7 +159,7 @@ fun AnimeListRow(anime: Anime, onClick: () -> Unit, modifier: Modifier = Modifie
         modifier
             .fillMaxWidth()
             .pressScale(interaction, 0.98f)
-            .clickable(interaction, null, role = Role.Button, onClickLabel = "Open ${anime.displayTitle}", onClick = onClick)
+            .clickable(interaction, null, role = Role.Button, onClickLabel = "Abrir ${anime.displayTitle}", onClick = onClick)
             .padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -167,7 +170,7 @@ fun AnimeListRow(anime: Anime, onClick: () -> Unit, modifier: Modifier = Modifie
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(anime.displayTitle, style = Kaze.type.titleSmall, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
             Text(
-                listOfNotNull(anime.formatLabel, anime.seasonLabel, anime.episodes?.let { "$it eps" }).joinToString(" · "),
+                listOfNotNull(anime.formatLabel, anime.seasonLabel, anime.episodes?.let { if (it == 1) "1 episodio" else "$it episodios" }).joinToString(" · "),
                 style = Kaze.type.bodySmall, color = c.textMuted, maxLines = 1,
             )
             if (anime.genres.isNotEmpty()) Text(anime.genres.take(3).joinToString(" • "), style = Kaze.type.bodySmall, color = c.primary, maxLines = 1)

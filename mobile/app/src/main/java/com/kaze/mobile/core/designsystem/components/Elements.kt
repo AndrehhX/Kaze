@@ -147,7 +147,7 @@ fun ScoreBadge(score: Int?, modifier: Modifier = Modifier, compact: Boolean = fa
             .clip(Kaze.style.chipShape)
             .background(c.scrim)
             .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = 3.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "Community score $score percent" },
+            .semantics(mergeDescendants = true) { contentDescription = "Puntuación de la comunidad, $score por ciento" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.Star, null, tint = tone, modifier = Modifier.size(if (compact) 12.dp else 14.dp))
@@ -163,7 +163,7 @@ fun KazeSpinner(modifier: Modifier = Modifier.size(32.dp), color: Color = Kaze.c
     val reduced = LocalReducedMotion.current
     val t = rememberInfiniteTransition(label = "spin")
     val angle = t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a")
-    Canvas(modifier.semantics { contentDescription = "Loading" }) {
+    Canvas(modifier.semantics { contentDescription = "Cargando" }) {
         val stroke = size.minDimension / 9f
         drawArc(color.copy(alpha = 0.18f), 0f, 360f, false, style = Stroke(stroke))
         drawArc(color, if (reduced) 0f else angle.value, 100f, false, style = Stroke(stroke, cap = StrokeCap.Round))
@@ -194,7 +194,7 @@ fun SkeletonBlock(modifier: Modifier = Modifier, shape: androidx.compose.ui.grap
                     )
                 }
             }
-            .semantics { contentDescription = "Loading" }
+            .semantics { contentDescription = "Cargando" }
     )
 }
 

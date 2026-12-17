@@ -12,20 +12,30 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kaze.mobile.core.datastore.UserPreferencesRepository
 import com.kaze.mobile.core.datastore.UserPrefs
+import com.kaze.mobile.core.designsystem.components.KazeLaunchIntro
+import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.KazeBackdrop
 import com.kaze.mobile.core.designsystem.theme.KazePalettes
 import com.kaze.mobile.core.designsystem.theme.KazeTheme
 import com.kaze.mobile.navigation.KazeAppShell
+import com.kaze.mobile.navigation.HomeRoute
 import com.kaze.mobile.navigation.SocialShell
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -44,6 +54,10 @@ class AppViewModel @Inject constructor(prefs: UserPreferencesRepository) : ViewM
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    private companion object {
+        var activityWasCreated = false
+    }
+
     private val appVm: AppViewModel by viewModels()
     @Inject lateinit var social: SocialShell
     @Inject lateinit var deepLinks: DeepLinkRouter
@@ -54,6 +68,14 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         splash.setKeepOnScreenCondition { appVm.prefs.value == null }
+        val fromLauncher = !activityWasCreated && savedInstanceState == null &&
+            intent.action == Intent.ACTION_MAIN && intent.data == null
+        activityWasCreated = true
+        var systemSplashExited by mutableStateOf(!fromLauncher)
+        if (fromLauncher) splash.setOnExitAnimationListener { provider ->
+            provider.remove()
+            systemSplashExited = true
+        }
         if (savedInstanceState == null) deepLinks.handleAuthCallback(intent)
 
         setContent {
@@ -77,6 +99,15 @@ class MainActivity : ComponentActivity() {
             ) {
                 val nav = rememberNavController()
                 deepLinks.Bind(nav)
+                val entry by nav.currentBackStackEntryAsState()
+                val reduce = Kaze.reducedMotion
+                var introPending by remember { mutableStateOf(fromLauncher && p.onboardingDone && !reduce) }
+                val atHome = entry?.destination?.hasRoute<HomeRoute>() ?: true
+                val introVisible = introPending && atHome && !reduce
+                var brandBounds by remember { mutableStateOf<Rect?>(null) }
+                LaunchedEffect(atHome, reduce) {
+                    if (!atHome || reduce) introPending = false
+                }
                 Box(Modifier.fillMaxSize()) {
                     KazeBackdrop(Modifier.fillMaxSize())
                     KazeAppShell(
@@ -85,6 +116,13 @@ class MainActivity : ComponentActivity() {
                         startOnboarding = !p.onboardingDone,
                         social = social,
                         analytics = analytics,
+                        hideHomeBrandMark = introVisible,
+                        onHomeBrandPositioned = if (introVisible) ({ brandBounds = it }) else null,
+                    )
+                    if (introVisible) KazeLaunchIntro(
+                        canStart = { systemSplashExited },
+                        brandPosition = { brandBounds },
+                        onFinished = { introPending = false },
                     )
                     com.kaze.mobile.feature.update.UpdatePrompt()
                 }

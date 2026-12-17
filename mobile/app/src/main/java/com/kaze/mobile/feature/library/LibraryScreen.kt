@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -21,6 +20,9 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -36,6 +38,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Biotech
@@ -85,17 +89,22 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
+import com.kaze.mobile.core.designsystem.components.KazeWindMark
 import com.kaze.mobile.core.designsystem.components.MascotEmptyState
 import com.kaze.mobile.core.designsystem.components.Pill
 import com.kaze.mobile.core.designsystem.components.ProgressLine
 import com.kaze.mobile.core.designsystem.components.parseHexColor
+import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
+import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.theme.Kaze
+import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.data.playback.DownloadStatus
 import com.kaze.mobile.data.playback.DownloadedEpisode
 import com.kaze.mobile.domain.model.AnimeCollection
@@ -133,6 +142,7 @@ fun LibraryScreen(
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val pager = rememberPagerState(initialPage = ListsTab.entries.indexOfFirst { it.key == initialTab }.coerceAtLeast(0)) { ListsTab.entries.size }
+    val reduced = Kaze.reducedMotion
     var menu by remember { mutableStateOf(false) }
     var searching by rememberSaveable { mutableStateOf(false) }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { it?.let(vm::export) }
@@ -141,9 +151,9 @@ fun LibraryScreen(
     LaunchedEffect(initialTab) { ListsTab.entries.indexOfFirst { it.key == initialTab }.takeIf { it >= 0 }?.let { pager.scrollToPage(it) } }
 
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 8.dp, top = 10.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(if (Kaze.style.uppercaseLabels) "MIS LISTAS" else "Mis listas", style = Kaze.type.headline, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
+        Column(Modifier.fillMaxSize().imePadding()) {
+            Row(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text("Mis listas", style = Kaze.type.display, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
                 if (pager.currentPage == 0) KazeIconButton(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) "Cerrar búsqueda" else "Buscar en tus animes", { searching = !searching; if (!searching) vm.setQuery("") })
                 Box {
                     KazeIconButton(Icons.Filled.MoreVert, "Más opciones", { menu = true })
@@ -155,7 +165,9 @@ fun LibraryScreen(
                     }
                 }
             }
-            ListsTabs(ListsTab.entries[pager.currentPage]) { t -> scope.launch { pager.animateScrollToPage(t.ordinal) } }
+            ListsTabs(ListsTab.entries[pager.currentPage]) { t ->
+                scope.launch { if (reduced) pager.scrollToPage(t.ordinal) else pager.animateScrollToPage(t.ordinal) }
+            }
             HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 0) { page ->
                 when (ListsTab.entries[page]) {
                     ListsTab.FOLLOWING -> FollowingTab(vm, searching, onOpen, onBrowse)
@@ -175,16 +187,16 @@ fun LibraryScreen(
 private fun ListsTabs(current: ListsTab, onSelect: (ListsTab) -> Unit) {
     val c = Kaze.colors
     Column(Modifier.fillMaxWidth()) {
-        Row(Modifier.padding(horizontal = 8.dp)) {
+        Row(Modifier.padding(horizontal = 14.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
             ListsTab.entries.forEach { t ->
                 val sel = t == current
                 Column(
-                    Modifier.weight(1f).width(IntrinsicSize.Max)
-                        .clickable(role = Role.Tab, onClickLabel = t.label) { onSelect(t) }
-                        .padding(horizontal = 4.dp).padding(top = 12.dp),
+                    Modifier.weight(1f).heightIn(min = 48.dp)
+                        .selectable(selected = sel, role = Role.Tab) { onSelect(t) }
+                        .padding(horizontal = 3.dp).padding(top = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
-                    Text(t.label, style = Kaze.type.titleSmall, color = if (sel) c.text else c.textMuted, maxLines = 1)
+                    Text(t.label, style = Kaze.type.titleSmall, color = if (sel) c.text else c.textMuted, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(10.dp))
                     Box(Modifier.fillMaxWidth(0.8f).height(3.dp).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(if (sel) c.primary else Color.Transparent))
                 }
@@ -204,6 +216,7 @@ private fun FollowingTab(vm: LibraryViewModel, searching: Boolean, onOpen: (Int)
     val filter by vm.filter.collectAsStateWithLifecycle()
     val latest by vm.latest.collectAsStateWithLifecycle()
     val collections by vm.collections.collectAsStateWithLifecycle()
+    val ambient = LocalAmbientEffects.current
     var filterSheet by rememberSaveable { mutableStateOf(false) }
     var addTo by remember { mutableStateOf<LibraryEntry?>(null) }
 
@@ -211,13 +224,29 @@ private fun FollowingTab(vm: LibraryViewModel, searching: Boolean, onOpen: (Int)
         item(key = "bar") {
             Column(Modifier.padding(horizontal = 20.dp).padding(top = 10.dp)) {
                 AnimatedVisibility(searching) {
-                    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).height(44.dp).background(c.surfaceHigh, Kaze.style.chipShape).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.fillMaxWidth().padding(bottom = 10.dp).heightIn(min = 48.dp).kazeGlass(Kaze.style.chipShape).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Filled.Search, null, tint = c.textMuted, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Box(Modifier.weight(1f)) {
                             if (filter.query.isEmpty()) Text("Buscar en tus animes", style = Kaze.type.bodySmall, color = c.textMuted)
                             BasicTextField(filter.query, vm::setQuery, singleLine = true, textStyle = Kaze.type.body.copy(color = c.text), cursorBrush = SolidColor(c.primary), modifier = Modifier.fillMaxWidth().semantics { contentDescription = "Buscar en tus animes" })
                         }
+                    }
+                }
+                if (filter.favoritesOnly) Box(
+                    Modifier.fillMaxWidth()
+                        .padding(bottom = 8.dp)
+                        .clip(Kaze.style.cardShape)
+                        .background(c.surface)
+                        .then(if (ambient) Modifier.kazeAmbientLight(c.accent, if (c.isLight) 0.12f else 0.27f) else Modifier),
+                ) {
+                    KazeWindMark(Modifier.align(Alignment.CenterEnd).offset(x = 22.dp).size(122.dp))
+                    Column(Modifier.fillMaxWidth(0.7f).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Text("Favoritos", style = Kaze.type.headline, color = c.text, modifier = Modifier.semantics { heading() })
+                        if (ui.loaded) Text(
+                            if (ui.favorites == 1) "1 anime favorito" else "${ui.favorites} animes favoritos",
+                            color = c.textMuted, style = Kaze.type.bodySmall,
+                        )
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -233,6 +262,14 @@ private fun FollowingTab(vm: LibraryViewModel, searching: Boolean, onOpen: (Int)
                         Text(filter.sort.label, style = Kaze.type.bodySmall, color = c.textMuted)
                     }
                     KazeIconButton(Icons.Filled.Tune, "Filtrar y ordenar", { filterSheet = true })
+                }
+                if (ui.loaded && ui.all.isNotEmpty()) FlowRow(
+                    Modifier.padding(top = 6.dp, bottom = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    KazeChip("Todos", selected = filter.status == null && !filter.favoritesOnly, onClick = { vm.setStatus(null) })
+                    KazeChip("Favoritos ${ui.favorites}", icon = Icons.Filled.Favorite, selected = filter.favoritesOnly, onClick = vm::showFavorites)
                 }
             }
         }

@@ -19,7 +19,6 @@ import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -33,6 +32,12 @@ import com.kaze.mobile.core.designsystem.theme.MotionPersonality
 import kotlinx.coroutines.delay
 
 object KazeMotion {
+    const val Launch = 720
+    const val Micro = 150
+    const val Controls = 220
+    const val Navigation = 300
+    const val Ambient = 480
+
     fun <T> spec(personality: MotionPersonality, reduced: Boolean): FiniteAnimationSpec<T> = when {
         reduced -> tween(0)
         personality == MotionPersonality.SPRING -> spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMediumLow)
@@ -45,7 +50,7 @@ object KazeMotion {
         MotionPersonality.SPRING -> spring(dampingRatio = 0.86f, stiffness = Spring.StiffnessMediumLow)
         MotionPersonality.SOFT -> spring(dampingRatio = 1f, stiffness = Spring.StiffnessLow)
         MotionPersonality.DIRECTIONAL -> tween(240)
-        MotionPersonality.MINIMAL -> tween(300)
+        MotionPersonality.MINIMAL -> tween(Navigation)
     }
 
     /** Screen enter transition; each theme moves differently. */
