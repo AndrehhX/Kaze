@@ -136,6 +136,49 @@ describe('Stream Resolver Season Matching', () => {
     expect(parseSeasonInfo('Kimetsu no Yaiba: Mugen Ressha-hen Movie').isMovieOrOva).toBe(true);
   });
 
+  it('mapea Parte 2 al número continuo del proveedor cuando el catálogo no separa la parte', async () => {
+    const { sourceEpisodeForSlug } = await import('@/lib/media/providers/stream/episodes');
+    const title = 'Re:ZERO -Starting Life in Another World- Season 2 Part 2';
+    const romaji = 'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season Part 2';
+    const genericSlug = 'rezero-kara-hajimeru-isekai-seikatsu-2nd-season';
+
+    expect(sourceEpisodeForSlug(1, 13, title, romaji, 'TV', genericSlug)).toBe(14);
+    expect(sourceEpisodeForSlug(1, 13, title, romaji, 'TV', `${genericSlug}-part-2`)).toBe(1);
+    expect(sourceEpisodeForSlug(1, 13, title, romaji, 'TV', `${genericSlug}-part-1`)).toBeNull();
+  });
+
+  it('pide a AnimeAV1 el episodio global 14 para Re:Zero Parte 2 en catálogo continuo', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/catalogo?search=')) {
+        return new Response('<a href="/media/rezero-kara-hajimeru-isekai-seikatsu-2nd-season/">Re:Zero</a>', { status: 200 });
+      }
+      if (url.endsWith('/media/rezero-kara-hajimeru-isekai-seikatsu-2nd-season/14')) {
+        return new Response('SUB: [{"url":"https://player.zilla-networks.com/play/episode14"}]', { status: 200 });
+      }
+      if (url.includes('/media/rezero-kara-hajimeru-isekai-seikatsu-2nd-season/1')) {
+        return new Response('SUB: [{"url":"https://player.zilla-networks.com/play/episode1"}]', { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    });
+
+    const { resolveFromAnimeAV1 } = await import('@/lib/media/providers/stream/providers/animeav1');
+    const result = await resolveFromAnimeAV1(
+      'Re:ZERO -Starting Life in Another World- Season 2 Part 2',
+      1,
+      'sub',
+      'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season Part 2',
+      'fast',
+      'TV',
+      13,
+    );
+
+    expect(result?.asset.id).toBe('av1-hls-14-sub');
+    expect(fetchSpy.mock.calls.some(([input]) => String(input).endsWith('/14'))).toBe(true);
+    expect(fetchSpy.mock.calls.some(([input]) => String(input).endsWith('/1'))).toBe(false);
+    fetchSpy.mockRestore();
+  });
+
   it('no intenta un resultado ajeno de JKanime cuando no hay coincidencia fiable', async () => {
     const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
       const url = String(input);

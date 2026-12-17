@@ -1,6 +1,7 @@
 import { BoundedTtlCache } from '@/lib/bounded-cache';
 import { extractMP4Upload, extractYourUpload } from '../extractors';
 import { USER_AGENT, getClientMediaUrl } from '../http';
+import { sourceEpisodeForSlug } from '../episodes';
 import { SLUG_CACHE_TTL_MS } from '../slug-catalog';
 import { generateProviderSlugs } from '../slugs';
 import { cleanSearchTitle, matchBestSlug } from '../title';
@@ -47,7 +48,8 @@ export async function resolveFromMonosChinos(
   episode: number,
   romajiTitle = '',
   preferredServer: 'fast' | 'clean' = 'clean',
-  format?: string | null
+  format?: string | null,
+  sourceEpisodeOffset = 0,
 ): Promise<ResolvedStream | null> {
   const cacheKey = `${malId || ''}:${animeTitle}:${romajiTitle || ''}:${format || ''}`;
   const directSlugs = generateProviderSlugs(malId, animeTitle, romajiTitle, format);
@@ -56,7 +58,9 @@ export async function resolveFromMonosChinos(
 
   const trySlug = async (slug: string): Promise<ResolvedStream | null> => {
     const cleanSlug = slug.replace(/-sub-espanol$/, '');
-    const epUrl = `https://monoschinos.st/ver/${cleanSlug}-episodio-${episode}`;
+    const sourceEpisode = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, cleanSlug);
+    if (sourceEpisode == null) return null;
+    const epUrl = `https://monoschinos.st/ver/${cleanSlug}-episodio-${sourceEpisode}`;
     try {
       const res = await fetch(epUrl, {
         headers: { 'User-Agent': USER_AGENT },
@@ -88,7 +92,7 @@ export async function resolveFromMonosChinos(
             audioLanguage: 'ja',
             quality: '720p',
             asset: {
-              id: `monos-yu-${episode}`,
+              id: `monos-yu-${sourceEpisode}`,
               kind: 'mp4',
               src: getClientMediaUrl({ provider: 'yourupload', targetUrl: direct, referer: 'https://www.yourupload.com/' }),
               subtitles: [],
@@ -112,7 +116,7 @@ export async function resolveFromMonosChinos(
             audioLanguage: 'ja',
             quality: '720p',
             asset: {
-              id: `monos-mp4-${episode}`,
+              id: `monos-mp4-${sourceEpisode}`,
               kind: 'mp4',
               src: getClientMediaUrl({ provider: 'mp4upload', targetUrl: direct, referer: 'https://www.mp4upload.com/' }),
               subtitles: [],

@@ -52,6 +52,8 @@ export type CatalogSeries = {
   malId?: number | null;
   format?: string | null;
   episodes: CatalogEpisode[];
+  /** Number of earlier episodes in this season when AniList split the cour into parts. */
+  sourceEpisodeOffset?: number;
   demo: boolean;
   nextSeason?: { id: string; title: string; cover?: string | null } | null;
 };

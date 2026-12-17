@@ -1,6 +1,7 @@
 import { isProviderAvailable, recordProviderOutcome } from '../../../circuit-breaker';
 import { extractMP4Upload, extractYourUpload } from '../extractors';
 import { USER_AGENT, getClientMediaUrl } from '../http';
+import { sourceEpisodeForSlug } from '../episodes';
 import { generateProviderSlugs } from '../slugs';
 import type { ResolvedStream } from '../types';
 
@@ -12,14 +13,17 @@ export async function resolveFromAnimeFLV(
   episode: number,
   malId?: string | number | null,
   romajiTitle = '',
-  format?: string | null
+  format?: string | null,
+  sourceEpisodeOffset = 0,
 ): Promise<ResolvedStream | null> {
   if (!isProviderAvailable('animeflv')) return null;
 
   const slugsToTry = generateProviderSlugs(malId ?? null, animeTitle, romajiTitle, format);
 
   for (const slug of slugsToTry) {
-    const epUrl = `https://www3.animeflv.net/ver/${slug}-${episode}`;
+    const sourceEpisode = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, slug);
+    if (sourceEpisode == null) continue;
+    const epUrl = `https://www3.animeflv.net/ver/${slug}-${sourceEpisode}`;
 
     try {
       const res = await fetch(epUrl, {
@@ -49,7 +53,7 @@ export async function resolveFromAnimeFLV(
               audioLanguage: 'ja',
               quality: '1080p',
               asset: {
-                id: `flv-yu-${episode}`,
+                id: `flv-yu-${sourceEpisode}`,
                 kind: 'mp4',
                 src: getClientMediaUrl({ provider: 'yourupload', targetUrl: direct, referer: 'https://www.yourupload.com/' }),
                 subtitles: [],
@@ -67,7 +71,7 @@ export async function resolveFromAnimeFLV(
               audioLanguage: 'ja',
               quality: '1080p',
               asset: {
-                id: `flv-mp4-${episode}`,
+                id: `flv-mp4-${sourceEpisode}`,
                 kind: 'mp4',
                 src: getClientMediaUrl({ provider: 'mp4upload', targetUrl: direct, referer: 'https://www.mp4upload.com/' }),
                 subtitles: [],

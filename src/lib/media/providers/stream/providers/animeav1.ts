@@ -1,6 +1,7 @@
 import { BoundedTtlCache } from '@/lib/bounded-cache';
 import { extractMP4Upload, extractYourUpload } from '../extractors';
 import { USER_AGENT, getClientMediaUrl } from '../http';
+import { sourceEpisodeForSlug } from '../episodes';
 import { SLUG_CACHE_TTL_MS, VERIFIED_ANIMEAV1_SLUGS } from '../slug-catalog';
 import { cleanSearchTitle, matchBestSlug, parseSeasonInfo } from '../title';
 import type { ResolvedStream } from '../types';
@@ -67,12 +68,16 @@ export async function resolveFromAnimeAV1(
   preferredAudio: string = 'sub',
   romajiTitle = '',
   preferredServer: 'fast' | 'clean' = 'fast',
-  format?: string | null
+  format?: string | null,
+  sourceEpisodeOffset = 0,
 ): Promise<ResolvedStream | null> {
   const slug = await resolveAnimeAV1Slug(animeTitle, romajiTitle, format);
   if (!slug) return null;
 
-  const epUrl = `https://animeav1.com/media/${slug}/${episode}`;
+  const sourceEpisode = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, slug);
+  if (sourceEpisode == null) return null;
+
+  const epUrl = `https://animeav1.com/media/${slug}/${sourceEpisode}`;
   try {
     const res = await fetch(epUrl, {
       headers: { 'User-Agent': USER_AGENT },
@@ -110,7 +115,7 @@ export async function resolveFromAnimeAV1(
               audioLanguage: isDubAudio ? 'es-419' : 'ja',
               quality: '1080p',
               asset: {
-                id: `av1-mp4-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
+                id: `av1-mp4-${sourceEpisode}-${isDubAudio ? 'dub' : 'sub'}`,
                 kind: 'mp4',
                 src: getClientMediaUrl({ provider: 'mp4upload', targetUrl: direct, referer: 'https://www.mp4upload.com/' }),
                 subtitles: [],
@@ -131,7 +136,7 @@ export async function resolveFromAnimeAV1(
               audioLanguage: isDubAudio ? 'es-419' : 'ja',
               quality: '1080p',
               asset: {
-                id: `av1-yu-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
+                id: `av1-yu-${sourceEpisode}-${isDubAudio ? 'dub' : 'sub'}`,
                 kind: 'mp4',
                 src: getClientMediaUrl({ provider: 'yourupload', targetUrl: direct, referer: 'https://www.yourupload.com/' }),
                 subtitles: [],
@@ -154,7 +159,7 @@ export async function resolveFromAnimeAV1(
             audioLanguage: isDubAudio ? 'es-419' : 'ja',
             quality: '1080p',
             asset: {
-              id: `av1-hls-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
+              id: `av1-hls-${sourceEpisode}-${isDubAudio ? 'dub' : 'sub'}`,
               kind: 'hls',
               src: getClientMediaUrl({ provider: 'zilla-hls', targetUrl: m3u8Url, referer: playReferer, origin: playOrigin }),
               subtitles: [],
@@ -177,7 +182,7 @@ export async function resolveFromAnimeAV1(
             audioLanguage: isDubAudio ? 'es-419' : 'ja',
             quality: '1080p',
             asset: {
-              id: `av1-hls-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
+              id: `av1-hls-${sourceEpisode}-${isDubAudio ? 'dub' : 'sub'}`,
               kind: 'hls',
               src: getClientMediaUrl({ provider: 'zilla-hls', targetUrl: m3u8Url, referer: playReferer, origin: playOrigin }),
               subtitles: [],
@@ -197,7 +202,7 @@ export async function resolveFromAnimeAV1(
               audioLanguage: isDubAudio ? 'es-419' : 'ja',
               quality: '1080p',
               asset: {
-                id: `av1-mp4-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
+                id: `av1-mp4-${sourceEpisode}-${isDubAudio ? 'dub' : 'sub'}`,
                 kind: 'mp4',
                 src: getClientMediaUrl({ provider: 'mp4upload', targetUrl: direct, referer: 'https://www.mp4upload.com/' }),
                 subtitles: [],
@@ -218,7 +223,7 @@ export async function resolveFromAnimeAV1(
               audioLanguage: isDubAudio ? 'es-419' : 'ja',
               quality: '1080p',
               asset: {
-                id: `av1-yu-${episode}-${isDubAudio ? 'dub' : 'sub'}`,
+                id: `av1-yu-${sourceEpisode}-${isDubAudio ? 'dub' : 'sub'}`,
                 kind: 'mp4',
                 src: getClientMediaUrl({ provider: 'yourupload', targetUrl: direct, referer: 'https://www.yourupload.com/' }),
                 subtitles: [],

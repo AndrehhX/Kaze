@@ -27,18 +27,18 @@ export async function resolveDirectProviderTestCandidate(
   const candidates: Array<Promise<ResolvedStream | null>> = [];
 
   if (provider === 'zilla-hls') {
-    candidates.push(resolveFromAnimeAV1(options.title, options.episodeNumber, 'sub', options.titleRomaji, 'fast', options.format));
+    candidates.push(resolveFromAnimeAV1(options.title, options.episodeNumber, 'sub', options.titleRomaji, 'fast', options.format, options.sourceEpisodeOffset));
   } else if (provider === 'jkanime-hls') {
-    candidates.push(resolveFromJKanime(malId, options.title, options.episodeNumber, options.titleRomaji, options.format));
+    candidates.push(resolveFromJKanime(malId, options.title, options.episodeNumber, options.titleRomaji, options.format, options.sourceEpisodeOffset));
   } else if (provider === 'okru') {
-    candidates.push(resolveFromLatanime(malId, options.title, options.episodeNumber, 'latino', 'fast', options.titleRomaji, options.format));
+    candidates.push(resolveFromLatanime(malId, options.title, options.episodeNumber, 'latino', 'fast', options.titleRomaji, options.format, options.sourceEpisodeOffset));
   } else if (provider === 'mp4upload' || provider === 'yourupload') {
     const targetHost = provider === 'mp4upload' ? 'mp4upload.com' : 'yourupload.com';
     const checks: Array<() => Promise<ResolvedStream | null>> = [
-      () => resolveFromAnimeAV1(options.title, options.episodeNumber, audio, options.titleRomaji, 'clean', options.format),
-      () => resolveFromLatanime(malId, options.title, options.episodeNumber, audio === 'castellano' ? 'castellano' : 'latino', 'clean', options.titleRomaji, options.format),
-      () => resolveFromMonosChinos(malId, options.title, options.episodeNumber, options.titleRomaji, 'clean', options.format),
-      () => resolveFromAnimeFLV(options.title, options.episodeNumber, malId, options.titleRomaji, options.format),
+      () => resolveFromAnimeAV1(options.title, options.episodeNumber, audio, options.titleRomaji, 'clean', options.format, options.sourceEpisodeOffset),
+      () => resolveFromLatanime(malId, options.title, options.episodeNumber, audio === 'castellano' ? 'castellano' : 'latino', 'clean', options.titleRomaji, options.format, options.sourceEpisodeOffset),
+      () => resolveFromMonosChinos(malId, options.title, options.episodeNumber, options.titleRomaji, 'clean', options.format, options.sourceEpisodeOffset),
+      () => resolveFromAnimeFLV(options.title, options.episodeNumber, malId, options.titleRomaji, options.format, options.sourceEpisodeOffset),
     ];
     for (const check of checks) {
       const found = await check().catch(() => null);
@@ -93,6 +93,7 @@ export async function resolvePlayableStream(
     opts.preferredServer ?? "fast",
     opts.codecPreference ?? "av1",
     opts.format ?? "",
+    opts.sourceEpisodeOffset ?? 0,
   ].join(":");
 
   const cached = streamCache.get(cacheKey);
@@ -167,15 +168,15 @@ async function resolvePlayableStreamUncached(
     }
   };
   const tryLat = (d: string, srv: 'fast' | 'clean') =>
-    onlyRequestedKind(resolveFromLatanime(malId, opts.title, opts.episodeNumber, d, srv, opts.titleRomaji, opts.format), srv);
+    onlyRequestedKind(resolveFromLatanime(malId, opts.title, opts.episodeNumber, d, srv, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), srv);
   const tryAv1 = (aud: string, srv: 'fast' | 'clean') =>
-    onlyRequestedKind(resolveFromAnimeAV1(opts.title, opts.episodeNumber, aud, opts.titleRomaji, srv, opts.format), srv);
+    onlyRequestedKind(resolveFromAnimeAV1(opts.title, opts.episodeNumber, aud, opts.titleRomaji, srv, opts.format, opts.sourceEpisodeOffset), srv);
   const tryJk = (srv: 'fast' | 'clean' = 'fast') =>
-    onlyRequestedKind(resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji, opts.format), srv);
+    onlyRequestedKind(resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), srv);
   const tryMc = (srv: 'fast' | 'clean') =>
-    onlyRequestedKind(resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, srv, opts.format), srv);
+    onlyRequestedKind(resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, srv, opts.format, opts.sourceEpisodeOffset), srv);
   const tryFlv = (srv: 'fast' | 'clean' = 'clean') =>
-    onlyRequestedKind(resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji, opts.format), srv);
+    onlyRequestedKind(resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), srv);
 
   // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino o Castellano) ---
   if (isDubRequested) {

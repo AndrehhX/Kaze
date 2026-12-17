@@ -1,5 +1,6 @@
 import { BoundedTtlCache } from '@/lib/bounded-cache';
 import { USER_AGENT, getClientMediaUrl } from '../http';
+import { sourceEpisodeForSlug } from '../episodes';
 import { SLUG_CACHE_TTL_MS } from '../slug-catalog';
 import { generateProviderSlugs } from '../slugs';
 import { cleanSearchTitle, matchBestSlug } from '../title';
@@ -49,7 +50,8 @@ export async function resolveFromJKanime(
   animeTitle: string,
   episode: number,
   romajiTitle = '',
-  format?: string | null
+  format?: string | null,
+  sourceEpisodeOffset = 0,
 ): Promise<ResolvedStream | null> {
   const cacheKey = `${malId || ''}:${animeTitle}:${romajiTitle || ''}:${format || ''}`;
   const directSlugs = generateProviderSlugs(malId, animeTitle, romajiTitle, format);
@@ -57,7 +59,9 @@ export async function resolveFromJKanime(
   const slugsToTry = cached ? [cached, ...directSlugs.filter((s) => s !== cached)] : [...directSlugs];
 
   const trySlug = async (slug: string): Promise<ResolvedStream | null> => {
-    const epUrl = `https://jkanime.net/${slug}/${episode}/`;
+    const sourceEpisode = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, slug);
+    if (sourceEpisode == null) return null;
+    const epUrl = `https://jkanime.net/${slug}/${sourceEpisode}/`;
     try {
       const res = await fetch(epUrl, {
         headers: { 'User-Agent': USER_AGENT },
@@ -105,7 +109,7 @@ export async function resolveFromJKanime(
           quality: '1080p',
           serverType: 'fast',
           asset: {
-            id: `jk-hls-${episode}`,
+            id: `jk-hls-${sourceEpisode}`,
             kind: 'hls',
             src: getClientMediaUrl({ provider: 'jkanime-hls', targetUrl: m3u8Url, referer: 'https://jkanime.net/' }),
             subtitles: [],

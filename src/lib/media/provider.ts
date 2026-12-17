@@ -117,6 +117,7 @@ async function fetchFromVpsResolver(input: {
   titleRomaji: string;
   format?: string;
   episodeNumber: number;
+  sourceEpisodeOffset?: number;
   preferredAudio: "latino" | "castellano" | "ingles" | "sub" | undefined;
   preferredServer: "fast" | "clean" | undefined;
   codecPreference: "av1" | "h264" | undefined;
@@ -178,11 +179,12 @@ async function resolveCachedStream(input: {
   titleRomaji: string;
   format?: string;
   episodeNumber: number;
+  sourceEpisodeOffset?: number;
   preferredAudio: "latino" | "castellano" | "ingles" | "sub" | undefined;
   preferredServer: "fast" | "clean" | undefined;
   codecPreference: "av1" | "h264" | undefined;
 }): Promise<ResolvedStream | null> {
-  const key = `${input.anilistId}:${input.episodeNumber}:${input.preferredAudio ?? "sub"}:${input.preferredServer ?? "fast"}:${input.codecPreference ?? "av1"}`;
+  const key = `${input.anilistId}:${input.episodeNumber}:${input.sourceEpisodeOffset ?? 0}:${input.preferredAudio ?? "sub"}:${input.preferredServer ?? "fast"}:${input.codecPreference ?? "av1"}`;
   const hit = getCachedStreamHit(key);
   if (hit && await isStreamAvailable(hit.asset)) return hit;
   if (hit) streamHitCache.delete(key);
@@ -191,7 +193,12 @@ async function resolveCachedStream(input: {
   if (existing) return existing;
 
   const task = (async () => {
-    const vps = await fetchFromVpsResolver(input);
+    // El microservicio remoto aún solo conoce el número local del episodio.
+    // En una temporada partida devolvería la Parte 1; esas llamadas resuelven
+    // directamente con el catálogo local, que sí aplica sourceEpisodeOffset.
+    const vps: VpsLookupResult = input.sourceEpisodeOffset
+      ? { kind: "unavailable" }
+      : await fetchFromVpsResolver(input);
     if (vps.kind === "hit" && await isStreamAvailable(vps.stream.asset)) {
       let best = vps.stream;
       // El microservicio de la VPS devuelve a veces el MP4 720p de MonosChinos aunque
@@ -296,6 +303,7 @@ export async function createPlaybackGrant(
         titleRomaji: series.titleRomaji || "",
         format: series.format || undefined,
         episodeNumber: Number(episodeId) || 1,
+        sourceEpisodeOffset: series.sourceEpisodeOffset ?? 0,
         preferredAudio: audio,
         preferredServer: server,
         codecPreference,
