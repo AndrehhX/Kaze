@@ -1,0 +1,28 @@
+name: Deploy Monitor (Cloudflare)
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Escribe DEPLOY para publicar el monitor en producción'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: ${{ inputs.confirm == 'DEPLOY' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publicar monitor en Cloudflare
+        working-directory: deploy/monitor-worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CF_PURGE_TOKEN }}
+        run: npx -y wrangler@4 deploy --name orunei-monitor

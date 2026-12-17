@@ -97,9 +97,25 @@ export class AnimeStreamingProvider implements MediaProvider {
         };
       });
 
-      const sequelEdge = media.relations?.edges?.find(
+      const sequelEdges = (media.relations?.edges ?? []).filter(
         (e) => e.relationType === "SEQUEL" && e.node?.type === "ANIME"
       );
+      const tvSequels = sequelEdges.filter((e) => e.node.format === "TV");
+      const forwardSequels = tvSequels
+        .map((edge) => ({
+          edge,
+          season: parseSeasonInfo(
+            edge.node.title?.english || edge.node.title?.userPreferred || "",
+            edge.node.title?.romaji || "",
+            edge.node.format,
+          ).season,
+        }))
+        .filter((candidate) => candidate.season > sInfo.season)
+        .sort((a, b) => a.season - b.season);
+      // AniList may return multiple SEQUEL relations (e.g. side productions). Only
+      // link a numbered TV season that follows this one, or a sole TV sequel.
+      // If the relation is ambiguous, hide the shortcut instead of opening another anime.
+      const sequelEdge = forwardSequels[0]?.edge ?? (tvSequels.length === 1 ? tvSequels[0] : null);
       const nextSeason = sequelEdge?.node
         ? {
             id: String(sequelEdge.node.id),

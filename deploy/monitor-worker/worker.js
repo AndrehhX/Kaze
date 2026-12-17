@@ -3,7 +3,7 @@
  *
  * Cada 5 minutos comprueba que la web y el resolver respondan desde fuera.
  * Si la VPS entera se cae, este Worker sigue vivo y avisa a Discord.
- * Solo avisa cuando el estado cambia (cae / se recupera), tras 2 fallos seguidos.
+ * Solo avisa cuando el estado cambia, tras 3 fallos seguidos y 2 recuperaciones confirmadas.
  *
  * Secreto: DISCORD_ALERT_WEBHOOK_URL (wrangler secret put). Estado en KV `STATE`.
  * Desplegar: cd deploy/monitor-worker; npx wrangler deploy
@@ -12,6 +12,8 @@
 const sampleHlsManifest = "https://test-streams.mux.dev/x36xhzz/url_8/193039199_mp4_h264_aac_fhd_7.m3u8";
 const sampleWorkerManifest = new URL("/api/stream/proxy/stream.m3u8", "https://orunei-stream.thealex230820.workers.dev");
 sampleWorkerManifest.searchParams.set("url", sampleHlsManifest);
+const FAILS_TO_ALERT = 3;
+const SUCCESSES_TO_RECOVER = 2;
 
 const CHECKS = [
   // ?_m= evita que la caché de Cloudflare responda por un origen caído.
@@ -102,20 +104,25 @@ async function run(env) {
     const prev = JSON.parse((await env.STATE.get(c.key)) || '{"fails":0,"down":false}');
     if (r.ok) {
       if (prev.down) {
+        const successes = (prev.successes || 0) + 1;
+        if (successes < SUCCESSES_TO_RECOVER) {
+          await env.STATE.put(c.key, JSON.stringify({ ...prev, successes }));
+          continue;
+        }
         const mins = prev.since ? Math.round((Date.now() - prev.since) / 60000) : null;
         await notify(env, 3066993, `✅ Recuperado: ${c.label}`, `Vuelve a responder (${r.detail}).${mins ? ` Estuvo caído ~${mins} min.` : ""}`);
       }
-      if (prev.fails || prev.down) await env.STATE.put(c.key, JSON.stringify({ fails: 0, down: false }));
+      if (prev.fails || prev.down) await env.STATE.put(c.key, JSON.stringify({ fails: 0, successes: 0, down: false }));
       continue;
     }
     const fails = prev.fails + 1;
     const since = prev.since || Date.now();
     let down = prev.down;
-    if (!down && fails >= 2) {
+    if (!down && fails >= FAILS_TO_ALERT) {
       down = true;
       await notify(env, 15158332, `🔴 Caído: ${c.label}`, `${r.detail}\n${c.url}\n\nSi la VPS no responde: \`ssh vps\` y \`systemctl status orunei-web\`. Si no entra por SSH, reinicia la VPS desde el panel del proveedor.`);
     }
-    await env.STATE.put(c.key, JSON.stringify({ fails, down, since, last: r.detail }));
+    await env.STATE.put(c.key, JSON.stringify({ fails, successes: 0, down, since, last: r.detail }));
   }
   return results.map(({ c, r }) => ({ check: c.key, ...r }));
 }
