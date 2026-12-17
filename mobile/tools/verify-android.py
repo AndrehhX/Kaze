@@ -189,10 +189,14 @@ def verify_live_paths():
     screenshot("06-acceso-google")
     verify_google_browser(google)
     verify_roulette()
+    tap("Atrás")
     tap("Inicio")
     tap("Ver ficha")
     find(("Atrás",))
-    assert b"MainActivity" in adb("shell", "dumpsys", "activity", "activities", capture=True).split(b"topResumedActivity=")[-1][:500]
+    activities = adb("shell", "dumpsys", "activity", "activities", capture=True).decode()
+    resumed = next((line for line in activities.splitlines() if "topResumedActivity" in line), "")
+    assert "MainActivity" in resumed, "La portada abrió directamente el reproductor"
+    screenshot("12-ficha-desde-inicio")
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     launch()
     find(("Inicio",))
@@ -201,6 +205,7 @@ def verify_live_paths():
     launch()
     find(("Sin conexión",))
     assert not any(node.get("text") in ("Ver ficha", "Estrenos recientes", "Continuar viendo") for node in ui_nodes())
+    screenshot("13-inicio-invitado-sin-cache")
 
 
 def verify_update():
