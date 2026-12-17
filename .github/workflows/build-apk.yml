@@ -17,6 +17,10 @@ on:
         required: true
         type: boolean
         default: true
+      verify:
+        description: 'Instalar y probar la APK en un emulador'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -131,3 +135,36 @@ jobs:
       - name: Cerrar regla temporal del NSG
         if: ${{ always() && inputs.deploy }}
         run: az network nsg rule delete -g RG-PANBOT --nsg-name "$NSG_NAME" --name gh-actions-deploy || true
+
+  verify:
+    if: ${{ inputs.verify && !inputs.deploy }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaze-apk
+          path: candidate
+      - name: Instalar y recorrer KAZE en Android 15
+        env:
+          SYSTEM_IMAGE: system-images;android-35;google_apis;x86_64
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          mkdir -p "$RUNNER_TEMP/kaze-verification"
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          sdkmanager --install "$SYSTEM_IMAGE"
+          avdmanager create avd --name Kaze --package "$SYSTEM_IMAGE" --device pixel_6 <<< 'no'
+          emulator @Kaze -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader > "$RUNNER_TEMP/kaze-verification/emulator.log" 2>&1 &
+          timeout 180 bash -c 'until [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]]; do sleep 3; done'
+          adb shell input keyevent 82
+          adb install candidate/app-release.apk
+          python3 mobile/tools/verify-android.py "$RUNNER_TEMP/kaze-verification"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: kaze-verification
+          path: ${{ runner.temp }}/kaze-verification
+          retention-days: 7
