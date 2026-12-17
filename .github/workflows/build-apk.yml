@@ -75,9 +75,15 @@ jobs:
           } > mobile/local.properties
       - name: Compilar APK release
         working-directory: mobile
+        env:
+          VERIFY_CONTRACTS: ${{ inputs.verify && !inputs.deploy }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon assembleRelease
+          if [[ "$VERIFY_CONTRACTS" == true ]]; then
+            ./gradlew --no-daemon testDebugUnitTest --tests '*ReleaseContractsTest' assembleRelease
+          else
+            ./gradlew --no-daemon assembleRelease
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: kaze-apk
