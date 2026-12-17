@@ -7,6 +7,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -65,11 +66,18 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -78,6 +86,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kaze.mobile.R
 import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.EmptyState
 import com.kaze.mobile.core.designsystem.components.KazeButton
@@ -279,15 +288,30 @@ internal fun EditorialProfileHero(
     val ambient = LocalAmbientEffects.current
     val largeText = LocalDensity.current.fontScale > 1.3f
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val height = if (maxWidth >= 520.dp) 328.dp else 278.dp
+        val height = when {
+            maxWidth >= 520.dp -> 328.dp
+            id.isGuest && art.isNullOrBlank() -> 232.dp
+            else -> 278.dp
+        }
         val stackedIdentity = largeText || maxWidth < 320.dp
         val panelShape = RoundedCornerShape(24.dp)
         Box(
-            Modifier.fillMaxWidth().height(height).background(c.surface)
+            Modifier.fillMaxWidth().height(height)
+                .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+                .drawWithCache {
+                    val fade = Brush.verticalGradient(0.58f to Color.Black, 1f to Color.Transparent)
+                    onDrawWithContent {
+                        drawContent()
+                        drawRect(fade, blendMode = BlendMode.DstIn)
+                    }
+                }
+                .background(c.surface)
                 .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.16f else 0.44f) else Modifier),
         ) {
             if (!art.isNullOrBlank()) AnimeImage(art, null, Modifier.fillMaxSize(), placeholderColor = c.surface)
-            else if (ambient) KazeWindMark(Modifier.align(Alignment.TopEnd).offset(x = 72.dp, y = (-14).dp).size(296.dp))
+            else if (ambient) KazeWindMark(
+                Modifier.align(Alignment.TopEnd).offset(x = 44.dp, y = (-24).dp).size(232.dp).alpha(0.46f),
+            )
             Box(Modifier.fillMaxSize().kazeAmbientLight(tint, if (c.isLight) 0.16f else 0.36f, centerX = 1f))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to c.background.copy(alpha = if (c.isLight) 0.38f else 0.49f),
@@ -336,8 +360,15 @@ private fun ProfileAvatar(id: ProfileIdentity, modifier: Modifier, large: Boolea
     val c = Kaze.colors
     val palette = id.theme?.let(KazePalettes::of) ?: c
     Box(modifier.clip(CircleShape).background(palette.surfaceHigh), contentAlignment = Alignment.Center) {
-        if (id.avatarUrl != null) AnimeImage(id.avatarUrl, null, Modifier.fillMaxSize())
-        else Text(id.displayName.take(1).uppercase(), style = if (large) Kaze.type.headline else Kaze.type.titleSmall, color = palette.text)
+        when {
+            id.avatarUrl != null -> AnimeImage(id.avatarUrl, null, Modifier.fillMaxSize())
+            id.isGuest -> Image(
+                painterResource(R.drawable.kaze_chibi_intro), null,
+                Modifier.fillMaxSize().graphicsLayer { scaleX = 1.14f; scaleY = 1.14f },
+                contentScale = ContentScale.Crop,
+            )
+            else -> Text(id.displayName.take(1).uppercase(), style = if (large) Kaze.type.headline else Kaze.type.titleSmall, color = palette.text)
+        }
     }
 }
 

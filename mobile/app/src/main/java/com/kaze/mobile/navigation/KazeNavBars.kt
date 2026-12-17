@@ -74,7 +74,9 @@ fun KazeBottomBar(selected: Int, onSelect: (TopLevel) -> Unit, modifier: Modifie
                 .fillMaxWidth()
                 .height(height)
                 .then(
-                    if (floating) Modifier.shadow(9.dp, shape).kazeGlass(shape)
+                    if (floating) Modifier.shadow(9.dp, shape)
+                        .background(c.background.copy(alpha = 0.62f), shape)
+                        .kazeGlass(shape)
                     else Modifier.clip(shape).background(c.surface),
                 )
                 .then(if (style.ornament == Ornament.CIRCUIT) Modifier.border(1.dp, c.primary.copy(alpha = 0.3f)) else Modifier)

@@ -26,8 +26,8 @@ android {
         applicationId = "com.kaze.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 9
-        versionName = "0.5.4-fluid"
+        versionCode = 10
+        versionName = "0.5.5-fluid"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables { useSupportLibrary = true }
 

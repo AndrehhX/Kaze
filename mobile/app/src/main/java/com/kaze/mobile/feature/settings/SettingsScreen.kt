@@ -101,7 +101,7 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
     val reduced = Kaze.reducedMotion
     Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary)) {
-        KazeTopBar("Ajustes", onBack, Modifier.kazeGlass(RoundedCornerShape(bottomStart = 17.dp, bottomEnd = 17.dp)))
+        KazeTopBar("Ajustes", onBack)
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -278,13 +278,26 @@ private fun SettingsIllustration(art: SettingsArt, tint: Color, modifier: Modifi
                     strokeWidth = (if (index % 2 == 0) 7f else 3f) * unit, cap = StrokeCap.Round,
                 )
             }
-            SettingsArt.ORBIT, SettingsArt.SIGNAL -> {
+            SettingsArt.ORBIT -> {
                 repeat(4) { index ->
                     val radius = (17 + index * 10) * unit
                     drawCircle(if (index % 2 == 0) ink else reflection, radius, origin, style = Stroke(1.1f * unit))
                 }
                 drawCircle(ink, 7f * unit, origin + Offset(-22f * unit, -10f * unit))
                 drawCircle(reflection, 4f * unit, origin + Offset(21f * unit, 15f * unit))
+            }
+            SettingsArt.SIGNAL -> {
+                val source = origin + Offset(-13f * unit, 22f * unit)
+                drawCircle(tint.copy(alpha = 0.55f), 5f * unit, source)
+                repeat(3) { index ->
+                    val radius = (14f + index * 13f) * unit
+                    drawArc(
+                        color = if (index == 1) reflection else ink,
+                        startAngle = -141f, sweepAngle = 111f, useCenter = false,
+                        topLeft = source - Offset(radius, radius), size = Size(radius * 2f, radius * 2f),
+                        style = Stroke((3.4f - index * 0.5f) * unit, cap = StrokeCap.Round),
+                    )
+                }
             }
             SettingsArt.PULSE -> {
                 val path = Path().apply {
@@ -333,7 +346,7 @@ private fun SettingsGroup(section: SettingsSection, content: @Composable ColumnS
         Spacer(Modifier.width(8.dp))
         Text(section.title, style = Kaze.type.title, color = c.text, modifier = Modifier.semantics { heading() })
     }
-    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().clip(Kaze.style.cardShape).background(c.surface)) {
+    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().kazeGlass(Kaze.style.cardShape, c.secondary)) {
         content()
     }
 }

@@ -81,6 +81,7 @@ import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.KazeWindMark
 import com.kaze.mobile.core.designsystem.components.OfflineBanner
+import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.components.ScoreBadge
 import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
@@ -123,6 +124,8 @@ fun HomeScreen(
     val online by vm.isOnline.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val data = catalog.data
+    val error = catalog.error
+    val showCatalog = data != null || error == null
     val listState = rememberLazyListState()
     val heroHeight = (560f + (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1.4f) * 172f).dp
 
@@ -148,15 +151,16 @@ fun HomeScreen(
                         scrollOffset = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 2000 },
                         modifier = Modifier.fillMaxWidth().height(heroHeight),
                     )
-                } else if (catalog.error == null || data != null) {
+                } else if (catalog.loading) {
                     SkeletonBlock(Modifier.fillMaxWidth().height(heroHeight), shape = androidx.compose.ui.graphics.RectangleShape)
                 }
             }
-            if (!online || (data?.fromCache == true && catalog.error != null)) item(key = "offline") { OfflineBanner() }
-            if (data == null && catalog.error != null) {
+            if (data != null && (!online || (data.fromCache && error != null))) item(key = "offline") { OfflineBanner() }
+            if (data == null && error != null) {
                 item(key = "error") {
-                    Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 80.dp)) {
-                        ErrorState(catalog.error!!.userMessage, onRetry = vm::refresh, offline = catalog.error is KazeError.Offline)
+                    Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 20.dp, top = 80.dp)) {
+                        val message = if (error is KazeError.Offline) "Conéctate a internet para cargar el catálogo de anime." else error.userMessage
+                        ErrorState(message, Modifier.kazeGlass(Kaze.style.cardShape), onRetry = vm::refresh, offline = error is KazeError.Offline)
                     }
                 }
             }
@@ -179,7 +183,7 @@ fun HomeScreen(
 
             animeRail("trending", "Tendencias del momento", data?.trending?.drop(6)?.ifEmpty { data.trending } ?: if (catalog.error == null) null else emptyList(),
                 onOpenAnime, subtitle = "Lo más visto de la semana", index = 2, onSeeAll = { onSeeAll(null) })
-            animeRail("season", "Populares de la temporada", data?.popularSeason, onOpenAnime, index = 3, onSeeAll = onSeasonal)
+            if (showCatalog) animeRail("season", "Populares de la temporada", data?.popularSeason, onOpenAnime, index = 3, onSeeAll = onSeasonal)
 
             recommended?.let { recs ->
                 if (recs.isNotEmpty()) animeRail(
@@ -199,14 +203,16 @@ fun HomeScreen(
                     }
                 }
             }
-            animeRail("top", "Mejor valorados", data?.highestRated?.take(10), onOpenAnime, index = 6, ranked = true)
-            animeRail("gems", "Joyas ocultas", data?.hiddenGems, onOpenAnime, subtitle = "Amados por quienes los descubrieron", index = 7)
-            animeRail("upcoming", "Próximos estrenos", data?.upcoming, onOpenAnime, subtitle = "Próxima temporada", index = 8,
-                captionFor = { it.seasonLabel ?: "Próximamente" })
+            if (showCatalog) {
+                animeRail("top", "Mejor valorados", data?.highestRated?.take(10), onOpenAnime, index = 6, ranked = true)
+                animeRail("gems", "Joyas ocultas", data?.hiddenGems, onOpenAnime, subtitle = "Amados por quienes los descubrieron", index = 7)
+                animeRail("upcoming", "Próximos estrenos", data?.upcoming, onOpenAnime, subtitle = "Próxima temporada", index = 8,
+                    captionFor = { it.seasonLabel ?: "Próximamente" })
+            }
             favGenre?.let { animeRail("genre", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 9, onSeeAll = { onSeeAll(it.title.removePrefix("Because you love ")) }) }
             item(key = "friends") { friendsSection() }
             because?.let { animeRail("because", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 11) }
-            animeRail("favs", "Favoritos de la comunidad", data?.communityFavorites, onOpenAnime, subtitle = "Los más favoritos de todos los tiempos", index = 12)
+            if (showCatalog) animeRail("favs", "Favoritos de la comunidad", data?.communityFavorites, onOpenAnime, subtitle = "Los más favoritos de todos los tiempos", index = 12)
             if (data != null) item(key = "attribution") {
                 Text(
                     "Datos del catálogo de AniList · " + if (data.fromCache) "copia guardada" else "en vivo",

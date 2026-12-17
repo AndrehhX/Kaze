@@ -48,12 +48,13 @@ def launch():
 
 
 def record_launch():
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
     adb("shell", "am", "force-stop", PACKAGE)
     with subprocess.Popen(["adb", "shell", "screenrecord", "--size", "720x1600",
-                           "--time-limit", "7", "/sdcard/kaze-start.mp4"]) as recorder:
+                           "--time-limit", "18", "/sdcard/kaze-start.mp4"]) as recorder:
         time.sleep(0.75)
         launch()
-        recorder.wait(timeout=25)
+        recorder.wait(timeout=35)
         assert recorder.returncode == 0, "Falló la grabación de arranque"
     adb("pull", "/sdcard/kaze-start.mp4", str(EVIDENCE / "01-arranque.mp4"))
 
@@ -68,6 +69,8 @@ def verify():
     find(("Inicio",))
     record_launch()
     find(("Inicio",))
+    find(("Sin conexión",))
+    find(("Reintentar",))
     screenshot("02-inicio")
 
     tap("Perfil")

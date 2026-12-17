@@ -55,7 +55,7 @@ fun KazeWindMark(modifier: Modifier = Modifier) {
 fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinished: () -> Unit) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
-        withTimeoutOrNull(200) { snapshotFlow(canStart).first { it } }
+        withTimeoutOrNull(900) { snapshotFlow(canStart).first { it } }
         progress.animateTo(1f, tween(KazeMotion.Launch, easing = LinearEasing))
         onFinished()
     }
