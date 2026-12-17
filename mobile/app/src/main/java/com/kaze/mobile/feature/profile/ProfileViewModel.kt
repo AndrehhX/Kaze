@@ -29,7 +29,7 @@ class ProfileViewModel @Inject constructor(
     progress: ProgressRepository,
 ) : ViewModel() {
     val prefs: StateFlow<UserPrefs?> = prefsRepo.prefs.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-    val library: StateFlow<List<LibraryEntry>> = library.entries.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+    val library: StateFlow<List<LibraryEntry>?> = library.entries.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val dna: StateFlow<AnimeDna?> = library.entries.map { AnimeDnaCalculator.compute(it) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
     val achievements: StateFlow<List<AchievementProgress>> = achievementsRepo.achievements.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
     val activity: StateFlow<List<ActivityEventEntity>> = achievementsRepo.recentActivity.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())

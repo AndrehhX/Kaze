@@ -3,6 +3,7 @@ package com.kaze.mobile.feature.social
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -134,22 +135,22 @@ class SocialShellImpl @Inject constructor() : SocialShell {
         val incoming by vm.incomingRequests.collectAsStateWithLifecycle()
         val c = Kaze.colors
         when (val s = auth) {
-            is AuthState.SignedIn -> Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KazeChip("Amigos", icon = Icons.Filled.Group, onClick = { nav.navigate(FriendsRoute) })
+            is AuthState.SignedIn -> FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 KazeChip("Solicitudes $incoming", icon = Icons.Filled.PersonAdd, selected = incoming > 0, onClick = { nav.navigate(FriendRequestsRoute) })
                 KazeChip("Bandeja", icon = Icons.Filled.Notifications, onClick = { nav.navigate(NotificationsRoute) })
                 KazeChip("Salas", icon = Icons.Filled.Theaters, onClick = { nav.navigate(PartiesRoute()) })
                 if (!s.emailVerified) Text("Verifica tu correo", style = Kaze.type.label, color = c.warning)
             }
-            else -> KazeCard(Modifier.fillMaxWidth().padding(16.dp)) {
+            else -> KazeCard(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Haz KAZE social", style = Kaze.type.title, color = c.text)
+                    Text("Tu cuenta", style = Kaze.type.title, color = c.text)
                     Text(
                         if (configured) "Crea una cuenta para sincronizar tu biblioteca, añadir amigos, reseñar animes y crear salas compartidas."
                         else "Esta versión no tiene backend de KAZE configurado, así que estás en modo invitado: todo lo local funciona sin conexión.",
                         style = Kaze.type.bodySmall, color = c.textMuted,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (configured) KazeButton("Iniciar sesión", { nav.navigate(LoginRoute) })
                         KazeButton("Sala compartida de prueba", { nav.navigate(PartiesRoute()) }, kind = com.kaze.mobile.core.designsystem.components.KazeButtonKind.Secondary)
                     }

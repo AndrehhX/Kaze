@@ -179,7 +179,7 @@ fun KazeAppShell(
                                 onAchievements = { nav.navigate(AchievementsRoute) },
                                 onStats = { nav.navigate(ProfileStatsRoute) },
                                 onFriends = { nav.navigate(FriendsRoute) },
-                                onOpenAnime = openId,
+                                onOpenAnime = openAnime,
                                 accountCard = { social.ProfileAccountCard(nav) },
                             )
                         }

@@ -8,17 +8,23 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
@@ -33,11 +39,22 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Biotech
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.ChatBubbleOutline
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.FavoriteBorder
 import androidx.compose.material.icons.filled.Group
 import androidx.compose.material.icons.filled.Insights
+import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Theaters
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.derivedStateOf
@@ -51,7 +68,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -67,8 +86,11 @@ import com.kaze.mobile.core.designsystem.components.KazeCard
 import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
+import com.kaze.mobile.core.designsystem.components.KazeWindMark
 import com.kaze.mobile.core.designsystem.components.ProgressLine
 import com.kaze.mobile.core.designsystem.components.SectionHeader
+import com.kaze.mobile.core.designsystem.components.SkeletonBlock
+import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
@@ -79,11 +101,14 @@ import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.data.library.AchievementProgress
 import com.kaze.mobile.domain.model.AniListCatalog
 import com.kaze.mobile.domain.model.Anime
+import com.kaze.mobile.domain.model.LibraryEntry
 import com.kaze.mobile.domain.model.LibraryStatus
 import com.kaze.mobile.feature.library.DnaContent
 import com.kaze.mobile.feature.library.Field
 import com.kaze.mobile.ui.components.PosterCard
+import com.kaze.mobile.ui.shared.sharedPoster
 import java.text.DateFormat
+import java.text.NumberFormat
 import java.util.Date
 
 /** Identity shown in the header — local guest data or a signed-in backend profile. */
@@ -105,7 +130,7 @@ fun ProfileScreen(
     onAchievements: () -> Unit,
     onStats: () -> Unit,
     onFriends: (() -> Unit)?,
-    onOpenAnime: (Int) -> Unit,
+    onOpenAnime: (Anime, String?) -> Unit,
     accountCard: @Composable () -> Unit,
     vm: ProfileViewModel = hiltViewModel(),
 ) {
@@ -117,34 +142,69 @@ fun ProfileScreen(
     val c = Kaze.colors
     val p = prefs ?: return
     val id = identity ?: ProfileIdentity(p.localDisplayName.ifBlank { "Invitado" }, null, p.localBio, null, null, p.profileTheme, isGuest = true)
+    val favorites = remember(library) { library.orEmpty().filter { it.isFavorite } }
+    val featured = remember(favorites, library) {
+        favorites.firstOrNull { !it.bannerUrl.isNullOrBlank() }
+            ?: favorites.firstOrNull { !it.coverUrl.isNullOrBlank() }
+            ?: library.orEmpty().firstOrNull { !it.bannerUrl.isNullOrBlank() }
+    }
+    val palette = id.theme?.let(KazePalettes::of) ?: c
+    val tint = remember(featured?.color, palette.primary, id.bannerUrl) {
+        if (id.bannerUrl.isNullOrBlank()) parseHexColor(featured?.color) ?: palette.primary else palette.primary
+    }
 
     val listState = rememberLazyListState()
-    val threshold = with(LocalDensity.current) { 245.dp.roundToPx() }
+    val threshold = with(LocalDensity.current) { 270.dp.roundToPx() }
     val compact by remember(listState, threshold) {
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset >= threshold }
     }
     val reduced = Kaze.reducedMotion
     Box(Modifier.fillMaxSize()) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
-            item(key = "header") { ProfileHeader(id, onSettings, onEdit, showActions = !compact, stats = listOf(
-                "Animes" to library.size, "Completados" to library.count { it.status == LibraryStatus.COMPLETED },
-                "Episodios" to library.sumOf { it.progress }, "Favoritos" to library.count { it.isFavorite },
-            )) }
-            item(key = "account") { accountCard() }
-            item(key = "actions") {
-                FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    KazeChip("Estadísticas", icon = Icons.Filled.Insights, onClick = onStats)
-                    if (p.gamificationEnabled) KazeChip("Logros ${achievements.count { it.unlockedAt != null }}/${achievements.size}", icon = Icons.Filled.EmojiEvents, onClick = onAchievements)
-                    onFriends?.let { KazeChip("Amigos", icon = Icons.Filled.Group, onClick = it) }
+            item(key = "header") {
+                val art = id.bannerUrl?.takeIf { it.isNotBlank() }
+                    ?: featured?.bannerUrl?.takeIf { it.isNotBlank() } ?: featured?.coverUrl
+                EditorialProfileHero(id, art = art, tint = tint) {
+                    if (!compact) Row(
+                        Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(top = 12.dp, end = 20.dp).kazeGlass(CircleShape).padding(horizontal = 3.dp),
+                    ) {
+                        KazeIconButton(Icons.Filled.Edit, "Editar perfil", onEdit, background = Color.Transparent)
+                        KazeIconButton(Icons.Filled.Settings, "Ajustes", onSettings, background = Color.Transparent)
+                    }
                 }
             }
-            val favs = library.filter { it.isFavorite }
-            if (favs.isNotEmpty()) {
+            if (id.isGuest) item(key = "account-guest") { accountCard() }
+            item(key = "numbers") { ProfileNumbers(library, favorites.size, tint, onStats) }
+            if (favorites.isNotEmpty()) {
                 item(key = "favs-h") { SectionHeader("Animes favoritos") }
                 item(key = "favs") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        items(favs, key = { it.animeId }) { e ->
-                            PosterCard(Anime(id = e.animeId, title = e.title, coverUrl = e.coverUrl, color = e.color, score = e.userScore), { onOpenAnime(e.animeId) }, width = 110.dp)
+                    FavoriteGallery(favorites, tint, onOpenAnime)
+                }
+            }
+            if (p.gamificationEnabled || onFriends != null) item(key = "actions") {
+                ProfileLinks(
+                    onFriends = onFriends,
+                    onAchievements = onAchievements.takeIf { p.gamificationEnabled },
+                    achievementCount = achievements.takeIf { it.isNotEmpty() }?.let { goals -> "${goals.count { it.unlockedAt != null }} de ${goals.size}" },
+                )
+            }
+            if (!id.isGuest) item(key = "account") { accountCard() }
+            dna?.takeIf { it.totalTitles > 0 }?.let { d ->
+                item(key = "dna") {
+                    Box(
+                        Modifier.fillMaxWidth().padding(20.dp).clip(Kaze.style.cardShape).background(c.surface)
+                            .then(if (LocalAmbientEffects.current) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.09f else 0.23f) else Modifier)
+                            .clickable(role = Role.Button, onClickLabel = "Abrir estadísticas", onClick = onStats),
+                    ) {
+                        Icon(Icons.Filled.Biotech, null, tint = tint.copy(alpha = 0.19f),
+                            modifier = Modifier.align(Alignment.CenterEnd).offset(x = 14.dp, y = 8.dp).size(118.dp))
+                        Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Text("ADN del anime", style = Kaze.type.overline, color = c.textMuted)
+                            Text(d.archetype, style = Kaze.type.headline, color = c.text)
+                            val rating = d.averageScore?.let { "Nota media ${"%.0f".format(it)}" }
+                            Text(listOfNotNull(rating, "${d.estimatedHours} h estimadas").joinToString(" · "),
+                                style = Kaze.type.bodySmall, color = c.textMuted)
                         }
                     }
                 }
@@ -157,17 +217,6 @@ fun ProfileScreen(
                     if (genres.isEmpty() && p.favoriteGenres.isEmpty()) Text("Sin géneros aún.", style = Kaze.type.bodySmall, color = c.textMuted)
                 }
             }
-            dna?.takeIf { it.totalTitles > 0 }?.let { d ->
-                item(key = "dna") {
-                    KazeCard(Modifier.fillMaxWidth().padding(16.dp), onClick = onStats, onClickLabel = "Abrir estadísticas") {
-                        Column {
-                            Text("ADN del anime", style = Kaze.type.overline, color = c.accentText)
-                            Text(d.archetype, style = Kaze.type.headline, color = c.text)
-                            Text("${d.completed} completados · nota media ${d.averageScore?.let { "%.0f".format(it) } ?: "—"} · ~${d.estimatedHours}h estimadas", style = Kaze.type.bodySmall, color = c.textMuted)
-                        }
-                    }
-                }
-            }
             if (p.gamificationEnabled && achievements.any { it.unlockedAt != null }) {
                 item(key = "ach-h") { SectionHeader("Logros", onSeeAll = onAchievements) }
                 item(key = "ach") {
@@ -176,19 +225,12 @@ fun ProfileScreen(
                     }
                 }
             }
-            item(key = "activity-h") { SectionHeader("Actividad reciente", subtitle = "Privado — en este dispositivo") }
+            item(key = "activity-h") { SectionHeader("Actividad reciente", subtitle = "Solo en este dispositivo") }
             if (activity.isEmpty()) item(key = "activity-empty") {
                 Text("Agrega, califica o termina un anime y aparecerá aquí.", style = Kaze.type.body, color = c.textMuted, modifier = Modifier.padding(horizontal = 20.dp))
             }
             items(activity.take(15), key = { "act-${it.id}" }) { e ->
-                Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.size(8.dp).clip(CircleShape).background(c.primary))
-                    Spacer(Modifier.width(12.dp))
-                    Column(Modifier.weight(1f)) {
-                        Text(describe(e.type, e.title, e.detail), style = Kaze.type.body, color = c.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(e.createdAt)), style = Kaze.type.bodySmall, color = c.textMuted)
-                    }
-                }
+                ProfileJournalRow(e.type, e.title, e.detail, e.createdAt)
             }
         }
         AnimatedVisibility(
@@ -225,54 +267,62 @@ private fun describe(type: String, title: String?, detail: String?): String = wh
 }
 
 @Composable
-private fun ProfileHeader(
+internal fun EditorialProfileHero(
     id: ProfileIdentity,
-    onSettings: () -> Unit,
-    onEdit: () -> Unit,
-    showActions: Boolean,
-    stats: List<Pair<String, Int>>,
+    art: String?,
+    tint: Color,
+    actions: @Composable BoxScope.() -> Unit = {},
 ) {
     val c = Kaze.colors
-    val accent = id.theme?.let { KazePalettes.of(it) } ?: c
     val ambient = LocalAmbientEffects.current
-    val columns = if (LocalDensity.current.fontScale > 1.25f) 2 else 4
-    Box {
+    val largeText = LocalDensity.current.fontScale > 1.3f
+    BoxWithConstraints(Modifier.fillMaxWidth()) {
+        val height = if (maxWidth >= 520.dp) 328.dp else 278.dp
+        val panelShape = RoundedCornerShape(24.dp)
         Box(
-            Modifier.fillMaxWidth().height(222.dp).background(c.surface)
-                .then(if (ambient) Modifier.kazeAmbientLight(accent.primary, if (c.isLight) 0.13f else 0.38f) else Modifier),
+            Modifier.fillMaxWidth().height(height).background(c.surface)
+                .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.16f else 0.44f) else Modifier),
         ) {
-            if (id.bannerUrl != null) AnimeImage(id.bannerUrl, null, Modifier.fillMaxSize())
+            if (!art.isNullOrBlank()) AnimeImage(art, null, Modifier.fillMaxSize(), placeholderColor = c.surface)
+            else if (ambient) KazeWindMark(Modifier.align(Alignment.TopEnd).offset(x = 72.dp, y = (-14).dp).size(296.dp))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to c.background.copy(alpha = 0.45f), 0.46f to Color.Transparent, 1f to c.background,
+                0f to c.background.copy(alpha = if (c.isLight) 0.38f else 0.49f),
+                0.38f to Color.Transparent,
+                0.82f to c.background.copy(alpha = 0.65f),
+                1f to c.background,
             )))
         }
-        if (showActions) Row(
-            Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars)
-                .padding(top = 8.dp, end = 16.dp).kazeGlass(CircleShape).padding(horizontal = 3.dp),
+        Column(
+            Modifier.fillMaxWidth().padding(start = 20.dp, top = height - 102.dp, end = 20.dp, bottom = 6.dp)
+                .kazeGlass(panelShape)
+                .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.08f else 0.17f) else Modifier)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            KazeIconButton(Icons.Filled.Edit, "Editar perfil", onEdit, background = Color.Transparent)
-            KazeIconButton(Icons.Filled.Settings, "Ajustes", onSettings, background = Color.Transparent)
-        }
-        Column(Modifier.padding(top = 142.dp, start = 20.dp, end = 20.dp).fillMaxWidth()) {
-            ProfileAvatar(id, Modifier.size(96.dp).border(3.dp, c.background, CircleShape), large = true)
-            Spacer(Modifier.height(12.dp))
-            Text(id.displayName, style = Kaze.type.display, color = c.text, modifier = Modifier.semantics { heading() })
-            id.username?.let { Text("@$it", style = Kaze.type.bodySmall, color = c.textMuted) }
-            if (id.isGuest) Text("Perfil de invitado · guardado en este dispositivo", style = Kaze.type.bodySmall, color = c.textMuted)
-            if (id.bio.isNotBlank()) Text(id.bio, style = Kaze.type.body, color = c.text, modifier = Modifier.padding(vertical = 6.dp))
-            Spacer(Modifier.height(18.dp))
-            Column(
-                Modifier.fillMaxWidth().clip(Kaze.style.cardShape).background(c.surface).padding(10.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+            if (largeText || maxWidth < 320.dp) {
+                ProfileAvatar(id, Modifier.size(76.dp).border(2.dp, tint, CircleShape), large = true)
+                ProfileIdentityText(id)
+            } else Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                stats.chunked(columns).forEach { row ->
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        row.forEach { (label, value) -> ProfileStat(label, value, Modifier.weight(1f)) }
-                    }
-                }
+                ProfileAvatar(id, Modifier.size(76.dp).border(2.dp, tint, CircleShape), large = true)
+                ProfileIdentityText(id, Modifier.weight(1f))
             }
-            Spacer(Modifier.height(12.dp))
+            if (id.bio.isNotBlank()) Text(id.bio, style = Kaze.type.body, color = c.textMuted)
         }
+        actions()
+    }
+}
+
+@Composable
+private fun ProfileIdentityText(id: ProfileIdentity, modifier: Modifier = Modifier) {
+    val c = Kaze.colors
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+        Text(id.displayName, style = Kaze.type.headline, color = c.text, modifier = Modifier.semantics { heading() })
+        val username = id.username?.takeIf { it.isNotBlank() }
+        if (username != null) Text("@$username", style = Kaze.type.bodySmall, color = c.textMuted)
+        else if (id.isGuest) Text("Perfil de invitado", style = Kaze.type.bodySmall, color = c.textMuted)
     }
 }
 
@@ -287,10 +337,142 @@ private fun ProfileAvatar(id: ProfileIdentity, modifier: Modifier, large: Boolea
 }
 
 @Composable
-private fun ProfileStat(label: String, value: Int, modifier: Modifier) {
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier.semantics(mergeDescendants = true) {}) {
-        Text("$value", style = Kaze.type.title, color = Kaze.colors.text, textAlign = TextAlign.Center)
-        Text(label, style = Kaze.type.bodySmall, color = Kaze.colors.textMuted, textAlign = TextAlign.Center)
+private fun ProfileNumbers(library: List<LibraryEntry>?, favoriteCount: Int, tint: Color, onStats: () -> Unit) {
+    val c = Kaze.colors
+    val ambient = LocalAmbientEffects.current
+    val values = remember(library, favoriteCount) {
+        library?.let {
+            val format = NumberFormat.getIntegerInstance()
+            listOf(it.sumOf { entry -> entry.progress.toLong() }, it.size.toLong(),
+                it.count { entry -> entry.status == LibraryStatus.COMPLETED }.toLong(), favoriteCount.toLong())
+                .map { value -> format.format(value) }
+        }
+    }
+    Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            Modifier.fillMaxWidth().heightIn(min = 114.dp).clip(Kaze.style.cardShape).background(c.surface)
+                .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.14f else 0.30f) else Modifier)
+                .clickable(role = Role.Button, onClickLabel = "Ver estadísticas", onClick = onStats),
+        ) {
+            if (ambient) KazeWindMark(Modifier.align(Alignment.BottomEnd).offset(x = 13.dp, y = 22.dp).size(106.dp))
+            Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text("Episodios registrados", style = Kaze.type.label, color = c.textMuted)
+                    if (values == null) SkeletonBlock(Modifier.width(96.dp).height(38.dp))
+                    else Text(values[0], style = Kaze.type.display, color = c.text)
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.text)
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            listOf("Animes", "Completados", "Favoritos").forEachIndexed { index, label ->
+                Column(
+                    Modifier.weight(1f).heightIn(min = 74.dp).clip(Kaze.style.cardShape).background(c.surface)
+                        .padding(horizontal = 6.dp, vertical = 10.dp).semantics(mergeDescendants = true) {},
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    if (values == null) SkeletonBlock(Modifier.width(36.dp).height(18.dp))
+                    else Text(values[index + 1], style = Kaze.type.title, color = c.text, textAlign = TextAlign.Center)
+                    Text(label, style = Kaze.type.bodySmall, color = c.textMuted, textAlign = TextAlign.Center)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FavoriteGallery(favorites: List<LibraryEntry>, tint: Color, onOpenAnime: (Anime, String?) -> Unit) {
+    val featured = favorites.first()
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        item(key = featured.animeId) {
+            val anime = favoriteAnime(featured)
+            val key = "profile-favorite-${anime.id}"
+            val c = Kaze.colors
+            val ambient = LocalAmbientEffects.current
+            Box(
+                Modifier.width(238.dp).heightIn(min = 166.dp).clip(Kaze.style.cardShape).background(c.surface)
+                    .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.11f else 0.28f) else Modifier)
+                    .clickable(role = Role.Button, onClickLabel = "Abrir ${anime.displayTitle}") { onOpenAnime(anime, key) },
+            ) {
+                if (!featured.bannerUrl.isNullOrBlank()) {
+                    AnimeImage(featured.bannerUrl, null, Modifier.matchParentSize())
+                    Box(Modifier.matchParentSize().background(Brush.horizontalGradient(
+                        0f to c.surface.copy(alpha = 0.25f), 0.47f to c.surface.copy(alpha = 0.90f), 1f to c.surface,
+                    )))
+                }
+                Row(
+                    Modifier.align(Alignment.CenterStart).padding(13.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Box(Modifier.width(86.dp).aspectRatio(0.70f).sharedPoster(key).clip(Kaze.style.posterShape)) {
+                        AnimeImage(anime.coverUrl, null, Modifier.fillMaxSize(), placeholderColor = parseHexColor(anime.color))
+                    }
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                        Icon(Icons.Filled.FavoriteBorder, null, tint = c.accentText, modifier = Modifier.size(20.dp))
+                        Text(anime.displayTitle, style = Kaze.type.titleSmall, color = c.text, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                        featured.userScore?.let { Text("Mi nota · $it/100", style = Kaze.type.bodySmall, color = c.textMuted) }
+                    }
+                }
+            }
+        }
+        items(favorites.drop(1), key = { it.animeId }) { entry ->
+            val anime = favoriteAnime(entry)
+            val key = "profile-favorite-${anime.id}"
+            PosterCard(anime, { onOpenAnime(anime, key) }, width = 108.dp, sharedKey = key)
+        }
+    }
+}
+
+private fun favoriteAnime(e: LibraryEntry) = Anime(
+    id = e.animeId, title = e.title, coverUrl = e.coverUrl, bannerUrl = e.bannerUrl,
+    color = e.color, score = e.communityScore, seasonYear = e.seasonYear,
+)
+
+@Composable
+private fun ProfileLinks(onFriends: (() -> Unit)?, onAchievements: (() -> Unit)?, achievementCount: String?) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        onAchievements?.let { ProfileLink("Logros", Icons.Filled.EmojiEvents, achievementCount, it, Modifier.weight(1f)) }
+        onFriends?.let { ProfileLink("Amigos", Icons.Filled.Group, null, it, Modifier.weight(1f)) }
+    }
+}
+
+@Composable
+private fun ProfileLink(label: String, icon: ImageVector, detail: String?, onClick: () -> Unit, modifier: Modifier) {
+    val c = Kaze.colors
+    Column(
+        modifier.heightIn(min = 80.dp).clip(Kaze.style.cardShape).background(c.surface)
+            .clickable(role = Role.Button, onClick = onClick).padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Icon(icon, null, tint = c.accentText, modifier = Modifier.size(21.dp))
+        Text(label, style = Kaze.type.titleSmall, color = c.text)
+        if (detail != null) Text(detail, style = Kaze.type.bodySmall, color = c.textMuted)
+    }
+}
+
+@Composable
+private fun ProfileJournalRow(type: String, title: String?, detail: String?, timestamp: Long) {
+    val c = Kaze.colors
+    val icon = when (type) {
+        "added" -> Icons.Filled.Bookmark
+        "completed" -> Icons.Filled.Check
+        "progress" -> Icons.Filled.PlayArrow
+        "rated" -> Icons.Filled.Star
+        "favorited" -> Icons.Filled.FavoriteBorder
+        "review_posted" -> Icons.Filled.ChatBubbleOutline
+        "party_hosted" -> Icons.Filled.Theaters
+        else -> Icons.Filled.History
+    }
+    val date = remember(timestamp) { DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(timestamp)) }
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(40.dp).clip(RoundedCornerShape(12.dp)).background(c.surfaceHigh), contentAlignment = Alignment.Center) {
+            Icon(icon, null, tint = c.accentText, modifier = Modifier.size(20.dp))
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+            Text(describe(type, title, detail), style = Kaze.type.body, color = c.text)
+            Text(date, style = Kaze.type.bodySmall, color = c.textMuted)
+        }
     }
 }
 
@@ -313,7 +495,7 @@ fun AchievementBadge(a: AchievementProgress, modifier: Modifier = Modifier) {
 fun AchievementsScreen(onBack: () -> Unit, vm: ProfileViewModel = hiltViewModel()) {
     val achievements by vm.achievements.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
-        KazeTopBar("Achievements", onBack, subtitle = "Earned only from things you actually do")
+        KazeTopBar("Logros", onBack)
         FlowRow(
             Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
             horizontalArrangement = Arrangement.spacedBy(10.dp), verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -326,7 +508,7 @@ fun ProfileStatsScreen(onBack: () -> Unit, vm: ProfileViewModel = hiltViewModel(
     val dna by vm.dna.collectAsStateWithLifecycle()
     val ms by vm.demoWatchMs.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
-        KazeTopBar("Profile statistics", onBack)
+        KazeTopBar("Estadísticas", onBack)
         val d = dna
         if (d == null || d.totalTitles == 0) EmptyState("Aún no hay estadísticas", "Añade anime a tu biblioteca para ver tus estadísticas.")
         else DnaContent(d, ms)

@@ -258,15 +258,22 @@ fun UserProfileScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onOpenUser
                 item { if (profile.error != null) ErrorState(profile.error!!.userMessage) else Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { KazeSpinner() } }
                 return@LazyColumn
             }
-            item {
-                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Avatar(p, 96)
-                    Text(p.name, style = Kaze.type.headline, color = c.text)
-                    Text("@${p.username}", style = Kaze.type.bodySmall, color = c.textMuted)
-                    if (p.bio.isNotBlank()) Text(p.bio, style = Kaze.type.body, color = c.text)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { p.favoriteGenres.take(6).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) } }
+            item(key = "identity") {
+                val profileTheme = p.profileTheme?.let(com.kaze.mobile.core.designsystem.theme.KazeThemeId::fromKey)
+                val tint = profileTheme?.let { com.kaze.mobile.core.designsystem.theme.KazePalettes.of(it).primary } ?: c.primary
+                com.kaze.mobile.feature.profile.EditorialProfileHero(
+                    id = com.kaze.mobile.feature.profile.ProfileIdentity(p.name, p.username, p.bio, p.avatarUrl, p.bannerUrl, profileTheme, false),
+                    art = p.bannerUrl,
+                    tint = tint,
+                )
+            }
+            item(key = "relationship") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        p.favoriteGenres.take(6).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) }
+                    }
                     val r = rel.data
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         when {
                             r == null -> Unit
                             r.blockedByMe -> KazeButton("Desbloquear", vm::unblock, kind = KazeButtonKind.Secondary)
