@@ -124,7 +124,7 @@ class MainActivity : ComponentActivity() {
                         brandPosition = { brandBounds },
                         onFinished = { introPending = false },
                     )
-                    com.kaze.mobile.feature.update.UpdatePrompt()
+                    com.kaze.mobile.feature.update.UpdatePrompt(ready = !introVisible)
                 }
             }
         }
@@ -134,5 +134,10 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         if (!deepLinks.handleAuthCallback(intent)) deepLinks.dispatch(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        com.kaze.mobile.notifications.KazeRefreshWorker.requestRefresh(this)
     }
 }

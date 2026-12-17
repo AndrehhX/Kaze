@@ -92,8 +92,10 @@ import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
 import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
+import com.kaze.mobile.core.designsystem.motion.staggeredReveal
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.KazePalettes
 import com.kaze.mobile.core.designsystem.theme.KazeThemeId
@@ -159,7 +161,7 @@ fun ProfileScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset >= threshold }
     }
     val reduced = Kaze.reducedMotion
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().kazeAtmosphere(tint)) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
             item(key = "header") {
                 val art = id.bannerUrl?.takeIf { it.isNotBlank() }
@@ -286,6 +288,7 @@ internal fun EditorialProfileHero(
         ) {
             if (!art.isNullOrBlank()) AnimeImage(art, null, Modifier.fillMaxSize(), placeholderColor = c.surface)
             else if (ambient) KazeWindMark(Modifier.align(Alignment.TopEnd).offset(x = 72.dp, y = (-14).dp).size(296.dp))
+            Box(Modifier.fillMaxSize().kazeAmbientLight(tint, if (c.isLight) 0.16f else 0.36f, centerX = 1f))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to c.background.copy(alpha = if (c.isLight) 0.38f else 0.49f),
                 0.38f to Color.Transparent,
@@ -295,7 +298,8 @@ internal fun EditorialProfileHero(
         }
         Column(
             Modifier.fillMaxWidth().padding(start = 20.dp, top = height - 102.dp, end = 20.dp, bottom = 6.dp)
-                .kazeGlass(panelShape)
+                .staggeredReveal(0)
+                .kazeGlass(panelShape, tint)
                 .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.08f else 0.17f) else Modifier)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
@@ -351,7 +355,7 @@ private fun ProfileNumbers(library: List<LibraryEntry>?, favoriteCount: Int, tin
     }
     Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(
-            Modifier.fillMaxWidth().heightIn(min = 114.dp).clip(Kaze.style.cardShape).background(c.surface)
+            Modifier.fillMaxWidth().heightIn(min = 114.dp).kazeGlass(Kaze.style.cardShape, tint)
                 .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.14f else 0.30f) else Modifier)
                 .clickable(role = Role.Button, onClickLabel = "Ver estadísticas", onClick = onStats),
         ) {

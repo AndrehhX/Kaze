@@ -1,12 +1,9 @@
 package com.kaze.mobile.feature.settings
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -53,23 +50,32 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kaze.mobile.BuildConfig
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
 import com.kaze.mobile.core.designsystem.components.KazeWindMark
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
+import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.motion.pressScale
+import com.kaze.mobile.core.designsystem.motion.staggeredReveal
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
+import com.kaze.mobile.notifications.NotificationAccessCard
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -89,18 +95,13 @@ fun SettingsScreen(
     val p by vm.state.collectAsStateWithLifecycle()
     val prefs = p ?: return
     val c = Kaze.colors
-    val context = LocalContext.current
     var cacheCleared by remember { mutableStateOf(false) }
-    var permissionGranted by remember {
-        mutableStateOf(Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
-    }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissionGranted = it }
 
     val listState = rememberLazyListState()
     val scope = rememberCoroutineScope()
     val reduced = Kaze.reducedMotion
-    Column(Modifier.fillMaxSize()) {
-        KazeTopBar("Ajustes", onBack, Modifier.background(c.background))
+    Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary)) {
+        KazeTopBar("Ajustes", onBack, Modifier.kazeGlass(RoundedCornerShape(bottomStart = 17.dp, bottomEnd = 17.dp)))
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -156,16 +157,7 @@ fun SettingsScreen(
 
             item(key = SettingsSection.Notifications.name) {
                 SettingsGroup(SettingsSection.Notifications) {
-                    if (!permissionGranted && Build.VERSION.SDK_INT >= 33) {
-                        Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                                .background(c.primary.copy(alpha = 0.12f)).padding(horizontal = 16.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text("Android necesita tu permiso para avisarte", style = Kaze.type.bodySmall, color = c.text, modifier = Modifier.weight(1f))
-                            Text("Permitir", style = Kaze.type.titleSmall, color = c.primary)
-                        }
-                    }
+                    NotificationAccessCard(Modifier.padding(10.dp), showTest = true)
                     SwitchItem("Episodios nuevos", "Cuando sale un capítulo de lo que vas al día", prefs.notifyEpisodes, vm::setNotifyEpisodes)
                     SwitchItem("Amigos y respuestas", "Solicitudes, respuestas y reacciones", prefs.notifySocial, vm::setNotifySocial)
                     SwitchItem("Invitaciones a salas", "Cuando te invitan a ver juntos", prefs.notifyParties, vm::setNotifyParties)
@@ -204,13 +196,16 @@ private enum class SettingsSection(val title: String, val icon: ImageVector) {
     More("Más opciones", Icons.Filled.Tune),
 }
 
+private enum class SettingsArt { WIND, ORBIT, PULSE, STACK, SIGNAL, TRAIL }
+
 @Composable
 private fun SettingsDashboard(theme: String, onAppearance: () -> Unit, onSection: (SettingsSection) -> Unit) {
     val c = Kaze.colors
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 20.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
         val columns = if (maxWidth >= 312.dp && LocalDensity.current.fontScale <= 1.35f) 2 else 1
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            SettingsTile("Apariencia", Icons.Filled.Palette, c.accent, onAppearance, Modifier.fillMaxWidth(), theme)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            SettingsTile("Apariencia", Icons.Filled.Palette, c.accent, SettingsArt.WIND,
+                onAppearance, Modifier.fillMaxWidth().staggeredReveal(0), theme)
             SettingsSection.entries.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     row.forEach { section ->
@@ -219,9 +214,16 @@ private fun SettingsDashboard(theme: String, onAppearance: () -> Unit, onSection
                             SettingsSection.Playback, SettingsSection.Downloads -> c.secondary
                             SettingsSection.More -> c.primary
                         }
-                        SettingsTile(section.title, section.icon, tint, { onSection(section) }, Modifier.weight(1f))
+                        val art = when (section) {
+                            SettingsSection.Account -> SettingsArt.ORBIT
+                            SettingsSection.Playback -> SettingsArt.PULSE
+                            SettingsSection.Downloads -> SettingsArt.STACK
+                            SettingsSection.Notifications -> SettingsArt.SIGNAL
+                            SettingsSection.More -> SettingsArt.TRAIL
+                        }
+                        SettingsTile(section.title, section.icon, tint, art, { onSection(section) },
+                            Modifier.weight(1f).staggeredReveal(section.ordinal + 1))
                     }
-                    if (row.size < columns) Spacer(Modifier.weight(1f))
                 }
             }
         }
@@ -233,27 +235,72 @@ private fun SettingsTile(
     title: String,
     icon: ImageVector,
     tint: Color,
+    art: SettingsArt,
     onClick: () -> Unit,
     modifier: Modifier,
     description: String? = null,
 ) {
     val c = Kaze.colors
-    val ambient = LocalAmbientEffects.current
+    val interaction = remember { MutableInteractionSource() }
     Box(
-        modifier.heightIn(min = if (description == null) 76.dp else 106.dp)
-            .clip(Kaze.style.cardShape)
-            .background(c.surface)
-            .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.08f else 0.18f) else Modifier)
-            .clickable(role = Role.Button, onClick = onClick),
+        modifier.heightIn(min = if (description == null) 108.dp else 138.dp)
+            .pressScale(interaction, 0.98f)
+            .kazeGlass(Kaze.style.cardShape, tint)
+            .clickable(interaction, androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick),
     ) {
-        Icon(
-            icon, null, tint = tint.copy(alpha = 0.17f),
-            modifier = Modifier.align(Alignment.BottomEnd).offset(x = 10.dp, y = 13.dp).size(76.dp),
-        )
-        Column(Modifier.align(Alignment.CenterStart).padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-            Icon(icon, null, tint = c.textMuted, modifier = Modifier.size(18.dp))
+        SettingsIllustration(art, tint, Modifier.matchParentSize())
+        Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+            Icon(icon, null, tint = c.text, modifier = Modifier.size(18.dp))
             Text(title, style = Kaze.type.titleSmall, color = c.text)
             if (description != null) Text(description, style = Kaze.type.bodySmall, color = c.textMuted)
+        }
+    }
+}
+
+@Composable
+private fun SettingsIllustration(art: SettingsArt, tint: Color, modifier: Modifier) {
+    val c = Kaze.colors
+    Canvas(modifier) {
+        val unit = size.height / 100f
+        val origin = Offset(size.width * 0.82f, size.height * 0.41f)
+        val ink = tint.copy(alpha = if (c.isLight) 0.21f else 0.39f)
+        val reflection = c.text.copy(alpha = if (c.isLight) 0.10f else 0.13f)
+        drawCircle(
+            Brush.radialGradient(listOf(ink, Color.Transparent), center = origin, radius = (56f * unit).coerceAtLeast(1f)),
+            radius = 56f * unit, center = origin,
+        )
+        when (art) {
+            SettingsArt.WIND, SettingsArt.TRAIL -> repeat(if (art == SettingsArt.WIND) 5 else 3) { index ->
+                val slide = (index * 13 - 32) * unit
+                drawLine(
+                    Brush.linearGradient(listOf(Color.Transparent, ink, reflection), origin, origin + Offset(40f * unit, -38f * unit)),
+                    origin + Offset(slide - 14f * unit, 49f * unit), origin + Offset(slide + 31f * unit, -40f * unit),
+                    strokeWidth = (if (index % 2 == 0) 7f else 3f) * unit, cap = StrokeCap.Round,
+                )
+            }
+            SettingsArt.ORBIT, SettingsArt.SIGNAL -> {
+                repeat(4) { index ->
+                    val radius = (17 + index * 10) * unit
+                    drawCircle(if (index % 2 == 0) ink else reflection, radius, origin, style = Stroke(1.1f * unit))
+                }
+                drawCircle(ink, 7f * unit, origin + Offset(-22f * unit, -10f * unit))
+                drawCircle(reflection, 4f * unit, origin + Offset(21f * unit, 15f * unit))
+            }
+            SettingsArt.PULSE -> {
+                val path = Path().apply {
+                    moveTo(origin.x - 47f * unit, origin.y + 22f * unit)
+                    relativeCubicTo(18f * unit, 0f, 19f * unit, -26f * unit, 31f * unit, -26f * unit)
+                    relativeCubicTo(6f * unit, 0f, 7f * unit, 31f * unit, 18f * unit, 31f * unit)
+                    relativeCubicTo(13f * unit, 0f, 10f * unit, -43f * unit, 28f * unit, -43f * unit)
+                }
+                drawPath(path, ink, style = Stroke(5f * unit, cap = StrokeCap.Round))
+                drawPath(path, reflection, style = Stroke(1f * unit, cap = StrokeCap.Round))
+            }
+            SettingsArt.STACK -> repeat(4) { index ->
+                drawOval(if (index % 2 == 0) ink else reflection,
+                    topLeft = origin + Offset(-35f * unit, (index * 11 - 14) * unit),
+                    size = Size(70f * unit, 18f * unit), style = Stroke(1.4f * unit))
+            }
         }
     }
 }

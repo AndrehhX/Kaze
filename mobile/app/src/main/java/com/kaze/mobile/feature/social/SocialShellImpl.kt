@@ -22,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -92,12 +93,19 @@ class SocialShellImpl @Inject constructor() : SocialShell {
     @Composable
     override fun GlobalEffects(nav: NavHostController) {
         val vm = session()
+        val context = LocalContext.current
+        val state by vm.auth.collectAsStateWithLifecycle()
+        val user = (state as? AuthState.SignedIn)?.user?.id
+        LaunchedEffect(user) {
+            if (user != null) com.kaze.mobile.notifications.KazeRefreshWorker.requestRefresh(context, force = true)
+        }
         val snackbar = remember { SnackbarHostState() }
         LaunchedEffect(Unit) {
             vm.authEvents.collect { e ->
                 when (e) {
                     AuthEvent.PasswordRecovery -> nav.navigate(NewPasswordRoute)
-                    AuthEvent.EmailVerified -> snackbar.showSnackbar("Email confirmed — you're signed in.")
+                    AuthEvent.EmailVerified -> snackbar.showSnackbar("Correo confirmado. Ya iniciaste sesión.")
+                    AuthEvent.GoogleSignedIn -> snackbar.showSnackbar("Sesión iniciada con Google.")
                     is AuthEvent.Failed -> snackbar.showSnackbar(e.message)
                 }
             }
@@ -210,6 +218,7 @@ class SocialShellImpl @Inject constructor() : SocialShell {
             NotificationsScreen(back, { target ->
                 val (kind, id) = target.split(":", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                 when {
+                    kind == "requests" -> nav.navigate(FriendRequestsRoute)
                     id.isBlank() -> Unit
                     kind == "party" -> nav.navigate(PartyRoomRoute(id))
                     kind == "user" -> nav.navigate(UserProfileRoute(id))

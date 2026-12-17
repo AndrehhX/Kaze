@@ -86,6 +86,7 @@ import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
 import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
@@ -125,7 +126,7 @@ fun HomeScreen(
     val listState = rememberLazyListState()
     val heroHeight = (560f + (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1.4f) * 172f).dp
 
-    PullToRefreshBox(isRefreshing = catalog.loading && data != null, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
+    PullToRefreshBox(isRefreshing = catalog.loading && data != null, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize().kazeAtmosphere()) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -324,7 +325,7 @@ private fun HeroCarousel(
                 )
             }
         }
-        if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(glow, if (c.isLight) 0.10f else 0.19f))
+        Box(Modifier.fillMaxSize().kazeAmbientLight(glow, if (c.isLight) 0.15f else 0.30f))
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
@@ -335,6 +336,7 @@ private fun HeroCarousel(
                 ),
             ),
         )
+        Box(Modifier.fillMaxSize().kazeAmbientLight(c.accent, if (c.isLight) 0.07f else 0.23f, centerX = 1f))
 
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
             AnimatedContent(

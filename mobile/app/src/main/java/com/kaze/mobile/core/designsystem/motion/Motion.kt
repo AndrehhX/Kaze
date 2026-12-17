@@ -32,7 +32,7 @@ import com.kaze.mobile.core.designsystem.theme.MotionPersonality
 import kotlinx.coroutines.delay
 
 object KazeMotion {
-    const val Launch = 720
+    const val Launch = 980
     const val Micro = 150
     const val Controls = 220
     const val Navigation = 300

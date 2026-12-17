@@ -120,6 +120,22 @@ class SupabaseClient @Inject constructor(
         saveSession(json.decodeFromString(Session.serializer(), res))
     }
 
+    fun googleSignInUrl(): String {
+        requireConfigured()
+        val (verifier, challenge) = newPkce()
+        store.put(KEY_PKCE, verifier)
+        if (store.get(KEY_PKCE) != verifier) {
+            throw KazeException(KazeError.Validation("El almacenamiento seguro de Android no está disponible."))
+        }
+        store.put(KEY_PKCE_PURPOSE, "google")
+        return "${config.url}/auth/v1/authorize".toHttpUrl().newBuilder()
+            .addQueryParameter("provider", "google")
+            .addQueryParameter("redirect_to", REDIRECT)
+            .addQueryParameter("code_challenge", challenge)
+            .addQueryParameter("code_challenge_method", "s256")
+            .build().toString()
+    }
+
     suspend fun sendPasswordReset(email: String) {
         requireConfigured()
         val (verifier, challenge) = newPkce()
@@ -171,7 +187,7 @@ class SupabaseClient @Inject constructor(
 
     fun clearSession() {
         stored = null
-        store.clear(KEY_SESSION, KEY_PKCE)
+        store.clear(KEY_SESSION, KEY_PKCE, KEY_PKCE_PURPOSE)
         _auth.value = if (config.isConfigured) AuthState.SignedOut else AuthState.NotConfigured
     }
 

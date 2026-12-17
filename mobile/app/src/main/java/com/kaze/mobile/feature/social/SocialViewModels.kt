@@ -32,11 +32,15 @@ import com.kaze.mobile.navigation.DiscussionRoute
 import com.kaze.mobile.navigation.UserProfileRoute
 import com.kaze.mobile.navigation.WriteReviewRoute
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
@@ -149,21 +153,47 @@ class NotificationsViewModel @Inject constructor(
     auth: AuthRepository,
 ) : ViewModel() {
     val items = MutableStateFlow(Remote<List<AppNotification>>())
-    private val channel = (auth.state.value as? AuthState.SignedIn)?.user?.id?.let { me ->
-        realtime.channel("notifications:$me", listOf(PostgresSubscription("INSERT", "notifications", "user_id=eq.$me")), presenceKey = null)
-    }
+    private var refreshJob: Job? = null
 
     init {
-        refresh()
-        channel?.let { ch ->
-            ch.connect()
-            viewModelScope.launch { ch.events.collect { if (it is RealtimeEvent.PostgresChange) refresh() } }
+        viewModelScope.launch {
+            auth.state.map { (it as? AuthState.SignedIn)?.user?.id }.distinctUntilChanged().collectLatest { user ->
+                refreshJob?.cancel()
+                items.value = if (user == null) Remote(emptyList(), false) else Remote()
+                if (user == null) return@collectLatest
+                refresh()
+                val channel = realtime.channel("notifications:$user",
+                    listOf(PostgresSubscription("*", "notifications", "user_id=eq.$user")), presenceKey = null)
+                channel.connect()
+                try {
+                    channel.events.collect { if (it is RealtimeEvent.PostgresChange) refresh() }
+                } finally {
+                    channel.close()
+                }
+            }
         }
     }
 
-    fun refresh() = viewModelScope.launch { if (social.isAvailable) items.load { social.notifications() } else items.value = Remote(emptyList(), false) }
-    fun markRead(n: AppNotification?) = viewModelScope.launch { social.markRead(n?.id); refresh() }
-    override fun onCleared() { channel?.close() }
+    fun refresh() {
+        refreshJob?.cancel()
+        refreshJob = viewModelScope.launch {
+            val account = social.activeAccountId ?: return@launch
+            items.update { it.copy(loading = true, error = null) }
+            val result = social.notifications()
+            if (account != social.activeAccountId) return@launch
+            when (result) {
+                is Outcome.Success -> items.value = Remote(result.value, loading = false)
+                is Outcome.Failure -> items.update { it.copy(loading = false, error = result.error) }
+            }
+        }
+    }
+
+    fun markRead(n: AppNotification?) = viewModelScope.launch {
+        val account = social.activeAccountId ?: return@launch
+        val result = social.markRead(n?.id)
+        if (account != social.activeAccountId) return@launch
+        if (result is Outcome.Failure) items.update { it.copy(error = result.error) } else refresh()
+    }
 }
 
 @HiltViewModel

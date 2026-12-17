@@ -66,35 +66,35 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                 val origin = Offset(size.width / 2f, size.height / 2f)
                 val radius = size.minDimension * 0.53f
                 val glow = Brush.radialGradient(
-                    listOf(Color(0xFF532E80).copy(alpha = 0.44f), Color.Transparent),
+                    listOf(Color(0xFF953DD5).copy(alpha = 0.48f), Color(0xFF50256C).copy(alpha = 0.24f), Color.Transparent),
                     center = origin, radius = radius,
                 )
                 onDrawBehind {
-                    val fade = 1f - reveal(progress.value, 0.36f, 0.92f)
+                    val fade = 1f - reveal(progress.value, 0.49f, 0.95f)
                     drawRect(Color(0xFF080810), alpha = fade)
-                    drawCircle(glow, radius = radius, alpha = fade * reveal(progress.value, 0f, 0.24f))
+                    drawCircle(glow, radius = radius, alpha = fade * reveal(progress.value, 0f, 0.25f))
                 }
             },
         )
         Image(
             painterResource(R.drawable.kaze_chibi_intro),
             contentDescription = null,
-            modifier = Modifier.size(192.dp)
+            modifier = Modifier.size(152.dp)
                 .graphicsLayer {
                     val motion = progress.value
                     val sway = sin(reveal(motion, 0.06f, 0.35f) * PI.toFloat())
-                    val gather = reveal(motion, 0.32f, 0.72f)
+                    val gather = reveal(motion, 0.30f, 0.62f)
                     rotationZ = -2f * sway
                     translationY = -3.dp.toPx() * sway
-                    scaleX = lerp(1f, 0.67f, gather)
+                    scaleX = lerp(0.89f + 0.11f * reveal(motion, 0f, 0.22f), 0.55f, gather)
                     scaleY = scaleX
-                    alpha = 1f - reveal(motion, 0.47f, 0.73f)
+                    alpha = reveal(motion, 0f, 0.15f) * (1f - reveal(motion, 0.37f, 0.61f))
                 }
                 .clip(CircleShape)
                 .drawWithCache {
                     val mask = Path()
                     onDrawWithContent {
-                        val gather = reveal(progress.value, 0.31f, 0.68f)
+                        val gather = reveal(progress.value, 0.34f, 0.64f)
                         if (gather == 0f) {
                             drawContent()
                         } else {
@@ -112,14 +112,14 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                             clipPath(mask) { this@onDrawWithContent.drawContent() }
                         }
                     }
-                },
+                }.graphicsLayer { scaleX = 1.17f; scaleY = 1.17f },
         )
         val sceneWidth = maxWidth
         val sceneHeight = maxHeight
         KazeWindMark(
             Modifier.size(markSize).graphicsLayer {
                 val motion = progress.value
-                val travel = reveal(motion, 0.62f, 1f)
+                val travel = reveal(motion, 0.65f, 1f)
                 val target = brandPosition()
                 val destinationScale = (target?.width ?: 28.dp.toPx()) / size.width
                 scaleX = lerp(0.86f + 0.14f * reveal(motion, 0.44f, 0.63f), destinationScale, travel)
@@ -128,7 +128,7 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                     translationX = (target.center.x - sceneWidth.toPx() / 2f) * travel
                     translationY = (target.center.y - sceneHeight.toPx() / 2f) * travel
                 }
-                alpha = reveal(motion, 0.44f, 0.67f) * (if (target == null) 1f - travel else 1f)
+                alpha = reveal(motion, 0.45f, 0.64f) * (if (target == null) 1f - travel else 1f)
             },
         )
     }

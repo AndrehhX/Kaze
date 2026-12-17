@@ -36,6 +36,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -66,6 +67,9 @@ import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.KazeSpinner
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
 import com.kaze.mobile.core.designsystem.components.SectionHeader
+import com.kaze.mobile.core.designsystem.components.SkeletonBlock
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
+import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.KazePalettes
 import com.kaze.mobile.core.designsystem.theme.KazeThemeId
@@ -80,6 +84,7 @@ import com.kaze.mobile.feature.auth.AuthField
 import com.kaze.mobile.feature.auth.BackendNotConfiguredCard
 import com.kaze.mobile.feature.library.Field
 import com.kaze.mobile.feature.settings.ToggleRow
+import com.kaze.mobile.notifications.NotificationAccessCard
 import java.text.DateFormat
 import java.util.Date
 
@@ -345,8 +350,13 @@ fun ReportDialog(title: String, onSend: (String) -> Unit, onDismiss: () -> Unit)
 fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: Boolean, onLogin: () -> Unit, configured: Boolean, vm: NotificationsViewModel = hiltViewModel()) {
     val items by vm.items.collectAsStateWithLifecycle()
     val c = Kaze.colors
-    Column(Modifier.fillMaxSize()) {
-        KazeTopBar("Notificaciones", onBack, actions = { if (signedIn) KazeIconButton(Icons.Filled.DoneAll, "Marcar todo como leído", { vm.markRead(null) }) })
+    Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary)) {
+        KazeTopBar("Notificaciones", onBack, actions = {
+            if (signedIn && items.data.orEmpty().any { it.readAt == null }) {
+                KazeIconButton(Icons.Filled.DoneAll, "Marcar todo como leído", { vm.markRead(null) })
+            }
+        })
+        NotificationAccessCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         if (!signedIn) {
             Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 if (!configured) BackendNotConfiguredCard()
@@ -355,18 +365,22 @@ fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: 
             }
             return@Column
         }
-        when {
-            items.loading && items.data == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { KazeSpinner() }
-            items.error != null -> ErrorState(items.error!!.userMessage, onRetry = { vm.refresh() })
-            items.data.orEmpty().isEmpty() -> EmptyState("Estás al día", "Solicitudes de amistad, respuestas, reacciones e invitaciones a salas aparecen aquí — en vivo.", icon = Icons.Filled.Notifications)
-            else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+        PullToRefreshBox(isRefreshing = items.loading && items.data != null, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (items.loading && items.data == null) items(3) {
+                    SkeletonBlock(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(76.dp))
+                }
+                items.error?.let { error -> item { ErrorState(error.userMessage, onRetry = { vm.refresh() }) } }
+                if (!items.loading && items.error == null && items.data.orEmpty().isEmpty()) item {
+                    EmptyState("Estás al día", "Aquí verás solicitudes, respuestas e invitaciones a salas.", icon = Icons.Filled.Notifications)
+                }
                 items(items.data.orEmpty(), key = { it.id }) { n ->
                     Row(
-                        Modifier.fillMaxWidth()
-                            .background(if (n.readAt == null) c.primary.copy(alpha = 0.08f) else androidx.compose.ui.graphics.Color.Transparent)
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                            .kazeGlass(Kaze.style.cardShape, if (n.readAt == null) c.accent else c.secondary)
                             .clickable(role = Role.Button) {
                                 vm.markRead(n)
-                                onOpen(when (n.type) { "party_invite" -> "party:${n.entityId}"; "friend_request", "friend_accepted" -> "user:${n.actor?.id ?: ""}"; "reply", "reaction" -> "discussion:${n.entityId}"; else -> "" })
+                                n.destination?.let(onOpen)
                             }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,

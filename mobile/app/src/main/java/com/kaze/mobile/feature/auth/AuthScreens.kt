@@ -1,5 +1,7 @@
 package com.kaze.mobile.feature.auth
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -21,6 +24,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -28,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
@@ -47,6 +52,9 @@ import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeCard
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
+import com.kaze.mobile.core.designsystem.components.KazeWindMark
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
+import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.data.backend.AuthRepository
 import com.kaze.mobile.data.backend.AuthState
@@ -80,6 +88,14 @@ class AuthViewModel @Inject constructor(
     }
 
     fun signIn(email: String, password: String) = run({ auth.signIn(email, password) }) { FormState(done = true) }
+    fun googleSignIn(openBrowser: (String) -> Boolean) = viewModelScope.launch {
+        _form.value = FormState(busy = true)
+        _form.value = when (val result = auth.googleSignInUrl()) {
+            is Outcome.Success -> if (openBrowser(result.value)) FormState()
+                else FormState(error = "No se pudo abrir el navegador. Vuelve a intentar con Google.")
+            is Outcome.Failure -> FormState(error = result.error.userMessage)
+        }
+    }
     fun register(email: String, password: String, username: String) = run({ auth.register(email, password, username) }) { signedIn ->
         if (signedIn == true) FormState(done = true)
         else FormState(info = "Check $email for a confirmation link. Open it on this phone to finish signing in.")
@@ -137,21 +153,36 @@ private fun FormMessages(form: FormState) {
 @Composable
 fun LoginScreen(onBack: () -> Unit, onRegister: () -> Unit, onForgot: () -> Unit, onDone: () -> Unit, vm: AuthViewModel = hiltViewModel()) {
     val form by vm.form.collectAsStateWithLifecycle()
+    val auth by vm.state.collectAsStateWithLifecycle()
+    val signedIn = auth is AuthState.SignedIn
+    val context = LocalContext.current
     var email by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
-    if (form.done) { vm.clear(); onDone() }
-    Column(Modifier.fillMaxSize().imePadding().verticalScroll(rememberScrollState())) {
+    LaunchedEffect(signedIn, form.done) {
+        if (signedIn || form.done) { vm.clear(); onDone() }
+    }
+    Column(Modifier.fillMaxSize().kazeAtmosphere().imePadding().verticalScroll(rememberScrollState())) {
         KazeTopBar("Iniciar sesión", onBack)
-        Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(Modifier.padding(top = 18.dp, start = 20.dp, end = 20.dp, bottom = 32.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            KazeWindMark(Modifier.size(54.dp))
             Text("Bienvenido de nuevo", style = Kaze.type.display, color = Kaze.colors.text)
             if (!vm.isConfigured) BackendNotConfiguredCard()
-            AuthField("Correo electrónico", email, { email = it.take(254) }, keyboard = KeyboardType.Email)
-            AuthField("Contraseña", password, { password = it.take(128) }, password = true)
-            FormMessages(form)
-            KazeButton("Iniciar sesión", { vm.signIn(email, password) }, loading = form.busy, enabled = vm.isConfigured, modifier = Modifier.fillMaxWidth())
-            KazeButton("¿Olvidaste tu contraseña?", onForgot, kind = KazeButtonKind.Ghost, enabled = vm.isConfigured)
+            Column(
+                Modifier.fillMaxWidth().kazeGlass(Kaze.style.cardShape).padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp),
+            ) {
+                KazeButton("Continuar con Google", {
+                    vm.googleSignIn { url ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess
+                    }
+                }, kind = KazeButtonKind.Secondary, enabled = vm.isConfigured && !form.busy, modifier = Modifier.fillMaxWidth())
+                AuthField("Correo electrónico", email, { email = it.take(254) }, keyboard = KeyboardType.Email)
+                AuthField("Contraseña", password, { password = it.take(128) }, password = true)
+                FormMessages(form)
+                KazeButton("Iniciar sesión", { vm.signIn(email, password) }, loading = form.busy, enabled = vm.isConfigured, modifier = Modifier.fillMaxWidth())
+                KazeButton("¿Olvidaste tu contraseña?", onForgot, kind = KazeButtonKind.Ghost, enabled = vm.isConfigured)
+            }
             KazeButton("Crear una cuenta", onRegister, kind = KazeButtonKind.Secondary, enabled = vm.isConfigured, modifier = Modifier.fillMaxWidth())
-            Text("El modo invitado funciona sin cuenta: explorar, reproducción demo, tu biblioteca local y temas.", style = Kaze.type.bodySmall, color = Kaze.colors.textMuted)
         }
     }
 }

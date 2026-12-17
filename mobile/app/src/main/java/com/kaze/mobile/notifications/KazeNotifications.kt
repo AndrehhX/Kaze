@@ -17,7 +17,9 @@ import androidx.hilt.work.HiltWorker
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
+import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
+import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -40,15 +42,17 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import java.time.Instant
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
-enum class KazeChannel(val id: String, val nameRes: Int, val descRes: Int, val importance: Int, val group: String) {
-    SOCIAL("social", R.string.channel_social, R.string.channel_social_desc, NotificationManager.IMPORTANCE_DEFAULT, "kaze.social"),
-    PARTIES("parties", R.string.channel_parties, R.string.channel_parties_desc, NotificationManager.IMPORTANCE_HIGH, "kaze.parties"),
-    EPISODES("episodes", R.string.channel_episodes, R.string.channel_episodes_desc, NotificationManager.IMPORTANCE_DEFAULT, "kaze.episodes"),
+enum class KazeChannel(val id: String, val nameRes: Int, val descRes: Int, val importance: Int) {
+    SOCIAL("social", R.string.channel_social, R.string.channel_social_desc, NotificationManager.IMPORTANCE_DEFAULT),
+    PARTIES("parties", R.string.channel_parties, R.string.channel_parties_desc, NotificationManager.IMPORTANCE_HIGH),
+    EPISODES("episodes", R.string.channel_episodes, R.string.channel_episodes_desc, NotificationManager.IMPORTANCE_DEFAULT),
 }
 
 @Singleton
@@ -68,11 +72,11 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
 
     /** Posts a deep-linked notification; [deepLink] must be a kaze:// content link. */
     @android.annotation.SuppressLint("MissingPermission") // guarded by canPost(), which checks POST_NOTIFICATIONS
-    fun post(channel: KazeChannel, id: Int, title: String, text: String, deepLink: String, target: Intent? = null, largeIcon: Bitmap? = null) {
-        if (!canPost()) return
+    fun post(channel: KazeChannel, id: Int, title: String, text: String, deepLink: String, target: Intent? = null, largeIcon: Bitmap? = null): Boolean {
+        if (!canPost() || !isChannelEnabled(channel)) return false
         val intent = (target ?: Intent(Intent.ACTION_VIEW, Uri.parse(deepLink), context, MainActivity::class.java))
             .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-        val pi = PendingIntent.getActivity(context, id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
+        val pi = PendingIntent.getActivity(context, 31 * channel.id.hashCode() + id, intent, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
         val n = NotificationCompat.Builder(context, channel.id)
             .setSmallIcon(R.drawable.ic_stat_kaze)
             .setContentTitle(title)
@@ -81,24 +85,18 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
             .setContentIntent(pi)
             .setAutoCancel(true)
-            .setGroup(channel.group)
+            .setOnlyAlertOnce(true)
             .build()
-        val summary = NotificationCompat.Builder(context, channel.id)
-            .setSmallIcon(R.drawable.ic_stat_kaze)
-            .setContentTitle(context.getString(channel.nameRes))
-            .setGroup(channel.group)
-            .setGroupSummary(true)
-            .setAutoCancel(true)
-            .build()
-        runCatching {
-            NotificationManagerCompat.from(context).notify(id, n)
-            NotificationManagerCompat.from(context).notify(channel.group.hashCode(), summary)
-        }
+        return runCatching { NotificationManagerCompat.from(context).notify(channel.id, id, n) }.isSuccess
     }
+
+    fun isChannelEnabled(channel: KazeChannel): Boolean =
+        context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(channel.id)?.importance !=
+            NotificationManager.IMPORTANCE_NONE
 }
 
 /**
- * Background refresh (≥ every hour, network required, battery-friendly):
+ * Actualización programada por Android y al volver al primer plano.
  *  - new episodes: AniList airing schedule for titles the user is WATCHING (real data only)
  *  - social/party: unread rows from the KAZE backend notifications table (if signed in)
  * There is no fake push service. Real-time push via FCM is documented as a backend extension.
@@ -114,45 +112,61 @@ class KazeRefreshWorker @AssistedInject constructor(
     private val notifier: NotificationHelper,
 ) : CoroutineWorker(context, params) {
 
-    override suspend fun doWork(): Result {
+    override suspend fun doWork(): Result = refreshLock.withLock {
+        if (!notifier.canPost()) return@withLock Result.success()
         val p = prefs.prefs.first()
         val store = applicationContext.getSharedPreferences("kaze_worker", Context.MODE_PRIVATE)
         val nowSec = System.currentTimeMillis() / 1000
-        val lastSec = store.getLong("last_check", nowSec - 3600).coerceAtLeast(nowSec - 2 * 86_400)
+        val legacy = store.getLong("last_check", nowSec - 3600)
+        val episodeSince = store.getLong("episodes_checked", legacy).coerceIn(nowSec - 2 * 86_400, nowSec)
+        var retry = false
+
+        val account = social.activeAccountId
+        if (account != null && (p.notifySocial || p.notifyParties)) {
+            val key = "social_checked_$account"
+            val since = Instant.ofEpochSecond(store.getLong(key, nowSec - 86_400).coerceIn(nowSec - 2 * 86_400, nowSec))
+            val until = Instant.ofEpochSecond(nowSec)
+            when (val result = social.unreadSince(since.toString(), until.toString())) {
+                is Outcome.Success -> if (account == social.activeAccountId) {
+                    result.value.forEach { n ->
+                        val isParty = n.isPartyInvitation
+                        if ((isParty && p.notifyParties) || (!isParty && p.notifySocial)) {
+                            val room = n.destination?.takeIf { it.startsWith("party:") }?.substringAfter(':')
+                            val link = if (room != null) "kaze://party/${Uri.encode(room)}" else "kaze://notifications"
+                            notifier.post(if (isParty) KazeChannel.PARTIES else KazeChannel.SOCIAL, n.id.hashCode(),
+                                n.title, n.body.ifBlank { "Abre tu bandeja de KAZE." }, link)
+                        }
+                    }
+                    store.edit().putLong(key, nowSec).apply()
+                }
+                is Outcome.Failure -> retry = true
+            }
+        }
 
         if (p.notifyEpisodes) {
             // Lo que estás viendo (la app lo agrega sola a "Viendo" al terminar un episodio).
             val watching = library.snapshot().filter { it.status == LibraryStatus.WATCHING || it.status == LibraryStatus.REWATCHING }
             val progressById = watching.associate { it.animeId to it.progress }
             // Margen para que el episodio ya esté en el servidor cuando llegue el aviso.
-            val r = anilist.airingFor(watching.map { it.animeId }, lastSec - SOURCE_DELAY_SEC, nowSec - SOURCE_DELAY_SEC)
-            if (r is Outcome.Success) r.value
+            val r = anilist.airingFor(watching.map { it.animeId }, episodeSince - SOURCE_DELAY_SEC, nowSec - SOURCE_DELAY_SEC)
+            if (r is Outcome.Success) {
+                r.value
                 // Solo si vas al día (viste el anterior): como Crunchyroll, "ya salió el siguiente".
-                .filter { slot -> (progressById[slot.anime.id] ?: 0) >= slot.episode - 1 }
+                .filter { slot -> progressById[slot.anime.id] == slot.episode - 1 }
                 .forEach { slot ->
                     val a = slot.anime
                     val target = PlayerLauncher.intentFor(applicationContext, PlaybackRequest(a.id, slot.episode, a.displayTitle, a.coverUrl, a.bannerUrl, a.episodes))
                     notifier.post(
                         KazeChannel.EPISODES, a.id * 1000 + slot.episode,
                         "Nuevo episodio · ${a.displayTitle}",
-                        "El EP ${slot.episode} ya está disponible. ¡Míralo ahora!",
+                        "Episodio ${slot.episode} emitido según el calendario de AniList.",
                         "kaze://anime/${a.id}", target, cover(a.coverUrl),
                     )
                 }
-            else if (r is Outcome.Failure) return Result.retry()
+                store.edit().putLong("episodes_checked", nowSec).apply()
+            } else retry = true
         }
-        if (social.isAvailable && (p.notifySocial || p.notifyParties)) {
-            val since = Instant.ofEpochSecond(lastSec).toString()
-            (social.unreadSince(since) as? Outcome.Success)?.value?.forEach { n ->
-                val isParty = n.type == "party_invite"
-                if ((isParty && p.notifyParties) || (!isParty && p.notifySocial)) {
-                    val link = if (isParty && n.entityId != null) "kaze://party/${n.entityId}" else "kaze://notifications"
-                    notifier.post(if (isParty) KazeChannel.PARTIES else KazeChannel.SOCIAL, n.id.hashCode(), n.title, n.body.ifBlank { "Abre KAZE para ver más." }, link)
-                }
-            }
-        }
-        store.edit().putLong("last_check", nowSec).apply()
-        return Result.success()
+        if (retry) Result.retry() else Result.success()
     }
 
     private suspend fun cover(url: String?): Bitmap? = if (url == null) null else runCatching {
@@ -162,12 +176,25 @@ class KazeRefreshWorker @AssistedInject constructor(
 
     companion object {
         private const val SOURCE_DELAY_SEC = 20 * 60L
+        private val refreshLock = Mutex()
+        private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
         fun schedule(context: Context) {
-            val req = PeriodicWorkRequestBuilder<KazeRefreshWorker>(1, TimeUnit.HOURS)
-                .setConstraints(Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).setRequiresBatteryNotLow(true).build())
+            val req = PeriodicWorkRequestBuilder<KazeRefreshWorker>(30, TimeUnit.MINUTES)
+                .setConstraints(network)
                 .build()
-            WorkManager.getInstance(context).enqueueUniquePeriodicWork("kaze-refresh", ExistingPeriodicWorkPolicy.KEEP, req)
+            WorkManager.getInstance(context).enqueueUniquePeriodicWork("kaze-refresh", ExistingPeriodicWorkPolicy.UPDATE, req)
+        }
+
+        fun requestRefresh(context: Context, force: Boolean = false) {
+            val store = context.getSharedPreferences("kaze_worker", Context.MODE_PRIVATE)
+            val now = System.currentTimeMillis()
+            if (!force && now - store.getLong("foreground_requested", 0L) in 0L..120_000L) return
+            store.edit().putLong("foreground_requested", now).apply()
+            WorkManager.getInstance(context).enqueueUniqueWork(
+                "kaze-refresh-now", ExistingWorkPolicy.KEEP,
+                OneTimeWorkRequestBuilder<KazeRefreshWorker>().setConstraints(network).build(),
+            )
         }
     }
 }
