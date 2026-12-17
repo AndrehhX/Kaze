@@ -8,6 +8,10 @@ import com.kaze.mobile.data.backend.SupabaseClient
 import com.kaze.mobile.data.backend.SupabaseConfig
 import com.kaze.mobile.core.common.Outcome
 import com.kaze.mobile.domain.social.AppNotification
+import com.kaze.mobile.domain.playback.PlaybackEntitlement
+import com.kaze.mobile.domain.playback.PlaybackSource
+import com.kaze.mobile.feature.party.PartyAudio
+import com.kaze.mobile.feature.update.AppVersionInfo
 import kotlinx.coroutines.test.runTest
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
@@ -18,6 +22,7 @@ import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -121,6 +126,26 @@ class ReleaseContractsTest {
         val result = parties.join(" ABCDEF123456 ")
         assertEquals("3a50754e-7778-4206-a0f5-f557a17ed596", (result as Outcome.Success).value.id)
         assertEquals("(id.eq.ABCDEF123456,code.eq.abcdef123456)", nextRequest().requestUrl?.queryParameter("or"))
+    }
+
+    @Test
+    fun versionNoticeReturnsForTheNextReleaseAfterDeferral() {
+        val released = AppVersionInfo(versionCode = 14, versionName = "0.5.9")
+        assertTrue(released.isPending(installed = 13, deferred = null))
+        assertFalse(released.isPending(installed = 14, deferred = null))
+        assertFalse(released.isPending(installed = 13, deferred = 14))
+        assertTrue(released.copy(versionCode = 15).isPending(installed = 13, deferred = 14))
+        assertTrue(released.copy(minVersionCode = 14).isPending(installed = 13, deferred = 14))
+    }
+
+    @Test
+    fun roomAudioRejectsTheWrongLanguageReturnedByTheProvider() {
+        val source = PlaybackSource("https://kaze.invalid/video", "video/mp4", "Test", "",
+            PlaybackEntitlement.Licensed("test", 0), audioLanguage = "ja", isDubbedAvailable = true)
+        assertTrue(PartyAudio.SUB.matches(source))
+        assertFalse(PartyAudio.LATINO.matches(source))
+        assertTrue(PartyAudio.LATINO.matches(source.copy(audioLanguage = "es-419")))
+        assertFalse(PartyAudio.SUB.matches(source.copy(audioLanguage = "es-419")))
     }
 
     private suspend fun signIn() {

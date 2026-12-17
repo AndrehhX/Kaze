@@ -99,6 +99,9 @@ data class RoomUi(
     val loading: Boolean = true,
     val error: String? = null,
     val source: PlaybackSource? = null,
+    val audio: PartyAudio = PartyAudio.SUB,
+    val switchingAudio: PartyAudio? = null,
+    val playbackError: String? = null,
     val positionMs: Long = 0,
     val durationMs: Long = 0,
     val isPlaying: Boolean = false,
@@ -108,6 +111,16 @@ data class RoomUi(
     val ended: Boolean = false,
     val becameHost: Boolean = false,
 )
+
+enum class PartyAudio(val key: String, val label: String) {
+    SUB("sub", "Subtitulado"),
+    LATINO("latino", "Español latino");
+
+    fun matches(source: PlaybackSource): Boolean = when (this) {
+        SUB -> source.audioLanguage == null || source.audioLanguage == "ja"
+        LATINO -> source.audioLanguage == "es-419"
+    }
+}
 
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
@@ -142,6 +155,8 @@ class PartyRoomViewModel @Inject constructor(
     val toasts = _toasts.receiveAsFlow()
 
     private var loadedEpisode = -1
+    private var requestedEpisode = -1
+    private var sourceJob: Job? = null
     private var suppressCorrectionsUntil = 0L
     private var syncJob: Job? = null
     private var wasHost: Boolean? = null
@@ -186,9 +201,9 @@ class PartyRoomViewModel @Inject constructor(
                     if (wasHost == false && nowHost) { _ui.update { it.copy(becameHost = true) }; _toasts.send("The host left — you're the host now") }
                     wasHost = nowHost
                     val expired = p.endedAt != null || (p.expiresAt?.let { parseIsoMillis(it) in 1..System.currentTimeMillis() } ?: false)
-                    if (expired) { player.pause(); _ui.update { it.copy(ended = true) } }
+                    if (expired) { sourceJob?.cancel(); player.pause(); _ui.update { it.copy(ended = true) } }
                     else {
-                        if (loadedEpisode != p.episode) loadEpisode(p)
+                        if (requestedEpisode != p.episode) loadEpisode(p, _ui.value.audio)
                         val state = p.toPlaybackState()
                         val serverNow = t.serverNow()
                         val expected = PartySync.expectedPositionMs(state, serverNow)
@@ -200,7 +215,7 @@ class PartyRoomViewModel @Inject constructor(
                                     is SyncCorrection.Rate -> if (abs(player.playbackParameters.speed - c.rate) > 0.004f) player.setPlaybackSpeed(c.rate)
                                     SyncCorrection.Play -> player.play()
                                     SyncCorrection.Pause -> player.pause()
-                                    is SyncCorrection.ChangeEpisode -> loadEpisode(p)
+                                    is SyncCorrection.ChangeEpisode -> Unit // La carga por episodio se coordina arriba.
                                 }
                             }
                         }
@@ -212,18 +227,50 @@ class PartyRoomViewModel @Inject constructor(
         }
     }
 
-    private suspend fun loadEpisode(p: Party) {
-        loadedEpisode = p.episode
-        when (val r = provider.resolve(p.animeId, p.episode, p.animeTitle)) {
-            is Outcome.Success -> {
-                val src = r.value
-                player.setMediaItem(MediaItem.Builder().setUri(src.uri).setMimeType(src.mimeType)
-                    .setSubtitleConfigurations(src.subtitles.map { s -> MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url)).setMimeType(s.mimeType).setLanguage(s.language).setLabel(s.label).build() })
-                    .build())
-                player.prepare()
-                _ui.update { it.copy(source = src) }
+    fun selectAudio(audio: PartyAudio) {
+        val room = _transport.value?.party?.value ?: return
+        if (_ui.value.ended || _ui.value.switchingAudio == audio) return
+        if (loadedEpisode == room.episode && _ui.value.audio == audio) {
+            sourceJob?.cancel()
+            _ui.update { it.copy(switchingAudio = null, playbackError = null) }
+        } else loadEpisode(room, audio)
+    }
+
+    private fun loadEpisode(room: Party, audio: PartyAudio) {
+        val t = _transport.value ?: return
+        sourceJob?.cancel()
+        requestedEpisode = room.episode
+        if (loadedEpisode != room.episode) {
+            player.stop()
+            player.clearMediaItems()
+            _ui.update { it.copy(source = null) }
+        }
+        _ui.update { it.copy(switchingAudio = audio, playbackError = null) }
+        sourceJob = viewModelScope.launch {
+            val result = provider.resolve(room.animeId, room.episode, room.animeTitle, audio.key)
+            val latest = t.party.value?.takeIf { it.episode == room.episode && it.endedAt == null } ?: return@launch
+            val src = (result as? Outcome.Success)?.value?.takeIf {
+                (t.isDemo || it.demoNotice == null) && audio.matches(it)
             }
-            is Outcome.Failure -> _ui.update { it.copy(error = r.error.userMessage) }
+            if (src == null) {
+                val message = (result as? Outcome.Failure)?.error?.userMessage
+                    ?: if (audio == PartyAudio.LATINO) "Este episodio aún no está disponible en español latino."
+                    else "No hay una fuente subtitulada disponible para este episodio."
+                _ui.update { it.copy(switchingAudio = null, playbackError = message) }
+                return@launch
+            }
+            val position = PartySync.expectedPositionMs(latest.toPlaybackState(), t.serverNow())
+            val item = MediaItem.Builder().setUri(src.uri).setMimeType(src.mimeType)
+                .setSubtitleConfigurations(src.subtitles.map { sub ->
+                    MediaItem.SubtitleConfiguration.Builder(Uri.parse(sub.url))
+                        .setMimeType(sub.mimeType).setLanguage(sub.language).setLabel(sub.label).build()
+                }).build()
+            player.setMediaItem(item, position)
+            player.setPlaybackSpeed(latest.playbackRate.coerceIn(0.5f, 2f))
+            player.playWhenReady = latest.isPlaying
+            player.prepare()
+            loadedEpisode = room.episode
+            _ui.update { it.copy(source = src, audio = audio, switchingAudio = null) }
         }
     }
 
@@ -245,7 +292,7 @@ class PartyRoomViewModel @Inject constructor(
     fun togglePlay() = command(!player.playWhenReady, player.currentPosition)
     fun seekBy(delta: Long) = command(player.playWhenReady, (player.currentPosition + delta).coerceAtLeast(0))
     fun seekTo(ms: Long) = command(player.playWhenReady, ms)
-    fun nextEpisode() { if (isHost) { loadedEpisode = -1; command(false, 0, (party.value?.episode ?: 1) + 1) } }
+    fun nextEpisode() { if (isHost) command(false, 0, (party.value?.episode ?: 1) + 1) }
 
     fun sendChat(text: String) = viewModelScope.launch { _transport.value?.sendChat(text)?.let { if (it is Outcome.Failure) _toasts.send(it.error.userMessage) } }
     fun react(emoji: String) = _transport.value?.react(emoji)
@@ -261,6 +308,7 @@ class PartyRoomViewModel @Inject constructor(
 
     override fun onCleared() {
         syncJob?.cancel()
+        sourceJob?.cancel()
         _transport.value?.close()
         player.removeListener(listener)
         player.release()

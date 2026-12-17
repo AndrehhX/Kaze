@@ -13,6 +13,7 @@ PACKAGE = "com.kaze.mobile"
 EVIDENCE = Path(sys.argv[1])
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 VERIFY_LIVE = os.getenv("VERIFY_LIVE") == "true"
+VERIFY_UPDATE_CODE = os.getenv("VERIFY_UPDATE_CODE")
 
 
 def adb(*args, capture=False):
@@ -64,7 +65,7 @@ def tap(*labels):
 
 
 def launch():
-    adb("shell", "am", "start", "-W", "-a", "android.intent.action.MAIN",
+    adb("shell", "am", "start", "-W", "-f", "0x10200000", "-a", "android.intent.action.MAIN",
         "-c", "android.intent.category.LAUNCHER", "-n", f"{PACKAGE}/.MainActivity")
 
 
@@ -180,6 +181,7 @@ def verify_live_paths():
     tap("Ajustes")
     disable_analytics()
     tap("Atrás")
+    tap("Atrás")
     tap("Inicio")
     tap("Notificaciones")
     tap("Iniciar sesión")
@@ -187,6 +189,36 @@ def verify_live_paths():
     screenshot("06-acceso-google")
     verify_google_browser(google)
     verify_roulette()
+    tap("Inicio")
+    tap("Ver ficha")
+    find(("Atrás",))
+    assert b"MainActivity" in adb("shell", "dumpsys", "activity", "activities", capture=True).split(b"topResumedActivity=")[-1][:500]
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
+    launch()
+    find(("Inicio",))
+    adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
+    adb("shell", "am", "force-stop", PACKAGE)
+    launch()
+    find(("Sin conexión",))
+    assert not any(node.get("text") in ("Ver ficha", "Estrenos recientes", "Continuar viendo") for node in ui_nodes())
+
+
+def verify_update():
+    start_guest()
+    tap("Perfil")
+    tap("Ajustes")
+    disable_analytics()
+    adb("shell", "am", "force-stop", PACKAGE)
+    adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+    launch()
+    find(("Tu próxima versión está lista",), timeout=90)
+    assert find(("Descargar APK",)).get("enabled") == "true"
+    installed = adb("shell", "dumpsys", "package", PACKAGE, capture=True).decode()
+    assert int(re.search(r"versionCode=(\d+)", installed).group(1)) < int(VERIFY_UPDATE_CODE)
+    screenshot("10-aviso-actualizacion-publica")
+    tap("Más tarde")
+    find(("Inicio",))
+    print("La APK instalada detectó la actualización global y mostró la descarga.")
 
 
 def verify():
@@ -197,6 +229,16 @@ def verify():
     find(("Reintentar",))
     screenshot("02-inicio")
 
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
+        "-d", "kaze://party/LOCAL", PACKAGE)
+    find(("Subtitulado",))
+    tap("Español latino")
+    find(("Este episodio aún no está disponible en español latino.",))
+    tap("Subtitulado")
+    screenshot("11-audio-sala-local")
+    launch()
+    find(("Inicio",))
+
     tap("Mis listas")
     tap("Descargas")
     find(("Aún no tienes descargas",))
@@ -206,8 +248,11 @@ def verify():
     screenshot("03-perfil-invitado")
     tap("Ajustes")
     find(("Notificaciones",))
+    assert not any(node.get("text") in ("Estadísticas anónimas", "Episodios nuevos", "Solo con Wi-Fi")
+                   for node in ui_nodes()), "Los controles de las secciones siguen duplicados"
     screenshot("04-ajustes")
     tap("Notificaciones")
+    find(("Episodios nuevos",))
     find(("Avisos apagados en Android",))
     tap("Activar")
     tap("Allow", "Permitir", "com.android.permissioncontroller:id/permission_allow_button",
@@ -228,7 +273,9 @@ def verify():
 
 
 try:
-    if VERIFY_LIVE:
+    if VERIFY_UPDATE_CODE:
+        verify_update()
+    elif VERIFY_LIVE:
         verify_live_paths()
     else:
         verify()

@@ -1,5 +1,7 @@
 package com.kaze.mobile.feature.settings
 
+import androidx.activity.compose.BackHandler
+
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -22,7 +24,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -45,7 +46,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -61,8 +62,6 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.heading
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -80,7 +79,6 @@ import com.kaze.mobile.core.designsystem.motion.staggeredReveal
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.notifications.NotificationAccessCard
-import kotlinx.coroutines.launch
 import kotlin.math.abs
 
 /**
@@ -101,41 +99,35 @@ fun SettingsScreen(
     val c = Kaze.colors
     var cacheCleared by remember { mutableStateOf(false) }
 
-    val listState = rememberLazyListState()
-    val scope = rememberCoroutineScope()
-    val reduced = Kaze.reducedMotion
+    var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
+    val selected = sectionName?.let(SettingsSection::valueOf)
+    val back = { if (selected == null) onBack() else sectionName = null }
+    BackHandler(enabled = selected != null, onBack = back)
     Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary)) {
-        KazeTopBar("Ajustes", onBack)
+        KazeTopBar(selected?.title ?: "Ajustes", back)
         LazyColumn(
-            state = listState,
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(20.dp),
-            contentPadding = PaddingValues(bottom = 64.dp),
+            contentPadding = PaddingValues(top = if (selected == null) 0.dp else 16.dp, bottom = 64.dp),
         ) {
-            item(key = "dashboard") {
+            if (selected == null) item(key = "dashboard") {
                 SettingsDashboard(
                     theme = prefs.effectiveTheme(androidx.compose.foundation.isSystemInDarkTheme()).label,
                     onAppearance = onAppearance,
-                    onSection = { section ->
-                        scope.launch {
-                            val index = section.ordinal + 1
-                            if (reduced) listState.scrollToItem(index) else listState.animateScrollToItem(index)
-                        }
-                    },
+                    onSection = { sectionName = it.name },
                 )
             }
 
-            item(key = SettingsSection.Account.name) {
-                SettingsGroup(SettingsSection.Account) {
-                    NavItem(Icons.Filled.Palette, "Apariencia", prefs.theme.label + if (prefs.followSystem) " · sigue al sistema" else "", onAppearance)
+            if (selected == SettingsSection.Account) item(key = SettingsSection.Account.name) {
+                SettingsGroup {
                     onAccount?.let { NavItem(Icons.Filled.AccountCircle, "Cuenta", "Sesión, contraseña y seguridad", it) }
                     onConnected?.let { NavItem(Icons.Filled.Link, "Cuentas vinculadas", "AniList", it) }
                     onPrivacy?.let { NavItem(Icons.Filled.PrivacyTip, "Privacidad", "Quién ve tu perfil y actividad", it) }
                 }
             }
 
-            item(key = SettingsSection.Playback.name) {
-                SettingsGroup(SettingsSection.Playback) {
+            if (selected == SettingsSection.Playback) item(key = SettingsSection.Playback.name) {
+                SettingsGroup {
                     SwitchItem("Siguiente episodio automático", "Con una cuenta atrás que puedes cancelar", prefs.autoNext, vm::setAutoNext)
                     SwitchItem("Saltar intro solo", "Cuando el episodio tiene marcas de intro", prefs.skipIntroAutomatically, vm::setSkipIntro)
                     SwitchItem("Modo cine", "Luz de colores alrededor del video", prefs.ambientMode, vm::setAmbientMode)
@@ -151,16 +143,16 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = SettingsSection.Downloads.name) {
-                SettingsGroup(SettingsSection.Downloads) {
+            if (selected == SettingsSection.Downloads) item(key = SettingsSection.Downloads.name) {
+                SettingsGroup {
                     SwitchItem("Solo con Wi-Fi", "No gasta tus datos móviles", prefs.downloadWifiOnly, vm::setDownloadWifiOnly)
                     ChoiceItem("Calidad de descarga", listOf(480 to "480p", 720 to "720p", 1080 to "1080p"), prefs.downloadQuality, vm::setDownloadQuality)
                     SwitchItem("Descarga inteligente", "Al terminar un episodio descargado, baja el siguiente y borra el que ya viste", prefs.smartDownloads, vm::setSmartDownloads)
                 }
             }
 
-            item(key = SettingsSection.Notifications.name) {
-                SettingsGroup(SettingsSection.Notifications) {
+            if (selected == SettingsSection.Notifications) item(key = SettingsSection.Notifications.name) {
+                SettingsGroup {
                     NotificationAccessCard(Modifier.padding(10.dp), showTest = true)
                     SwitchItem("Episodios nuevos", "Cuando sale un capítulo de lo que vas al día", prefs.notifyEpisodes, vm::setNotifyEpisodes)
                     SwitchItem("Amigos y respuestas", "Solicitudes, respuestas y reacciones", prefs.notifySocial, vm::setNotifySocial)
@@ -168,8 +160,8 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = SettingsSection.More.name) {
-                SettingsGroup(SettingsSection.More) {
+            if (selected == SettingsSection.More) item(key = SettingsSection.More.name) {
+                SettingsGroup {
                     SwitchItem("Logros", "Metas opcionales según lo que ves. Sin rachas ni presión.", prefs.gamificationEnabled, vm::setGamification, icon = Icons.Filled.EmojiEvents)
                     SwitchItem("Estadísticas anónimas", "Nos ayuda a saber qué se ve más para mejorar KAZE. Sin datos personales.", prefs.analyticsEnabled, vm::setAnalytics, icon = Icons.Filled.Insights)
                     Row(
@@ -186,7 +178,7 @@ fun SettingsScreen(
                 }
             }
 
-            item(key = "version") { SettingsVersion() }
+            if (selected == null) item(key = "version") { SettingsVersion() }
 
         }
     }
@@ -224,7 +216,7 @@ private fun SettingsDashboard(theme: String, onAppearance: () -> Unit, onSection
                     Text("Apariencia", style = Kaze.type.headline, color = c.text)
                     Text(theme, style = Kaze.type.label, color = c.textMuted)
                 }
-                KazeMascot(size = if (columns == 2) 124.dp else 80.dp, pose = MascotPose.Phone)
+                KazeMascot(size = if (columns == 2) 124.dp else 80.dp, pose = MascotPose.Cheer)
             }
             SettingsSection.entries.chunked(columns).forEach { row ->
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -362,13 +354,8 @@ private fun SettingsVersion() {
 
 /** Grupo de ajustes: título con icono y una tarjeta con sus filas separadas por líneas finas. */
 @Composable
-private fun SettingsGroup(section: SettingsSection, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     val c = Kaze.colors
-    Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(section.icon, null, tint = c.textMuted, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(section.title, style = Kaze.type.title, color = c.text, modifier = Modifier.semantics { heading() })
-    }
     Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().kazeGlass(Kaze.style.cardShape, c.secondary)) {
         content()
     }

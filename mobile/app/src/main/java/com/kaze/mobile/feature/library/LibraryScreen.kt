@@ -129,6 +129,8 @@ private enum class ListsTab(val key: String, val label: String) {
 @Composable
 fun LibraryScreen(
     initialTab: String?,
+    signedIn: Boolean,
+    onLogin: () -> Unit,
     columns: Int,
     onOpen: (animeId: Int) -> Unit,
     onOpenCollection: (Long) -> Unit,
@@ -154,8 +156,8 @@ fun LibraryScreen(
         Column(Modifier.fillMaxSize().imePadding()) {
             Row(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Mis listas", style = Kaze.type.display, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
-                if (pager.currentPage == 0) KazeIconButton(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) "Cerrar búsqueda" else "Buscar en tus animes", { searching = !searching; if (!searching) vm.setQuery("") })
-                Box {
+                if (signedIn && pager.currentPage == 0) KazeIconButton(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) "Cerrar búsqueda" else "Buscar en tus animes", { searching = !searching; if (!searching) vm.setQuery("") })
+                if (signedIn) Box {
                     KazeIconButton(Icons.Filled.MoreVert, "Más opciones", { menu = true })
                     DropdownMenu(menu, { menu = false }) {
                         DropdownMenuItem({ Text("ADN de tu anime") }, { menu = false; onDna() }, leadingIcon = { Icon(Icons.Filled.Biotech, null) })
@@ -169,7 +171,11 @@ fun LibraryScreen(
                 scope.launch { if (reduced) pager.scrollToPage(t.ordinal) else pager.animateScrollToPage(t.ordinal) }
             }
             HorizontalPager(pager, Modifier.weight(1f), beyondViewportPageCount = 0) { page ->
-                when (ListsTab.entries[page]) {
+                val tab = ListsTab.entries[page]
+                if (!signedIn && tab != ListsTab.DOWNLOADS) {
+                    MascotEmptyState("Tus listas en KAZE", "Inicia sesión para ver los animes que sigues, tus listas y tu historial.",
+                        action = "Iniciar sesión", onAction = onLogin)
+                } else when (tab) {
                     ListsTab.FOLLOWING -> FollowingTab(vm, searching, onOpen, onBrowse)
                     ListsTab.LISTS -> ListsTabContent(vm, onOpenCollection)
                     ListsTab.HISTORY -> HistoryTab(vm, columns, onBrowse)

@@ -219,6 +219,8 @@ class OruneiMediaProvider @Inject constructor(
                     )
                 )
             }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w("OruneiMediaProvider", "Error resolving streaming session: ${e.message}, falling back to demo", e)
             demoFallback.resolve(animeId, episode, animeTitle, preferredAudio)

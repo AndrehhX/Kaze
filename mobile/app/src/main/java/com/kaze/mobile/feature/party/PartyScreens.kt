@@ -225,7 +225,7 @@ fun WatchPartyRoomScreen(onBack: () -> Unit, vm: PartyRoomViewModel = hiltViewMo
 
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
                 KazeVideoSurface(vm.player, ui.videoAspect, FitMode.FIT, 1f, true, Modifier.fillMaxSize())
-                if (ui.buffering) KazeSpinner(Modifier.align(Alignment.Center).size(40.dp), color = Color.White)
+                if (ui.buffering || ui.switchingAudio != null) KazeSpinner(Modifier.align(Alignment.Center).size(40.dp), color = Color.White)
                 FloatingReactions(reactions, Modifier.fillMaxSize())
                 Pill(
                     when {
@@ -246,6 +246,15 @@ fun WatchPartyRoomScreen(onBack: () -> Unit, vm: PartyRoomViewModel = hiltViewMo
                     KazeIconButton(Icons.Filled.Forward10, "Forward 10 seconds for everyone", { vm.seekBy(10_000) })
                     KazeIconButton(Icons.Filled.SkipNext, "Siguiente episodio para todos", vm::nextEpisode)
                 } else Text("The host controls playback", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.padding(12.dp))
+            }
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PartyAudio.entries.forEach { audio ->
+                    KazeChip(audio.label, selected = (ui.switchingAudio ?: ui.audio) == audio, onClick = { vm.selectAudio(audio) })
+                }
+            }
+            ui.playbackError?.let {
+                Text(it, style = Kaze.type.bodySmall, color = c.warning,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
             }
             ui.source?.demoNotice?.let { Text(it, style = Kaze.type.overline, color = c.textMuted, modifier = Modifier.padding(horizontal = 16.dp), maxLines = 2) }
             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {

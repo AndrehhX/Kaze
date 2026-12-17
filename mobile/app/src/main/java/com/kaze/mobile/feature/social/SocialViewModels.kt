@@ -31,6 +31,7 @@ import com.kaze.mobile.domain.sync.SyncPlan
 import com.kaze.mobile.navigation.DiscussionRoute
 import com.kaze.mobile.navigation.UserProfileRoute
 import com.kaze.mobile.navigation.WriteReviewRoute
+import com.kaze.mobile.notifications.NotificationHelper
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -151,6 +152,7 @@ class NotificationsViewModel @Inject constructor(
     private val social: SocialRepository,
     realtime: RealtimeClient,
     auth: AuthRepository,
+    private val notifier: NotificationHelper,
 ) : ViewModel() {
     val items = MutableStateFlow(Remote<List<AppNotification>>())
     private var refreshJob: Job? = null
@@ -166,7 +168,9 @@ class NotificationsViewModel @Inject constructor(
                     listOf(PostgresSubscription("*", "notifications", "user_id=eq.$user")), presenceKey = null)
                 channel.connect()
                 try {
-                    channel.events.collect { if (it is RealtimeEvent.PostgresChange) refresh() }
+                    channel.events.collect {
+                        if (it == RealtimeEvent.Joined || it is RealtimeEvent.PostgresChange) refresh()
+                    }
                 } finally {
                     channel.close()
                 }
@@ -192,7 +196,10 @@ class NotificationsViewModel @Inject constructor(
         val account = social.activeAccountId ?: return@launch
         val result = social.markRead(n?.id)
         if (account != social.activeAccountId) return@launch
-        if (result is Outcome.Failure) items.update { it.copy(error = result.error) } else refresh()
+        if (result is Outcome.Failure) items.update { it.copy(error = result.error) } else {
+            notifier.clearSocial(n?.id)
+            refresh()
+        }
     }
 }
 

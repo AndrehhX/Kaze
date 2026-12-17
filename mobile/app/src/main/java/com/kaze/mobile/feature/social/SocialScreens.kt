@@ -55,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.kaze.mobile.core.common.KazeError
 import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.EmptyState
@@ -64,6 +65,9 @@ import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeCard
 import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
+import com.kaze.mobile.core.designsystem.components.KazeMascot
+import com.kaze.mobile.core.designsystem.components.MascotEmptyState
+import com.kaze.mobile.core.designsystem.components.MascotPose
 import com.kaze.mobile.core.designsystem.components.KazeSpinner
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
 import com.kaze.mobile.core.designsystem.components.SectionHeader
@@ -358,10 +362,10 @@ fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: 
         })
         NotificationAccessCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         if (!signedIn) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!configured) BackendNotConfiguredCard()
-                Text("Los avisos de episodios nuevos de los animes que sigues funcionan sin cuenta (Ajustes → Notificaciones). Las notificaciones sociales necesitan iniciar sesión.", style = Kaze.type.body, color = c.textMuted)
-                if (configured) KazeButton("Iniciar sesión", onLogin)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (!configured) Box(Modifier.padding(16.dp)) { BackendNotConfiguredCard() }
+                MascotEmptyState("Tu bandeja de KAZE", "Inicia sesión para recibir avisos de episodios, respuestas e invitaciones a salas.",
+                    action = "Iniciar sesión".takeIf { configured }, onAction = onLogin, pose = MascotPose.Phone)
             }
             return@Column
         }
@@ -372,7 +376,7 @@ fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: 
                 }
                 items.error?.let { error -> item { ErrorState(error.userMessage, onRetry = { vm.refresh() }) } }
                 if (!items.loading && items.error == null && items.data.orEmpty().isEmpty()) item {
-                    EmptyState("Estás al día", "Aquí verás solicitudes, respuestas e invitaciones a salas.", icon = Icons.Filled.Notifications)
+                    MascotEmptyState("Estás al día", "Aquí verás solicitudes, respuestas e invitaciones a salas.", pose = MascotPose.Phone)
                 }
                 items(items.data.orEmpty(), key = { it.id }) { n ->
                     Row(
@@ -385,7 +389,14 @@ fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: 
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Avatar(n.actor, 40)
+                        val avatar = n.actor?.avatarUrl?.takeIf { it.isNotBlank() }
+                        if (avatar == null) {
+                            KazeMascot(size = 44.dp, pose = MascotPose.Phone)
+                        } else {
+                            val fallback = androidx.compose.ui.res.painterResource(MascotPose.Phone.drawable)
+                            AsyncImage(avatar, null, Modifier.size(44.dp).clip(CircleShape),
+                                placeholder = fallback, error = fallback, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(n.title, style = Kaze.type.body, color = c.text)

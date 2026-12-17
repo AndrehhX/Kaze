@@ -81,6 +81,7 @@ fun KazeAppShell(
     nav: NavHostController,
     widthClass: WindowWidthSizeClass,
     startOnboarding: Boolean,
+    signedIn: Boolean,
     social: SocialShell,
     analytics: com.kaze.mobile.core.analytics.KazeAnalytics? = null,
     hideHomeBrandMark: Boolean = false,
@@ -158,12 +159,14 @@ fun KazeAppShell(
                                 onRoulette = { nav.navigate(RouletteRoute) },
                                 onSeasonal = { nav.navigate(SeasonalRoute()) },
                                 onSimilarity = { nav.navigate(SimilarityRoute(LIBRARY_SEED_FALLBACK)) },
-                                onDna = { nav.navigate(DnaRoute) },
+                                onDna = { if (signedIn) nav.navigate(DnaRoute) else nav.navigate(LoginRoute) },
                             )
                         }
                         screen<LibraryRoute>(deepLinks = listOf(navDeepLink<LibraryRoute>(basePath = "kaze://lists"))) { entry ->
                             LibraryScreen(
                                 initialTab = entry.toRoute<LibraryRoute>().tab,
+                                signedIn = signedIn,
+                                onLogin = { nav.navigate(LoginRoute) },
                                 columns = columns, onOpen = openId,
                                 onOpenCollection = { nav.navigate(CollectionRoute(it)) }, onDna = { nav.navigate(DnaRoute) },
                                 onSync = { nav.navigate(ConnectedAccountsRoute) },

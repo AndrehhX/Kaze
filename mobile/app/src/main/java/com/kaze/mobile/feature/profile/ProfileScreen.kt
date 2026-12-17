@@ -147,13 +147,18 @@ fun ProfileScreen(
     vm: ProfileViewModel = hiltViewModel(),
 ) {
     val prefs by vm.prefs.collectAsStateWithLifecycle()
-    val library by vm.library.collectAsStateWithLifecycle()
-    val dna by vm.dna.collectAsStateWithLifecycle()
-    val achievements by vm.achievements.collectAsStateWithLifecycle()
-    val activity by vm.activity.collectAsStateWithLifecycle()
+    val localLibrary by vm.library.collectAsStateWithLifecycle()
+    val localDna by vm.dna.collectAsStateWithLifecycle()
+    val localAchievements by vm.achievements.collectAsStateWithLifecycle()
+    val localActivity by vm.activity.collectAsStateWithLifecycle()
     val c = Kaze.colors
     val p = prefs ?: return
     val id = identity ?: ProfileIdentity(p.localDisplayName.ifBlank { "Invitado" }, null, p.localBio, null, null, p.profileTheme, isGuest = true)
+    val library = if (id.isGuest) emptyList() else localLibrary
+    val dna = localDna.takeUnless { id.isGuest }
+    val achievements = if (id.isGuest) emptyList() else localAchievements
+    val activity = if (id.isGuest) emptyList() else localActivity
+    val favoriteGenres = if (id.isGuest) emptySet() else p.favoriteGenres
     val favorites = remember(library) { library.orEmpty().filter { it.isFavorite } }
     val featured = remember(favorites, library) {
         favorites.firstOrNull { !it.bannerUrl.isNullOrBlank() }
@@ -187,14 +192,14 @@ fun ProfileScreen(
                 }
             }
             if (id.isGuest) item(key = "account-guest") { accountCard() }
-            item(key = "numbers") { ProfileNumbers(library, favorites.size, tint, onStats) }
+            if (!id.isGuest) item(key = "numbers") { ProfileNumbers(library, favorites.size, tint, onStats) }
             if (favorites.isNotEmpty()) {
                 item(key = "favs-h") { SectionHeader("Animes favoritos") }
                 item(key = "favs") {
                     FavoriteGallery(favorites, tint, onOpenAnime)
                 }
             }
-            if (p.gamificationEnabled || onFriends != null) item(key = "actions") {
+            if (!id.isGuest && (p.gamificationEnabled || onFriends != null)) item(key = "actions") {
                 ProfileLinks(
                     onFriends = onFriends,
                     onAchievements = onAchievements.takeIf { p.gamificationEnabled },
@@ -225,8 +230,8 @@ fun ProfileScreen(
             item(key = "genres-h") { SectionHeader("Géneros favoritos", subtitle = if (genres.isEmpty()) "De tus preferencias" else "De tu biblioteca") }
             item(key = "genres") {
                 FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (genres.map { it.first }.ifEmpty { p.favoriteGenres.toList() }).take(8).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) }
-                    if (genres.isEmpty() && p.favoriteGenres.isEmpty()) Text("Sin géneros aún.", style = Kaze.type.bodySmall, color = c.textMuted)
+                    (genres.map { it.first }.ifEmpty { favoriteGenres.toList() }).take(8).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) }
+                    if (genres.isEmpty() && favoriteGenres.isEmpty()) Text("Sin géneros aún.", style = Kaze.type.bodySmall, color = c.textMuted)
                 }
             }
             if (p.gamificationEnabled && achievements.any { it.unlockedAt != null }) {

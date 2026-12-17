@@ -7,6 +7,8 @@ import com.kaze.mobile.core.common.Outcome
 import com.kaze.mobile.core.datastore.UserPreferencesRepository
 import com.kaze.mobile.core.network.NetworkMonitor
 import com.kaze.mobile.data.anilist.AniListRepository
+import com.kaze.mobile.data.backend.AuthRepository
+import com.kaze.mobile.data.backend.AuthState
 import com.kaze.mobile.data.library.LibraryRepository
 import com.kaze.mobile.data.library.ProgressRepository
 import com.kaze.mobile.domain.model.Anime
@@ -25,6 +27,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
@@ -45,26 +48,33 @@ class HomeViewModel @Inject constructor(
     progress: ProgressRepository,
     prefsRepo: UserPreferencesRepository,
     network: NetworkMonitor,
+    auth: AuthRepository,
 ) : ViewModel() {
 
     private val refresh = MutableStateFlow(0)
 
-    val catalog: StateFlow<Loadable<HomeCatalog>> = refresh
-        .flatMapLatest { n -> anilist.home(forceRefresh = n > 0) }
+    val authState = auth.state
+    private val account = authState.map { (it as? AuthState.SignedIn)?.user?.id }.distinctUntilChanged()
+
+    val catalog: StateFlow<Loadable<HomeCatalog>> = combine(refresh, account, ::Pair)
+        .flatMapLatest { (n, user) -> anilist.home(forceRefresh = n > 0, useCache = user != null) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), Loadable(loading = true))
 
-    val continueWatching: StateFlow<List<WatchProgress>> = progress.continueWatching
-        .map { list -> list.filterNot { it.completed && it.fraction > 0.98f } }
+    val continueWatching: StateFlow<List<WatchProgress>> = combine(progress.continueWatching, account) { list, user ->
+        if (user == null) emptyList() else list.filterNot { it.completed && it.fraction > 0.98f }
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val libraryIds: StateFlow<Map<Int, LibraryEntry>> = library.entries
-        .map { l -> l.associateBy { it.animeId } }
+    val libraryIds: StateFlow<Map<Int, LibraryEntry>> = combine(library.entries, account) { entries, user ->
+        if (user == null) emptyMap() else entries.associateBy { it.animeId }
+    }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
 
     val isOnline = network.isOnline.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     /** "Recommended for you": explainable scoring over every candidate the home payload contains. */
-    val recommended: StateFlow<List<Recommended>?> = combine(catalog, library.entries, prefsRepo.prefs) { cat, lib, prefs ->
+    val recommended: StateFlow<List<Recommended>?> = combine(catalog, library.entries, prefsRepo.prefs, account) { cat, lib, prefs, user ->
+        if (user == null) return@combine null
         val data = cat.data ?: return@combine null
         val profile = RecommendationEngine.profile(lib, prefs.favoriteGenres)
         if (profile.isEmpty) return@combine emptyList()
@@ -81,11 +91,16 @@ class HomeViewModel @Inject constructor(
     init {
         // Personal rails only re-query AniList when the user's taste actually changes.
         viewModelScope.launch {
-            combine(library.entries, prefsRepo.prefs) { lib, prefs -> RecommendationEngine.profile(lib, prefs.favoriteGenres) to lib }
+            account.collectLatest { user ->
+                _favoriteGenre.value = null
+                _becauseYouLiked.value = null
+                if (user == null) return@collectLatest
+                combine(library.entries, prefsRepo.prefs) { lib, prefs -> RecommendationEngine.profile(lib, prefs.favoriteGenres) to lib }
                 .map { (profile, lib) -> Triple(profile.topGenres.firstOrNull(), profile.seedTitles.firstOrNull(), lib.map { it.animeId }.toSet()) }
                 .distinctUntilChanged { a, b -> a.first == b.first && a.second?.animeId == b.second?.animeId }
                 .debounce(300)
-                .collect { (genre, seed, owned) -> loadPersonal(genre, seed, owned) }
+                .collectLatest { (genre, seed, owned) -> loadPersonal(genre, seed, owned) }
+            }
         }
         // Retry automatically when connectivity returns.
         viewModelScope.launch {

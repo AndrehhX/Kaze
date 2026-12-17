@@ -1,5 +1,7 @@
 package com.kaze.mobile.feature.home
 
+import com.kaze.mobile.data.backend.AuthState
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
@@ -116,6 +118,8 @@ fun HomeScreen(
     onBrandPositioned: ((Rect) -> Unit)? = null,
 ) {
     val catalog by vm.catalog.collectAsStateWithLifecycle()
+    val auth by vm.authState.collectAsStateWithLifecycle()
+    val signedIn = auth is AuthState.SignedIn
     val cont by vm.continueWatching.collectAsStateWithLifecycle()
     val library by vm.libraryIds.collectAsStateWithLifecycle()
     val recommended by vm.recommended.collectAsStateWithLifecycle()
@@ -123,7 +127,7 @@ fun HomeScreen(
     val because by vm.becauseYouLiked.collectAsStateWithLifecycle()
     val online by vm.isOnline.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val data = catalog.data
+    val data = catalog.data?.takeUnless { !signedIn && it.fromCache }
     val error = catalog.error
     val showCatalog = data != null || error == null
     val listState = rememberLazyListState()
@@ -140,13 +144,9 @@ fun HomeScreen(
                 if (data != null && data.trending.isNotEmpty()) {
                     HeroCarousel(
                         items = data.trending.take(6),
-                        inLibrary = { library.containsKey(it) },
+                        inLibrary = { signedIn && library.containsKey(it) },
                         onOpen = { onOpenAnime(it, "hero-${it.id}") },
-                        onWatch = { a ->
-                            val resume = cont.firstOrNull { it.animeId == a.id }
-                            PlayerLauncher.launch(context, PlaybackRequest(a.id, resume?.episode ?: 1, a.displayTitle, a.coverUrl, a.bannerUrl, a.episodes))
-                        },
-                        onToggleList = vm::toggleInList,
+                        onToggleList = if (signedIn) vm::toggleInList else null,
                         onTrailer = { a -> a.trailer?.url?.let(context::openExternalUrl) },
                         scrollOffset = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 2000 },
                         modifier = Modifier.fillMaxWidth().height(heroHeight),
@@ -165,7 +165,7 @@ fun HomeScreen(
                 }
             }
 
-            if (cont.isNotEmpty()) {
+            if (signedIn && cont.isNotEmpty()) {
                 item(key = "continue-h") { SectionHeader("Continuar viendo", subtitle = "Sigue donde lo dejaste", index = 1) }
                 item(key = "continue") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -185,7 +185,7 @@ fun HomeScreen(
                 onOpenAnime, subtitle = "Lo más visto de la semana", index = 2, onSeeAll = { onSeeAll(null) })
             if (showCatalog) animeRail("season", "Populares de la temporada", data?.popularSeason, onOpenAnime, index = 3, onSeeAll = onSeasonal)
 
-            recommended?.let { recs ->
+            recommended?.takeIf { signedIn }?.let { recs ->
                 if (recs.isNotEmpty()) animeRail(
                     "foryou", "Recomendado para ti", recs.map { it.anime }, onOpenAnime,
                     subtitle = recs.first().reason, index = 4,
@@ -209,9 +209,9 @@ fun HomeScreen(
                 animeRail("upcoming", "Próximos estrenos", data?.upcoming, onOpenAnime, subtitle = "Próxima temporada", index = 8,
                     captionFor = { it.seasonLabel ?: "Próximamente" })
             }
-            favGenre?.let { animeRail("genre", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 9, onSeeAll = { onSeeAll(it.title.removePrefix("Because you love ")) }) }
-            item(key = "friends") { friendsSection() }
-            because?.let { animeRail("because", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 11) }
+            favGenre?.takeIf { signedIn }?.let { animeRail("genre", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 9, onSeeAll = { onSeeAll(it.title.removePrefix("Because you love ")) }) }
+            if (signedIn) item(key = "friends") { friendsSection() }
+            because?.takeIf { signedIn }?.let { animeRail("because", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 11) }
             if (showCatalog) animeRail("favs", "Favoritos de la comunidad", data?.communityFavorites, onOpenAnime, subtitle = "Los más favoritos de todos los tiempos", index = 12)
             if (data != null) item(key = "attribution") {
                 Text(
@@ -287,8 +287,7 @@ private fun HeroCarousel(
     items: List<Anime>,
     inLibrary: (Int) -> Boolean,
     onOpen: (Anime) -> Unit,
-    onWatch: (Anime) -> Unit,
-    onToggleList: (Anime) -> Unit,
+    onToggleList: ((Anime) -> Unit)?,
     onTrailer: (Anime) -> Unit,
     scrollOffset: () -> Int,
     modifier: Modifier = Modifier,
@@ -380,9 +379,11 @@ private fun HeroCarousel(
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                KazeButton("Ver", { onWatch(current) }, icon = Icons.Filled.PlayArrow, modifier = Modifier.weight(1f))
-                val listed = inLibrary(current.id)
-                KazeButton(if (listed) "En mi lista" else "Mi lista", { onToggleList(current) }, icon = if (listed) Icons.Filled.Check else Icons.Filled.Add, kind = KazeButtonKind.Secondary)
+                KazeButton("Ver ficha", { onOpen(current) }, icon = Icons.Filled.PlayArrow, modifier = Modifier.weight(1f))
+                if (onToggleList != null) {
+                    val listed = inLibrary(current.id)
+                    KazeButton(if (listed) "En mi lista" else "Mi lista", { onToggleList(current) }, icon = if (listed) Icons.Filled.Check else Icons.Filled.Add, kind = KazeButtonKind.Secondary)
+                }
                 if (current.trailer?.url != null) KazeIconButton(Icons.Filled.Theaters, "Ver tráiler", { onTrailer(current) }, background = c.surfaceHigh)
             }
             Spacer(Modifier.height(14.dp))

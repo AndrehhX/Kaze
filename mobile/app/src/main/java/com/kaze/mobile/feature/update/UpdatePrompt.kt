@@ -2,6 +2,7 @@ package com.kaze.mobile.feature.update
 
 import android.content.Intent
 import android.net.Uri
+import android.os.SystemClock
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -39,6 +40,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.kaze.mobile.BuildConfig
@@ -48,9 +50,13 @@ import com.kaze.mobile.core.designsystem.components.KazeWindMark
 import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.theme.Kaze
+import com.kaze.mobile.core.network.NetworkMonitor
 import com.kaze.mobile.data.anilist.await
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -75,27 +81,56 @@ data class AppVersionInfo(
     val notes: String = "",
     /** Versiones por debajo de este número no pueden seguir usándose: el aviso no se puede cerrar. */
     val minVersionCode: Int = 0,
-)
+) {
+    fun isPending(installed: Int, deferred: Int?) =
+        versionCode > installed && (versionCode != deferred || minVersionCode > installed)
+}
 
 @HiltViewModel
-class UpdateViewModel @Inject constructor(private val http: OkHttpClient, private val json: Json) : ViewModel() {
+class UpdateViewModel @Inject constructor(
+    private val http: OkHttpClient,
+    private val json: Json,
+    private val network: NetworkMonitor,
+) : ViewModel() {
     private val _available = MutableStateFlow<AppVersionInfo?>(null)
     val available: StateFlow<AppVersionInfo?> = _available.asStateFlow()
 
+    private var check: Job? = null
+    private var checkedAt: Long? = null
+    private var deferred: Int? = null
+
     init {
-        viewModelScope.launch {
-            val info = runCatching {
+        viewModelScope.launch { network.isOnline.filter { it }.collect { refresh(force = true) } }
+    }
+
+    fun refresh(force: Boolean = false) {
+        if (check?.isActive == true || !network.isOnlineNow()) return
+        if (!force && checkedAt?.let { SystemClock.elapsedRealtime() - it < 60_000 } == true) return
+        check = viewModelScope.launch {
+            val info = try {
                 withContext(Dispatchers.IO) {
                     // El parámetro `t` evita la caché de Cloudflare (que guarda este archivo varias horas).
                     val req = Request.Builder().url("$VERSION_URL?t=${System.currentTimeMillis() / 60_000}").cacheControl(CacheControl.FORCE_NETWORK).build()
-                    http.newCall(req).await().use { res -> if (res.isSuccessful) json.decodeFromString(AppVersionInfo.serializer(), res.body!!.string()) else null }
+                    http.newCall(req).await().use { res ->
+                        res.body?.takeIf { res.isSuccessful }?.let { json.decodeFromString(AppVersionInfo.serializer(), it.string()) }
+                    }
                 }
-            }.getOrNull()
-            if (info != null && info.versionCode > BuildConfig.VERSION_CODE) _available.value = info
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                null
+            }
+            if (info != null) {
+                checkedAt = SystemClock.elapsedRealtime()
+                _available.value = info.takeIf { it.isPending(BuildConfig.VERSION_CODE, deferred) }
+            }
         }
     }
 
-    fun dismiss() { _available.value = null }
+    fun dismiss() {
+        deferred = _available.value?.versionCode
+        _available.value = null
+    }
 
     companion object { const val VERSION_URL = "https://www.orunei.sbs/app-version.json" }
 }
@@ -103,6 +138,10 @@ class UpdateViewModel @Inject constructor(private val http: OkHttpClient, privat
 /** Aviso al abrir la app cuando hay una versión más nueva publicada en la web. */
 @Composable
 fun UpdatePrompt(ready: Boolean, vm: UpdateViewModel = hiltViewModel()) {
+    LifecycleResumeEffect(vm) {
+        vm.refresh()
+        onPauseOrDispose {}
+    }
     val info by vm.available.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val reduced = Kaze.reducedMotion

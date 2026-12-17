@@ -20,6 +20,7 @@ import com.kaze.mobile.core.designsystem.theme.Kaze
 enum class MascotPose(val drawable: Int) {
     Seated(R.drawable.kaze_chibi_seated),
     Phone(R.drawable.kaze_chibi_phone),
+    Cheer(R.drawable.kaze_chibi_cheer),
     Error(R.drawable.kaze_chibi_error),
 }
 
@@ -33,14 +34,21 @@ fun KazeMascot(modifier: Modifier = Modifier, size: Dp = 112.dp, pose: MascotPos
 }
 
 @Composable
-fun MascotEmptyState(title: String, message: String, modifier: Modifier = Modifier, action: String? = null, onAction: (() -> Unit)? = null) {
+fun MascotEmptyState(
+    title: String,
+    message: String,
+    modifier: Modifier = Modifier,
+    action: String? = null,
+    onAction: (() -> Unit)? = null,
+    pose: MascotPose = MascotPose.Seated,
+) {
     val c = Kaze.colors
     Column(
         modifier.fillMaxWidth().padding(horizontal = 32.dp, vertical = 28.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        KazeMascot(size = 148.dp)
+        KazeMascot(size = 148.dp, pose = pose)
         Text(title, style = Kaze.type.title, color = c.text, textAlign = TextAlign.Center)
         Text(message, style = Kaze.type.body, color = c.textMuted, textAlign = TextAlign.Center)
         if (action != null && onAction != null) KazeButton(action, onAction, Modifier.padding(top = 8.dp).fillMaxWidth())

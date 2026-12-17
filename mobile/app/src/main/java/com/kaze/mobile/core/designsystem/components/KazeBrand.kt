@@ -9,22 +9,19 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
@@ -70,49 +67,33 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                     center = origin, radius = radius,
                 )
                 onDrawBehind {
-                    val fade = 1f - reveal(progress.value, 0.56f, 0.98f)
+                    val motion = progress.value
+                    val fade = 1f - reveal(motion, 0.55f, 0.94f)
                     drawRect(Color(0xFF080810), alpha = fade)
-                    drawCircle(glow, radius = radius, alpha = fade * reveal(progress.value, 0f, 0.25f))
+                    drawCircle(glow, radius = radius, alpha = fade * reveal(motion, 0f, 0.24f))
+                    val ripple = reveal(motion, 0.10f, 0.58f)
+                    if (ripple in 0.001f..0.999f) drawCircle(
+                        Color(0xFFA86AF3), radius = lerp(55.dp.toPx(), 115.dp.toPx(), ripple),
+                        center = origin, alpha = 0.36f * sin(ripple * PI.toFloat()),
+                        style = Stroke(1.1.dp.toPx()),
+                    )
                 }
             },
         )
         Image(
             painterResource(R.drawable.kaze_chibi_intro),
             contentDescription = null,
-            modifier = Modifier.size(152.dp)
+            modifier = Modifier.size(186.dp)
                 .graphicsLayer {
                     val motion = progress.value
                     val sway = sin(reveal(motion, 0.06f, 0.35f) * PI.toFloat())
                     val gather = reveal(motion, 0.45f, 0.70f)
                     rotationZ = -2f * sway
                     translationY = -3.dp.toPx() * sway
-                    scaleX = lerp(0.89f + 0.11f * reveal(motion, 0f, 0.22f), 0.55f, gather)
+                    scaleX = lerp(0.91f + 0.09f * reveal(motion, 0f, 0.22f), 0.77f, gather)
                     scaleY = scaleX
                     alpha = reveal(motion, 0f, 0.15f) * (1f - reveal(motion, 0.45f, 0.70f))
-                }
-                .clip(CircleShape)
-                .drawWithCache {
-                    val mask = Path()
-                    onDrawWithContent {
-                        val gather = reveal(progress.value, 0.47f, 0.73f)
-                        if (gather == 0f) {
-                            drawContent()
-                        } else {
-                            mask.reset()
-                            val bandHalf = size.width * lerp(0.50f, 0.032f, gather)
-                            for (i in -1..1) {
-                                val x = size.width * (0.50f + i * 0.19f)
-                                val tilt = size.width * 0.29f
-                                mask.moveTo(x + tilt - bandHalf, 0f)
-                                mask.lineTo(x + tilt + bandHalf, 0f)
-                                mask.lineTo(x - tilt + bandHalf, size.height)
-                                mask.lineTo(x - tilt - bandHalf, size.height)
-                                mask.close()
-                            }
-                            clipPath(mask) { this@onDrawWithContent.drawContent() }
-                        }
-                    }
-                }.graphicsLayer { scaleX = 1.17f; scaleY = 1.17f },
+                },
         )
         val sceneWidth = maxWidth
         val sceneHeight = maxHeight
@@ -128,7 +109,7 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                     translationX = (target.center.x - sceneWidth.toPx() / 2f) * travel
                     translationY = (target.center.y - sceneHeight.toPx() / 2f) * travel
                 }
-                alpha = reveal(motion, 0.50f, 0.69f) * (if (target == null) 1f - travel else 1f)
+                alpha = reveal(motion, 0.53f, 0.72f) * (if (target == null) 1f - travel else 1f)
             },
         )
     }

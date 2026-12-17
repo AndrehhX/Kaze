@@ -40,12 +40,12 @@ class AniListRepository @Inject constructor(
     private val homeTtlMs = 15 * 60_000L
     private val detailTtlMs = 6 * 60 * 60_000L
 
-    fun home(forceRefresh: Boolean = false): Flow<Loadable<HomeCatalog>> = flow {
+    fun home(forceRefresh: Boolean = false, useCache: Boolean = true): Flow<Loadable<HomeCatalog>> = flow {
         val today = LocalDate.now(ZoneId.systemDefault())
         val (season, year) = AnimeSeason.current(today.monthValue, today.year)
         val (nextSeason, nextYear) = season.next(year)
         val key = "home:$season:$year"
-        val cached = cache.get(key)
+        val cached = if (useCache) cache.get(key) else null
         val cachedHome = cached?.let { runCatching { mapHome(client.decode(it.json.toJson(), HomeData.serializer()), it.fetchedAt, true) }.getOrNull() }
         if (cachedHome != null) {
             val fresh = clock.nowMillis() - cached.fetchedAt < homeTtlMs

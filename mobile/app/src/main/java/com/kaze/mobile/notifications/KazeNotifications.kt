@@ -23,6 +23,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import androidx.work.workDataOf
 import com.kaze.mobile.MainActivity
 import com.kaze.mobile.R
 import com.kaze.mobile.core.common.Outcome
@@ -31,8 +32,6 @@ import com.kaze.mobile.data.anilist.AniListRepository
 import com.kaze.mobile.data.backend.SocialRepository
 import com.kaze.mobile.data.library.LibraryRepository
 import com.kaze.mobile.domain.model.LibraryStatus
-import com.kaze.mobile.feature.player.PlaybackRequest
-import com.kaze.mobile.feature.player.PlayerLauncher
 import coil3.SingletonImageLoader
 import coil3.request.ImageRequest
 import coil3.request.SuccessResult
@@ -42,6 +41,7 @@ import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.time.Instant
@@ -93,6 +93,13 @@ class NotificationHelper @Inject constructor(@ApplicationContext private val con
     fun isChannelEnabled(channel: KazeChannel): Boolean =
         context.getSystemService(NotificationManager::class.java)?.getNotificationChannel(channel.id)?.importance !=
             NotificationManager.IMPORTANCE_NONE
+
+    fun clearSocial(id: String?) {
+        val manager = context.getSystemService(NotificationManager::class.java) ?: return
+        val socialTags = setOf(KazeChannel.SOCIAL.id, KazeChannel.PARTIES.id)
+        manager.activeNotifications.filter { it.tag in socialTags && (id == null || it.id == id.hashCode()) }
+            .forEach { manager.cancel(it.tag, it.id) }
+    }
 }
 
 /**
@@ -116,16 +123,16 @@ class KazeRefreshWorker @AssistedInject constructor(
         if (!notifier.canPost()) return@withLock Result.success()
         val p = prefs.prefs.first()
         val store = applicationContext.getSharedPreferences("kaze_worker", Context.MODE_PRIVATE)
-        val nowSec = System.currentTimeMillis() / 1000
-        val legacy = store.getLong("last_check", nowSec - 3600)
-        val episodeSince = store.getLong("episodes_checked", legacy).coerceIn(nowSec - 2 * 86_400, nowSec)
+        val now = System.currentTimeMillis()
+        val nowSec = now / 1000
         var retry = false
 
         val account = social.activeAccountId
         if (account != null && (p.notifySocial || p.notifyParties)) {
-            val key = "social_checked_$account"
-            val since = Instant.ofEpochSecond(store.getLong(key, nowSec - 86_400).coerceIn(nowSec - 2 * 86_400, nowSec))
-            val until = Instant.ofEpochSecond(nowSec)
+            val key = "social_checkpoint_$account"
+            val legacy = store.getLong("social_checked_$account", nowSec - 86_400) * 1000
+            val since = Instant.ofEpochMilli(store.getLong(key, legacy).coerceIn(now - 2 * 86_400_000L, now))
+            val until = Instant.ofEpochMilli(now)
             when (val result = social.unreadSince(since.toString(), until.toString())) {
                 is Outcome.Success -> if (account == social.activeAccountId) {
                     result.value.forEach { n ->
@@ -133,49 +140,62 @@ class KazeRefreshWorker @AssistedInject constructor(
                         if ((isParty && p.notifyParties) || (!isParty && p.notifySocial)) {
                             val room = n.destination?.takeIf { it.startsWith("party:") }?.substringAfter(':')
                             val link = if (room != null) "kaze://party/${Uri.encode(room)}" else "kaze://notifications"
-                            notifier.post(if (isParty) KazeChannel.PARTIES else KazeChannel.SOCIAL, n.id.hashCode(),
-                                n.title, n.body.ifBlank { "Abre tu bandeja de KAZE." }, link)
+                            val channel = if (isParty) KazeChannel.PARTIES else KazeChannel.SOCIAL
+                            if (notifier.isChannelEnabled(channel)) {
+                                val posted = notifier.post(channel, n.id.hashCode(),
+                                    n.title, n.body.ifBlank { "Abre tu bandeja de KAZE." }, link)
+                                retry = retry || !posted
+                            }
                         }
                     }
-                    store.edit().putLong(key, nowSec).apply()
+                    if (!retry) store.edit().putLong(key, now).apply()
                 }
                 is Outcome.Failure -> retry = true
             }
         }
 
-        if (p.notifyEpisodes) {
+        if (p.notifyEpisodes && account != null && !inputData.getBoolean(SOCIAL_ONLY, false)) {
+            val key = "episodes_checked_$account"
+            val legacy = store.getLong("episodes_checked", store.getLong("last_check", nowSec - 3600))
+            val episodeSince = store.getLong(key, legacy).coerceIn(nowSec - 2 * 86_400, nowSec)
             // Lo que estás viendo (la app lo agrega sola a "Viendo" al terminar un episodio).
             val watching = library.snapshot().filter { it.status == LibraryStatus.WATCHING || it.status == LibraryStatus.REWATCHING }
             val progressById = watching.associate { it.animeId to it.progress }
             // Margen para que el episodio ya esté en el servidor cuando llegue el aviso.
             val r = anilist.airingFor(watching.map { it.animeId }, episodeSince - SOURCE_DELAY_SEC, nowSec - SOURCE_DELAY_SEC)
-            if (r is Outcome.Success) {
+            if (r is Outcome.Success && account == social.activeAccountId) {
                 r.value
                 // Solo si vas al día (viste el anterior): como Crunchyroll, "ya salió el siguiente".
                 .filter { slot -> progressById[slot.anime.id] == slot.episode - 1 }
                 .forEach { slot ->
                     val a = slot.anime
-                    val target = PlayerLauncher.intentFor(applicationContext, PlaybackRequest(a.id, slot.episode, a.displayTitle, a.coverUrl, a.bannerUrl, a.episodes))
+                    val image = cover(a.coverUrl)
+                    if (account != social.activeAccountId) return@withLock Result.success()
                     notifier.post(
                         KazeChannel.EPISODES, a.id * 1000 + slot.episode,
                         "Nuevo episodio · ${a.displayTitle}",
                         "Episodio ${slot.episode} emitido según el calendario de AniList.",
-                        "kaze://anime/${a.id}", target, cover(a.coverUrl),
+                        "kaze://anime/${a.id}", largeIcon = image,
                     )
                 }
-                store.edit().putLong("episodes_checked", nowSec).apply()
-            } else retry = true
+                store.edit().putLong(key, nowSec).apply()
+            } else if (r is Outcome.Failure) retry = true
         }
         if (retry) Result.retry() else Result.success()
     }
 
-    private suspend fun cover(url: String?): Bitmap? = if (url == null) null else runCatching {
+    private suspend fun cover(url: String?): Bitmap? = if (url == null) null else try {
         val req = ImageRequest.Builder(applicationContext).data(url).size(256).allowHardware(false).build()
         (SingletonImageLoader.get(applicationContext).execute(req) as? SuccessResult)?.image?.toBitmap()
-    }.getOrNull()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
+    }
 
     companion object {
         private const val SOURCE_DELAY_SEC = 20 * 60L
+        private const val SOCIAL_ONLY = "social_only"
         private val refreshLock = Mutex()
         private val network = Constraints.Builder().setRequiredNetworkType(NetworkType.CONNECTED).build()
 
@@ -184,6 +204,12 @@ class KazeRefreshWorker @AssistedInject constructor(
                 .setConstraints(network)
                 .build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork("kaze-refresh", ExistingPeriodicWorkPolicy.UPDATE, req)
+        }
+
+        fun requestSocialRefresh(context: Context) {
+            val request = OneTimeWorkRequestBuilder<KazeRefreshWorker>().setConstraints(network)
+                .setInitialDelay(1, TimeUnit.SECONDS).setInputData(workDataOf(SOCIAL_ONLY to true)).build()
+            WorkManager.getInstance(context).enqueueUniqueWork("kaze-refresh-social", ExistingWorkPolicy.APPEND_OR_REPLACE, request)
         }
 
         fun requestRefresh(context: Context, force: Boolean = false) {

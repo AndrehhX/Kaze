@@ -1,5 +1,4 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- El aro ocupa unos 70 dp de los 72 dp visibles en la máscara circular. -->
 <inset xmlns:android="http://schemas.android.com/apk/res/android"
     android:drawable="@drawable/kaze_chibi_intro"
-    android:inset="12dp" />
+    android:inset="10dp" />

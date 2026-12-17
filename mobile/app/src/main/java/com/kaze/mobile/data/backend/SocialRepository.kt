@@ -331,11 +331,17 @@ class SocialRepository @Inject constructor(private val sb: SupabaseClient) {
     }
 
     suspend fun unreadSince(isoTime: String, through: String): Outcome<List<AppNotification>> = outcomeOf {
-        sb.select("notifications", "user_id=eq.$me&read_at=is.null&created_at=gt.${enc(isoTime)}&created_at=lte.${enc(through)}&select=$notificationSelect&order=created_at.asc&limit=100", ListSerializer(AppNotification.serializer()))
+        val query = "user_id=eq.$me&read_at=is.null&created_at=gt.${enc(isoTime)}&created_at=lte.${enc(through)}&select=$notificationSelect&order=created_at.asc,id.asc"
+        val all = mutableListOf<AppNotification>()
+        do {
+            val page = sb.select("notifications", "$query&limit=100&offset=${all.size}", ListSerializer(AppNotification.serializer()))
+            all += page
+        } while (page.size == 100)
+        all
     }
 
     suspend fun markRead(id: String?) = outcomeOf {
-        val filter = if (id == null) "user_id=eq.$me&read_at=is.null" else "id=eq.${enc(id)}"
+        val filter = "user_id=eq.$me&read_at=is.null" + if (id == null) "" else "&id=eq.${enc(id)}"
         sb.update("notifications", filter, mapOf("read_at" to java.time.Instant.now().toString()).toJsonBody()); Unit
     }
 
