@@ -209,14 +209,18 @@ def verify_live_paths():
 
 
 def verify_update():
+    banner = "Tu próxima versión está lista"
     start_guest()
-    tap("Perfil")
-    tap("Ajustes")
-    disable_analytics()
-    adb("shell", "am", "force-stop", PACKAGE)
-    adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
-    launch()
-    find(("Tu próxima versión está lista",), timeout=90)
+    if find((banner,), timeout=4, required=False) is None:
+        tap("Perfil")
+        settings = find(("Ajustes", banner))
+        if settings.get("text") != banner:
+            tap_node(settings)
+            disable_analytics()
+            adb("shell", "am", "force-stop", PACKAGE)
+            adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+            launch()
+    find((banner,), timeout=90)
     assert find(("Descargar APK",)).get("enabled") == "true"
     installed = adb("shell", "dumpsys", "package", PACKAGE, capture=True).decode()
     assert int(re.search(r"versionCode=(\d+)", installed).group(1)) < int(VERIFY_UPDATE_CODE)
