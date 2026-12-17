@@ -20,16 +20,28 @@ const CHECKS = [
   { key: "web", label: "Web www.orunei.sbs", url: "https://www.orunei.sbs/robots.txt" },
   { key: "home", label: "Portada de la web", url: "https://www.orunei.sbs/", expect: "KAZE" },
   { key: "resolver", label: "Resolver de video", url: "https://resolver.orunei.sbs/health" },
-  { key: "stream_worker", label: "Worker de video (muestra HLS)", url: sampleWorkerManifest.toString(), expect: "#EXTM3U", hls: true, segmentHost: "orunei-stream.thealex230820.workers.dev" },
+  { key: "stream_worker", label: "Worker de video (muestra HLS)", url: sampleWorkerManifest.toString(), expect: "#EXTM3U", hls: true, segmentHost: "orunei-stream.thealex230820.workers.dev", serviceBinding: "STREAM_WORKER" },
   { key: "stream_gcore", label: "Gcore CDN (muestra HLS)", url: `https://orunei-hls-pilot-261205.gcorecdn.com${new URL(sampleHlsManifest).pathname}`, expect: "#EXTM3U", hls: true, segmentHost: "orunei-hls-pilot-261205.gcorecdn.com" },
 ];
 
-export async function probe(check) {
+async function fetchCheck(url, check, env, init) {
+  const service = check.serviceBinding && env?.[check.serviceBinding];
+  if (!service) return fetch(url, init);
+
+  const request = new Request(url, {
+    method: init.method || "GET",
+    headers: init.headers,
+    signal: init.signal,
+  });
+  return service.fetch(request);
+}
+
+export async function probe(check, env = {}) {
   const started = Date.now();
   try {
     const u = new URL(check.url);
     u.searchParams.set("_m", String(started));
-    const res = await fetch(u, {
+    const res = await fetchCheck(u, check, env, {
       headers: { "user-agent": "orunei-monitor/1.0" },
       cf: { cacheTtl: 0, cacheEverything: false },
       signal: AbortSignal.timeout(15000),
@@ -62,7 +74,7 @@ export async function probe(check) {
       }
 
       const segmentStarted = Date.now();
-      const segmentResponse = await fetch(segmentUrl, {
+      const segmentResponse = await fetchCheck(segmentUrl, check, env, {
         headers: { "user-agent": "orunei-monitor/1.0", range: "bytes=0-1023" },
         cf: { cacheTtl: 0, cacheEverything: false },
         signal: AbortSignal.timeout(15000),
@@ -99,7 +111,7 @@ async function notify(env, color, title, text) {
 }
 
 async function run(env) {
-  const results = await Promise.all(CHECKS.map(async (c) => ({ c, r: await probe(c) })));
+  const results = await Promise.all(CHECKS.map(async (c) => ({ c, r: await probe(c, env) })));
   for (const { c, r } of results) {
     const prev = JSON.parse((await env.STATE.get(c.key)) || '{"fails":0,"down":false}');
     if (r.ok) {
