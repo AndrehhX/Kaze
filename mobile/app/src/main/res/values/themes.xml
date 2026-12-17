@@ -1,5 +1,6 @@
 <resources>
     <color name="kaze_splash">#080810</color>
+    <color name="kaze_chibi_icon_background">#072336</color>
 
     <style name="Theme.Kaze" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/kaze_splash</item>
