@@ -213,6 +213,38 @@ jobs:
             'select(.versionCode == $code) | .url | select(. == ("https://www.orunei.sbs/kaze.apk?v=" + ($code|tostring)))' global.json)
           curl -fsSL --retry 3 -A "$AGENT" "$URL" -o "$RUNNER_TEMP/kaze-public.apk"
           printf '%s  %s\n' "$APP_DIGEST" "$RUNNER_TEMP/kaze-public.apk" | sha256sum -c
+      - name: Sincronizar la versión con PanBot en Azure
+        run: |
+          set -euo pipefail
+          APP_VERSION_B64=$(base64 -w0 global.json)
+          SCRIPT=$(cat <<EOF
+          set -eu
+          APP_CODE='$APP_CODE' APP_VERSION_B64='$APP_VERSION_B64' python3 - <<'PY'
+          import base64, json, os, pwd, tempfile
+
+          code = int(os.environ['APP_CODE'])
+          data = base64.b64decode(os.environ['APP_VERSION_B64'], validate=True)
+          manifest = json.loads(data)
+          if manifest.get('versionCode') != code:
+              raise SystemExit('El versionCode del manifiesto no coincide')
+          path = '/opt/panbot/app-version.json'
+          fd, temporary = tempfile.mkstemp(prefix='.app-version-', dir='/opt/panbot')
+          with os.fdopen(fd, 'wb') as target:
+              target.write(data)
+              target.flush()
+              os.fsync(target.fileno())
+          owner = pwd.getpwnam('panbot')
+          os.chown(temporary, owner.pw_uid, owner.pw_gid)
+          os.chmod(temporary, 0o600)
+          os.replace(temporary, path)
+          print(f'PanBot app-version actualizado: {code}')
+          PY
+          EOF
+          )
+          OUTPUT=$(az vm run-command invoke --resource-group rg-panbot --name panbot-vm \
+            --command-id RunShellScript --scripts "$SCRIPT" --query 'value[].message' -o tsv)
+          printf '%s\n' "$OUTPUT"
+          grep -F "PanBot app-version actualizado: $APP_CODE" <<< "$OUTPUT"
 
   verify:
     if: ${{ !cancelled() && inputs.verify && !inputs.deploy && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.reuse_run != '')) }}

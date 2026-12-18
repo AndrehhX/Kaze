@@ -1,0 +1,65 @@
+name: Sync APK version with PanBot
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - name: Iniciar sesión en Azure
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: Leer la versión APK publicada
+        id: version
+        run: |
+          set -euo pipefail
+          curl -fsS --retry 3 "https://www.orunei.sbs/app-version.json?t=$(date +%s)" -o app-version.json
+          CODE=$(jq -er '.versionCode | select(type == "number")' app-version.json)
+          jq -e --argjson code "$CODE" \
+            'select(.url == ("https://www.orunei.sbs/kaze.apk?v=" + ($code | tostring)))' \
+            app-version.json >/dev/null
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "manifest=$(base64 -w0 app-version.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Sincronizar el manifiesto con PanBot
+        env:
+          APP_CODE: ${{ steps.version.outputs.code }}
+          APP_VERSION_B64: ${{ steps.version.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          SCRIPT=$(cat <<EOF
+          set -eu
+          APP_CODE='$APP_CODE' APP_VERSION_B64='$APP_VERSION_B64' python3 - <<'PY'
+          import base64, json, os, pwd, tempfile
+
+          code = int(os.environ['APP_CODE'])
+          data = base64.b64decode(os.environ['APP_VERSION_B64'], validate=True)
+          manifest = json.loads(data)
+          if manifest.get('versionCode') != code:
+              raise SystemExit('El versionCode del manifiesto no coincide')
+          path = '/opt/panbot/app-version.json'
+          fd, temporary = tempfile.mkstemp(prefix='.app-version-', dir='/opt/panbot')
+          with os.fdopen(fd, 'wb') as target:
+              target.write(data)
+              target.flush()
+              os.fsync(target.fileno())
+          owner = pwd.getpwnam('panbot')
+          os.chown(temporary, owner.pw_uid, owner.pw_gid)
+          os.chmod(temporary, 0o600)
+          os.replace(temporary, path)
+          print(f'PanBot app-version actualizado: {code}')
+          PY
+          EOF
+          )
+          OUTPUT=$(az vm run-command invoke --resource-group rg-panbot --name panbot-vm \
+            --command-id RunShellScript --scripts "$SCRIPT" --query 'value[].message' -o tsv)
+          printf '%s\n' "$OUTPUT"
+          grep -F "PanBot app-version actualizado: $APP_CODE" <<< "$OUTPUT"
