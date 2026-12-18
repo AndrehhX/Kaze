@@ -90,7 +90,7 @@ fun UserText(text: String, maxLines: Int = Int.MAX_VALUE) {
 @Composable
 private fun NeedsAccount(signedIn: Boolean, onLogin: () -> Unit, what: String): Boolean {
     if (signedIn) return false
-    EmptyState("Inicia sesión para ver $what", "Los posts de la comunidad viven en el backend de KAZE y requieren una cuenta.", action = "Iniciar sesión", onAction = onLogin)
+    EmptyState("Inicia sesión para ver $what", "Con tu cuenta puedes participar en la comunidad.", action = "Iniciar sesión", onAction = onLogin)
     return true
 }
 

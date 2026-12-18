@@ -76,6 +76,7 @@ fun KazeBottomBar(selected: Int, onSelect: (TopLevel) -> Unit, modifier: Modifie
                 .height(height)
                 .then(
                     if (floating) Modifier.shadow(9.dp, shape)
+                        .background(c.surface, shape)
                         .kazeGlass(shape, c.secondary)
                     else Modifier.clip(shape).background(c.surface),
                 )

@@ -55,6 +55,7 @@ def settings():
 def catalog():
     tap("Inicio")
     find(("Ver ficha",), timeout=55)
+    time.sleep(0.7)
     screenshot("02-inicio")
     with record("03-scroll-inicio"):
         gesture()
@@ -90,8 +91,12 @@ def roulette():
 def local_party():
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
         "-d", "kaze://party/LOCAL", qa["PACKAGE"])
-    with record("14-sala-de-prueba", 15):
+    with record("14-sala-de-prueba", 24):
         find(("Subtitulado",))
+        tap("Reproducir para todos")
+        find(("Pausar para todos",))
+        tap("Adelantar 10 segundos para todos")
+        time.sleep(2.5)
         screenshot("14-sala-de-prueba")
 
 
@@ -104,18 +109,23 @@ def run():
     tap("Atrás")
     tap("Atrás")
     adb("shell", "cmd", "connectivity", "airplane-mode", "disable")
+    adb("shell", "input", "keyevent", "KEYCODE_HOME")
     adb("shell", "am", "force-stop", qa["PACKAGE"])
     with record("01-arranque", 14):
         launch()
         find(("Inicio",))
-    with record("05-navegacion", 19):
+    with record("05-navegacion", 25):
         tap("Mis listas")
+        find(("Siguiendo",))
         screenshot("06-biblioteca")
         tap("Explorar")
+        find(("Ruleta de anime",))
         screenshot("07-explorar")
         tap("Comunidad")
+        find(("Amigos",))
         screenshot("07b-comunidad")
         tap("Perfil")
+        find(("Editar perfil",))
     screenshot("08-perfil")
     with record("08-perfil"):
         gesture()

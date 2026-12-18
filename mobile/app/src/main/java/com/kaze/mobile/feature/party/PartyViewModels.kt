@@ -177,7 +177,7 @@ class PartyRoomViewModel @Inject constructor(
     private suspend fun open() {
         val t: PartyTransport = when {
             route.code == LOCAL_CODE -> LocalDemoPartyTransport(
-                Party("local", LOCAL_CODE, "local-you", route.animeId, route.title.ifBlank { "Demo room" }, route.cover, stateUpdatedAt = Instant.now().toString())
+                Party("local", LOCAL_CODE, "local-you", route.animeId, route.title.ifBlank { "Sala de prueba" }, route.cover, stateUpdatedAt = Instant.now().toString())
             )
             !repo.isAvailable -> { _ui.update { it.copy(loading = false, error = KazeError.NotConfigured.userMessage) }; return }
             else -> when (val r = repo.join(route.code)) {

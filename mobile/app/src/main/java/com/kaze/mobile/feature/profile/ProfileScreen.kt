@@ -235,11 +235,13 @@ fun ProfileScreen(
                 }
             }
             val genres = dna?.genreShare.orEmpty()
-            item(key = "genres-h") { SectionHeader("Géneros favoritos", subtitle = if (genres.isEmpty()) "De tus preferencias" else "De tu biblioteca") }
-            item(key = "genres") {
-                FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    (genres.map { it.first }.ifEmpty { favoriteGenres.toList() }).take(8).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) }
-                    if (genres.isEmpty() && favoriteGenres.isEmpty()) Text("Sin géneros aún.", style = Kaze.type.bodySmall, color = c.textMuted)
+            if (!id.isGuest) {
+                item(key = "genres-h") { SectionHeader("Géneros favoritos", subtitle = if (genres.isEmpty()) "De tus preferencias" else "De tu biblioteca") }
+                item(key = "genres") {
+                    FlowRow(Modifier.padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        (genres.map { it.first }.ifEmpty { favoriteGenres.toList() }).take(8).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) }
+                        if (genres.isEmpty() && favoriteGenres.isEmpty()) Text("Sin géneros aún.", style = Kaze.type.bodySmall, color = c.textMuted)
+                    }
                 }
             }
             if (p.gamificationEnabled && achievements.any { it.unlockedAt != null }) {
@@ -250,12 +252,14 @@ fun ProfileScreen(
                     }
                 }
             }
-            item(key = "activity-h") { SectionHeader("Actividad reciente", subtitle = "Solo en este dispositivo") }
-            if (activity.isEmpty()) item(key = "activity-empty") {
-                Text("Agrega, califica o termina un anime y aparecerá aquí.", style = Kaze.type.body, color = c.textMuted, modifier = Modifier.padding(horizontal = 20.dp))
-            }
-            items(activity.take(15), key = { "act-${it.id}" }) { e ->
-                ProfileJournalRow(e.type, e.title, e.detail, e.createdAt)
+            if (!id.isGuest) {
+                item(key = "activity-h") { SectionHeader("Actividad reciente", subtitle = "Solo en este dispositivo") }
+                if (activity.isEmpty()) item(key = "activity-empty") {
+                    Text("Agrega, califica o termina un anime y aparecerá aquí.", style = Kaze.type.body, color = c.textMuted, modifier = Modifier.padding(horizontal = 20.dp))
+                }
+                items(activity.take(15), key = { "act-${it.id}" }) { e ->
+                    ProfileJournalRow(e.type, e.title, e.detail, e.createdAt)
+                }
             }
         }
         AnimatedVisibility(

@@ -321,7 +321,10 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
 
     val winner = s.winnerIndex?.let { s.pool.getOrNull(it) }
     val tint = parseHexColor(winner?.color) ?: c.secondary
-    Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary, focus = 0.48f).verticalScroll(rememberScrollState())) {
+    Column(
+        Modifier.fillMaxSize().kazeAtmosphere(c.secondary, focus = 0.48f)
+            .verticalScroll(rememberScrollState()).padding(bottom = 28.dp),
+    ) {
         KazeTopBar("Ruleta de anime", onBack)
         Box(
             Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(260.dp).kazeGlass(Kaze.style.cardShape, tint),

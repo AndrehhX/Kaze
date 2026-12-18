@@ -88,7 +88,6 @@ import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
 import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
-import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.components.artworkLight
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.theme.Kaze
@@ -133,7 +132,8 @@ fun HomeScreen(
     val listState = rememberLazyListState()
     val heroHeight = (560f + (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1.4f) * 172f).dp
 
-    PullToRefreshBox(isRefreshing = catalog.loading && data != null, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize().kazeAtmosphere()) {
+    val c = Kaze.colors
+    PullToRefreshBox(isRefreshing = catalog.loading && data != null, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize().background(c.background)) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -330,12 +330,13 @@ private fun HeroCarousel(
                 )
             }
         }
-        if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(glow, if (c.isLight) 0.13f else 0.23f, centerX = 0.78f, centerY = 0.61f))
+        if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(glow, if (c.isLight) 0.15f else 0.28f, centerX = 0.91f, centerY = 0.61f))
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
                     0f to c.background.copy(alpha = if (c.isLight) 0.84f else 0.61f),
-                    0.20f to Color.Transparent,
+                    0.15f to c.background.copy(alpha = if (c.isLight) 0.47f else 0.41f),
+                    0.27f to Color.Transparent,
                     0.39f to c.background.copy(alpha = if (c.isLight) 0.66f else 0.33f),
                     0.56f to c.background.copy(alpha = if (c.isLight) 0.96f else 0.88f),
                     0.82f to c.background,
@@ -343,8 +344,6 @@ private fun HeroCarousel(
                 ),
             ),
         )
-        if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(glow, if (c.isLight) 0.09f else 0.15f, centerX = 1f, centerY = 0.73f))
-
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
             AnimatedContent(
                 targetState = current,

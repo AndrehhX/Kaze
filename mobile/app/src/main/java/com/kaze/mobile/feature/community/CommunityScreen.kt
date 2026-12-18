@@ -28,11 +28,9 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.kaze.mobile.core.designsystem.components.KazeChip
-import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.theme.Kaze
-import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 
 data class CommunityTab(val title: String, val content: @Composable () -> Unit)
 
@@ -43,11 +41,9 @@ fun CommunityScreen(onOpenAnime: (Int) -> Unit, extraTabs: List<CommunityTab>) {
     val reviewsVm: AniListReviewsViewModel = hiltViewModel()
     val tabs = extraTabs + CommunityTab("Reseñas de AniList") { AniListReviewsList(reviewsVm, onOpenAnime) }
     val c = Kaze.colors
-    val ambient = LocalAmbientEffects.current
     val reduced = Kaze.reducedMotion
     Column(Modifier.fillMaxSize().kazeAtmosphere(c.accent, focus = 0.95f)) {
         Column(Modifier.fillMaxWidth()
-            .then(if (ambient) Modifier.kazeAmbientLight(c.secondary, if (c.isLight) 0.08f else 0.18f) else Modifier)
             .windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, top = 16.dp)) {
             Text(if (Kaze.style.uppercaseLabels) "COMUNIDAD" else "Comunidad", style = Kaze.type.display, color = c.text, modifier = Modifier.semantics { heading() })
         }

@@ -116,7 +116,7 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                     translationY = -3.dp.toPx() * sway
                     scaleX = lerp(0.91f + 0.09f * reveal(motion, 0f, 0.22f), 0.68f, gather)
                     scaleY = scaleX
-                    alpha = reveal(motion, 0f, 0.15f) * (1f - reveal(motion, 0.54f, 0.70f))
+                    alpha = reveal(motion, 0f, 0.15f) * (1f - reveal(motion, 0.49f, 0.66f))
                 }
                 .drawWithCache {
                     val ribbons = Path()
@@ -146,7 +146,7 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
         WindStrokes(
             Modifier.size(markSize).graphicsLayer {
                 val motion = progress.value
-                val travel = reveal(motion, 0.69f, 1f)
+                val travel = reveal(motion, 0.76f, 1f)
                 val target = brandPosition()
                 val destinationScale = (target?.width ?: 28.dp.toPx()) / size.width
                 scaleX = lerp(0.86f + 0.14f * reveal(motion, 0.52f, 0.70f), destinationScale, travel)
@@ -157,7 +157,7 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                 }
                 alpha = if (target == null) 1f - travel else 1f
             },
-            revealStroke = { reveal(progress.value, 0.46f, 0.71f) },
+            revealStroke = { reveal(progress.value, 0.45f, 0.66f) },
         )
     }
 }
