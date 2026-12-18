@@ -2,6 +2,11 @@ name: Sync APK version with PanBot
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - codex/project-fluid-rc
+    paths:
+      - .github/workflows/sync-panbot-apk.yml
 
 permissions:
   contents: read
