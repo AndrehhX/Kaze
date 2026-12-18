@@ -30,7 +30,8 @@ jobs:
         id: version
         run: |
           set -euo pipefail
-          curl -fsS --retry 3 "https://www.orunei.sbs/app-version.json?t=$(date +%s)" -o app-version.json
+          AGENT='Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36'
+          curl -fsS --retry 3 -A "$AGENT" "https://www.orunei.sbs/app-version.json?t=$(date +%s)" -o app-version.json
           CODE=$(jq -er '.versionCode | select(type == "number")' app-version.json)
           jq -e --argjson code "$CODE" \
             'select(.url == ("https://www.orunei.sbs/kaze.apk?v=" + ($code | tostring)))' \
