@@ -1,6 +1,8 @@
 package com.kaze.mobile.feature.settings
 
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.ComponentActivity
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -37,11 +39,14 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -68,6 +73,8 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kaze.mobile.BuildConfig
 import com.kaze.mobile.core.designsystem.components.KazeMascot
+import com.kaze.mobile.core.designsystem.components.KazeButton
+import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
 import com.kaze.mobile.core.designsystem.components.KazeWindMark
 import com.kaze.mobile.core.designsystem.components.MascotPose
@@ -79,6 +86,9 @@ import com.kaze.mobile.core.designsystem.motion.staggeredReveal
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.notifications.NotificationAccessCard
+import com.kaze.mobile.feature.update.UpdateViewModel
+import java.text.Normalizer
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -100,10 +110,17 @@ fun SettingsScreen(
     var cacheCleared by remember { mutableStateOf(false) }
 
     var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
     val selected = sectionName?.let(SettingsSection::valueOf)
-    val back = { if (selected == null) onBack() else sectionName = null }
-    BackHandler(enabled = selected != null, onBack = back)
-    Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary)) {
+    val back = {
+        when {
+            selected != null -> sectionName = null
+            search.isNotEmpty() -> search = ""
+            else -> onBack()
+        }
+    }
+    BackHandler(enabled = selected != null || search.isNotEmpty(), onBack = back)
+    Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary, focus = 0.98f)) {
         KazeTopBar(selected?.title ?: "Ajustes", back)
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
@@ -113,6 +130,8 @@ fun SettingsScreen(
             if (selected == null) item(key = "dashboard") {
                 SettingsDashboard(
                     theme = prefs.effectiveTheme(androidx.compose.foundation.isSystemInDarkTheme()).label,
+                    search = search,
+                    onSearch = { search = it },
                     onAppearance = onAppearance,
                     onSection = { sectionName = it.name },
                 )
@@ -178,36 +197,68 @@ fun SettingsScreen(
                 }
             }
 
-            if (selected == null) item(key = "version") { SettingsVersion() }
+            if (selected == null && matchesSetting(search, "KAZE versión actualización descargar información AniList")) {
+                item(key = "version") { SettingsVersion() }
+            }
 
         }
     }
 }
 
-private enum class SettingsSection(val title: String, val icon: ImageVector) {
-    Account("Tu cuenta", Icons.Filled.AccountCircle),
-    Playback("Reproducción", Icons.Filled.PlayCircle),
-    Downloads("Descargas", Icons.Filled.Download),
-    Notifications("Notificaciones", Icons.Filled.Notifications),
-    More("Más opciones", Icons.Filled.Tune),
+private enum class SettingsSection(val title: String, val icon: ImageVector, val keywords: String) {
+    Account("Tu cuenta", Icons.Filled.AccountCircle, "sesión contraseña privacidad perfil AniList cuentas vinculadas"),
+    Playback("Reproducción", Icons.Filled.PlayCircle, "episodio saltar intro subtítulos modo cine"),
+    Downloads("Descargas", Icons.Filled.Download, "wifi datos almacenar almacenamiento"),
+    Notifications("Notificaciones", Icons.Filled.Notifications, "avisos estreno amigos alertas permisos"),
+    More("Más opciones", Icons.Filled.Tune, "logros estadísticas caché limpiar anónimas"),
 }
 
 private enum class SettingsArt { ORBIT, PULSE, STACK, SIGNAL, TRAIL }
 
+private val settingsMarks = Regex("\\p{M}+")
+
+private fun matchesSetting(query: String, text: String): Boolean {
+    fun searchable(value: String) =
+        Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(settingsMarks, "")
+    val target = searchable(text)
+    return searchable(query).trim().split(' ').all { target.contains(it) }
+}
+
 @Composable
-private fun SettingsDashboard(theme: String, onAppearance: () -> Unit, onSection: (SettingsSection) -> Unit) {
+private fun SettingsDashboard(
+    theme: String,
+    search: String,
+    onSearch: (String) -> Unit,
+    onAppearance: () -> Unit,
+    onSection: (SettingsSection) -> Unit,
+) {
     val c = Kaze.colors
     BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
         val columns = if (maxWidth >= 312.dp && LocalDensity.current.fontScale <= 1.35f) 2 else 1
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        val sections = SettingsSection.entries.filter { matchesSetting(search, "${it.title} ${it.keywords}") }
+        val appearance = matchesSetting(search, "apariencia tema colores movimiento animaciones efectos $theme")
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val keyboard = androidx.compose.ui.platform.LocalFocusManager.current
+            OutlinedTextField(
+                value = search, onValueChange = onSearch, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                label = { Text("Buscar en ajustes") },
+                shape = RoundedCornerShape(20.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = c.surface, unfocusedContainerColor = c.surface,
+                    focusedTextColor = c.text, unfocusedTextColor = c.text,
+                    focusedBorderColor = c.primary, unfocusedBorderColor = c.outline,
+                    focusedLabelColor = c.primary, unfocusedLabelColor = c.textMuted,
+                    focusedLeadingIconColor = c.primary, unfocusedLeadingIconColor = c.textMuted,
+                    cursorColor = c.primary,
+                ),
+            )
             val heroShape = RoundedCornerShape(26.dp)
-            Row(
-                Modifier.fillMaxWidth().heightIn(min = 144.dp).clip(heroShape)
-                    .background(Brush.horizontalGradient(listOf(
-                        c.surface, lerp(c.surfaceHigh, c.accent, if (c.isLight) 0.18f else 0.28f),
-                    )))
-                    .border(1.dp, c.outline, heroShape)
-                    .clickable(role = Role.Button, onClick = onAppearance)
+            if (appearance) Row(
+                Modifier.fillMaxWidth().heightIn(min = 132.dp).kazeGlass(heroShape, c.accent)
+                    .kazeAmbientLight(c.accent, if (c.isLight) 0.13f else 0.29f, centerX = 0.90f, centerY = 0.48f)
+                    .clickable(role = Role.Button) { keyboard.clearFocus(); onAppearance() }
                     .staggeredReveal(0).padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
@@ -216,10 +267,10 @@ private fun SettingsDashboard(theme: String, onAppearance: () -> Unit, onSection
                     Text("Apariencia", style = Kaze.type.headline, color = c.text)
                     Text(theme, style = Kaze.type.label, color = c.textMuted)
                 }
-                KazeMascot(size = if (columns == 2) 124.dp else 80.dp, pose = MascotPose.Cheer)
+                KazeMascot(size = if (columns == 2) 118.dp else 76.dp, pose = MascotPose.Cheer)
             }
-            SettingsSection.entries.chunked(columns).forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sections.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                     row.forEach { section ->
                         val tint = when (section) {
                             SettingsSection.Account -> c.accent
@@ -235,10 +286,13 @@ private fun SettingsDashboard(theme: String, onAppearance: () -> Unit, onSection
                             SettingsSection.Notifications -> SettingsArt.SIGNAL
                             SettingsSection.More -> SettingsArt.TRAIL
                         }
-                        SettingsTile(section.title, section.icon, tint, art, { onSection(section) },
+                        SettingsTile(section.title, section.icon, tint, art, { keyboard.clearFocus(); onSection(section) },
                             Modifier.weight(1f).staggeredReveal(section.ordinal + 1))
                     }
                 }
+            }
+            if (!appearance && sections.isEmpty() && !matchesSetting(search, "KAZE versión actualización descargar información AniList")) {
+                Text("No hay ajustes que coincidan.", color = c.textMuted, style = Kaze.type.body)
             }
         }
     }
@@ -260,8 +314,8 @@ private fun SettingsTile(
         modifier.heightIn(min = 108.dp)
             .pressScale(interaction, 0.98f)
             .clip(shape)
-            .background(Brush.horizontalGradient(listOf(c.surface, lerp(c.surfaceHigh, tint, if (c.isLight) 0.09f else 0.20f))))
-            .border(1.dp, tint.copy(alpha = if (c.isLight) 0.21f else 0.29f), shape)
+            .background(Brush.linearGradient(listOf(lerp(c.surface, tint, 0.04f), lerp(c.surfaceHigh, tint, if (c.isLight) 0.10f else 0.17f))))
+            .border(1.dp, tint.copy(alpha = if (c.isLight) 0.27f else 0.23f), shape)
             .clickable(interaction, androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick),
     ) {
         SettingsIllustration(art, tint, Modifier.matchParentSize())
@@ -337,16 +391,33 @@ private fun SettingsIllustration(art: SettingsArt, tint: Color, modifier: Modifi
 private fun SettingsVersion() {
     val c = Kaze.colors
     val ambient = LocalAmbientEffects.current
+    val owner = LocalActivity.current as? ComponentActivity
+    val updates: UpdateViewModel = if (owner != null) hiltViewModel(owner) else hiltViewModel()
+    val status by updates.status.collectAsStateWithLifecycle()
+    val latest = status.latest
     Box(
         Modifier.padding(horizontal = 20.dp).fillMaxWidth()
             .clip(Kaze.style.cardShape)
             .background(c.surface)
             .then(if (ambient) Modifier.kazeAmbientLight(c.primary, if (c.isLight) 0.08f else 0.16f) else Modifier),
     ) {
-        KazeWindMark(Modifier.align(Alignment.CenterEnd).offset(x = 14.dp).size(108.dp))
-        Column(Modifier.fillMaxWidth(0.72f).padding(18.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        KazeWindMark(Modifier.align(Alignment.TopEnd).offset(x = 16.dp, y = (-9).dp).size(88.dp))
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Text("KAZE", style = Kaze.type.overline, color = c.textMuted)
-            Text(BuildConfig.VERSION_NAME, style = Kaze.type.display, color = c.text)
+            Text(BuildConfig.VERSION_NAME, style = Kaze.type.headline, color = c.text, modifier = Modifier.fillMaxWidth(0.77f))
+            val label = when {
+                status.checking -> "Buscando actualización…"
+                latest != null -> "Disponible ${latest.versionName.ifBlank { latest.versionCode.toString() }}"
+                status.failed -> "No se pudo comprobar la actualización"
+                status.checked -> "Al día"
+                else -> null
+            }
+            label?.let { Text(it, style = Kaze.type.bodySmall, color = c.textMuted) }
+            KazeButton(
+                if (latest != null) "Ver actualización" else "Buscar actualización",
+                onClick = { if (latest != null) updates.openAvailable() else updates.refresh(force = true) },
+                kind = KazeButtonKind.Secondary, enabled = !status.checking,
+            )
             Text("Datos de anime de AniList", style = Kaze.type.bodySmall, color = c.textMuted)
         }
     }

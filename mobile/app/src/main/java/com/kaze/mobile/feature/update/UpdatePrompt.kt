@@ -94,6 +94,8 @@ class UpdateViewModel @Inject constructor(
 ) : ViewModel() {
     private val _available = MutableStateFlow<AppVersionInfo?>(null)
     val available: StateFlow<AppVersionInfo?> = _available.asStateFlow()
+    private val _status = MutableStateFlow(UpdateCheckStatus())
+    val status: StateFlow<UpdateCheckStatus> = _status.asStateFlow()
 
     private var check: Job? = null
     private var checkedAt: Long? = null
@@ -104,9 +106,14 @@ class UpdateViewModel @Inject constructor(
     }
 
     fun refresh(force: Boolean = false) {
-        if (check?.isActive == true || !network.isOnlineNow()) return
+        if (check?.isActive == true) return
+        if (!network.isOnlineNow()) {
+            if (force) _status.value = UpdateCheckStatus(failed = true)
+            return
+        }
         if (!force && checkedAt?.let { SystemClock.elapsedRealtime() - it < 60_000 } == true) return
         check = viewModelScope.launch {
+            _status.value = UpdateCheckStatus(checking = true)
             val info = try {
                 withContext(Dispatchers.IO) {
                     // El parámetro `t` evita la caché de Cloudflare (que guarda este archivo varias horas).
@@ -124,6 +131,10 @@ class UpdateViewModel @Inject constructor(
                 checkedAt = SystemClock.elapsedRealtime()
                 _available.value = info.takeIf { it.isPending(BuildConfig.VERSION_CODE, deferred) }
             }
+            _status.value = UpdateCheckStatus(
+                checked = info != null, failed = info == null,
+                latest = info?.takeIf { it.versionCode > BuildConfig.VERSION_CODE },
+            )
         }
     }
 
@@ -132,8 +143,19 @@ class UpdateViewModel @Inject constructor(
         _available.value = null
     }
 
+    fun openAvailable() {
+        _available.value = _status.value.latest
+    }
+
     companion object { const val VERSION_URL = "https://www.orunei.sbs/app-version.json" }
 }
+
+data class UpdateCheckStatus(
+    val checking: Boolean = false,
+    val checked: Boolean = false,
+    val failed: Boolean = false,
+    val latest: AppVersionInfo? = null,
+)
 
 /** Aviso al abrir la app cuando hay una versión más nueva publicada en la web. */
 @Composable

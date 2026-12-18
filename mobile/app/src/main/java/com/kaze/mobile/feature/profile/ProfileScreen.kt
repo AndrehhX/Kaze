@@ -75,6 +75,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
@@ -101,6 +102,7 @@ import com.kaze.mobile.core.designsystem.components.ProgressLine
 import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
 import com.kaze.mobile.core.designsystem.components.parseHexColor
+import com.kaze.mobile.core.designsystem.components.artworkLight
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.components.kazeGlass
@@ -165,10 +167,15 @@ fun ProfileScreen(
             ?: favorites.firstOrNull { !it.coverUrl.isNullOrBlank() }
             ?: library.orEmpty().firstOrNull { !it.bannerUrl.isNullOrBlank() }
     }
+    val collage = remember(favorites) { favorites.mapNotNull { it.coverUrl }.filter(String::isNotBlank).distinct().take(3) }
+    val customBanner = id.bannerUrl?.takeIf(String::isNotBlank)
+    val art = customBanner ?: featured?.bannerUrl?.takeIf(String::isNotBlank) ?: featured?.coverUrl
     val palette = id.theme?.let(KazePalettes::of) ?: c
-    val tint = remember(featured?.color, palette.primary, id.bannerUrl) {
-        if (id.bannerUrl.isNullOrBlank()) parseHexColor(featured?.color) ?: palette.primary else palette.primary
-    }
+    val tint by artworkLight(
+        art ?: id.avatarUrl,
+        parseHexColor(featured?.color).takeIf { customBanner == null },
+        palette.primary,
+    )
 
     val listState = rememberLazyListState()
     val threshold = with(LocalDensity.current) { 270.dp.roundToPx() }
@@ -176,15 +183,16 @@ fun ProfileScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset >= threshold }
     }
     val reduced = Kaze.reducedMotion
-    Box(Modifier.fillMaxSize().kazeAtmosphere(tint)) {
+    Box(Modifier.fillMaxSize().kazeAtmosphere(tint, focus = 0.89f)) {
         LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
             item(key = "header") {
-                val art = id.bannerUrl?.takeIf { it.isNotBlank() }
-                    ?: featured?.bannerUrl?.takeIf { it.isNotBlank() } ?: featured?.coverUrl
-                EditorialProfileHero(id, art = art, tint = tint) {
+                EditorialProfileHero(
+                    id, art = art, tint = tint, collage = collage.takeIf { customBanner == null }.orEmpty(),
+                    scroll = { listState.firstVisibleItemScrollOffset },
+                ) {
                     if (!compact) Row(
                         Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars)
-                            .padding(top = 12.dp, end = 20.dp).kazeGlass(CircleShape).padding(horizontal = 3.dp),
+                            .padding(top = 12.dp, end = 24.dp).kazeGlass(CircleShape, tint).padding(horizontal = 3.dp),
                     ) {
                         KazeIconButton(Icons.Filled.Edit, "Editar perfil", onEdit, background = Color.Transparent)
                         KazeIconButton(Icons.Filled.Settings, "Ajustes", onSettings, background = Color.Transparent)
@@ -288,13 +296,16 @@ internal fun EditorialProfileHero(
     id: ProfileIdentity,
     art: String?,
     tint: Color,
+    collage: List<String> = emptyList(),
+    scroll: () -> Int = { 0 },
     actions: @Composable BoxScope.() -> Unit = {},
 ) {
     val c = Kaze.colors
     val ambient = LocalAmbientEffects.current
+    val reduced = Kaze.reducedMotion
     val largeText = LocalDensity.current.fontScale > 1.3f
     BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val height = if (maxWidth >= 520.dp) 312.dp else if (art.isNullOrBlank()) 220.dp else 262.dp
+        val height = if (maxWidth >= 520.dp) 330.dp else if (art.isNullOrBlank()) 238.dp else 279.dp
         val stackedIdentity = largeText || maxWidth < 320.dp
         Box(
             Modifier.fillMaxWidth().height(height)
@@ -306,27 +317,48 @@ internal fun EditorialProfileHero(
                         drawRect(fade, blendMode = BlendMode.DstIn)
                     }
                 }
-                .background(Brush.verticalGradient(listOf(c.surfaceHigh, c.background)))
-                .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.16f else 0.44f) else Modifier),
+                .background(Brush.linearGradient(listOf(lerp(c.background, c.secondary, 0.16f), c.surface, c.background)))
+                .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.20f else 0.36f, centerX = 0.85f) else Modifier),
         ) {
-            if (!art.isNullOrBlank()) AnimeImage(art, null, Modifier.fillMaxSize(), placeholderColor = c.surface)
-            else if (ambient) KazeWindMark(
-                Modifier.align(Alignment.TopEnd).offset(x = 34.dp, y = (-32).dp).size(206.dp).alpha(0.20f),
-            )
-            Box(Modifier.fillMaxSize().kazeAmbientLight(tint, if (c.isLight) 0.16f else 0.36f, centerX = 1f))
+            val parallax = Modifier.graphicsLayer {
+                if (!reduced) translationY = scroll().coerceIn(0, size.height.toInt()) * 0.17f
+            }
+            if (!art.isNullOrBlank()) {
+                AnimeImage(art, null, Modifier.fillMaxSize().then(parallax), placeholderColor = c.surface)
+                if (collage.size > 1) {
+                    val posterWidth = (maxWidth * 0.21f).coerceAtMost(116.dp)
+                    collage.take(3).forEachIndexed { index, poster ->
+                        Box(
+                            Modifier.align(Alignment.CenterEnd)
+                                .offset(x = (8 - index * 37).dp, y = (-22 + index * 8).dp)
+                                .width(posterWidth).aspectRatio(0.71f).then(parallax)
+                                .graphicsLayer { rotationZ = 13f - index * 8f }
+                                .clip(RoundedCornerShape(9.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.22f), RoundedCornerShape(9.dp)),
+                        ) {
+                            AnimeImage(poster, null, Modifier.fillMaxSize())
+                        }
+                    }
+                }
+            } else if (ambient) {
+                KazeWindMark(Modifier.align(Alignment.CenterEnd).offset(x = 28.dp, y = (-18).dp).size(202.dp).alpha(0.25f))
+            }
+            if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(tint, if (c.isLight) 0.12f else 0.22f, centerX = 1f))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to c.background.copy(alpha = if (c.isLight) 0.38f else 0.49f),
+                0f to c.background.copy(alpha = if (c.isLight) 0.38f else 0.39f),
                 0.38f to Color.Transparent,
-                0.82f to c.background.copy(alpha = 0.65f),
+                0.75f to c.background.copy(alpha = 0.60f),
                 1f to c.background,
             )))
         }
         Column(
-            Modifier.fillMaxWidth().padding(start = 24.dp, top = height - 112.dp, end = 24.dp, bottom = 14.dp)
+            Modifier.fillMaxWidth().padding(start = 24.dp, top = height - 119.dp, end = 24.dp, bottom = 14.dp)
                 .staggeredReveal(0),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            val avatar = Modifier.size(86.dp).border(2.dp, tint, CircleShape).padding(4.dp)
+            val avatar = Modifier.size(91.dp).background(c.background, CircleShape)
+                .border(2.dp, Brush.sweepGradient(listOf(c.secondary, tint, c.accent, c.secondary)), CircleShape)
+                .padding(4.dp)
             if (stackedIdentity) {
                 ProfileAvatar(id, avatar, large = true)
                 ProfileIdentityText(id)
@@ -348,7 +380,8 @@ internal fun EditorialProfileHero(
 private fun ProfileIdentityText(id: ProfileIdentity, modifier: Modifier = Modifier) {
     val c = Kaze.colors
     Column(modifier, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-        Text(id.displayName, style = Kaze.type.display, color = c.text, modifier = Modifier.semantics { heading() })
+        Text(id.displayName, style = Kaze.type.display, color = c.text, maxLines = 3,
+            overflow = TextOverflow.Ellipsis, modifier = Modifier.semantics { heading() })
         val username = id.username?.takeIf { it.isNotBlank() }
         if (username != null) Text("@$username", style = Kaze.type.bodySmall, color = c.textMuted)
         else if (id.isGuest) Text("Perfil de invitado", style = Kaze.type.bodySmall, color = c.textMuted)

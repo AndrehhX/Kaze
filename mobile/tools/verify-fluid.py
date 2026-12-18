@@ -78,7 +78,7 @@ def run():
         tap("Atrás")
     tap("Atrás")
     tap("Inicio")
-    tap("Buscar")
+    tap("Buscar anime")
     with record("12-busqueda"):
         adb("shell", "input", "text", "Frieren")
         time.sleep(2)

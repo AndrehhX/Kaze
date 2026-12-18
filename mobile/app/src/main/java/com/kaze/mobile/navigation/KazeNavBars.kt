@@ -1,7 +1,9 @@
 package com.kaze.mobile.navigation
 
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -36,6 +38,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -50,9 +53,7 @@ import com.kaze.mobile.core.designsystem.theme.MotionPersonality
 import com.kaze.mobile.core.designsystem.theme.Ornament
 
 /**
- * Signature interaction #8 — the navigation indicator. Neon: a glowing pill that springs;
- * Sakura: a soft blob with a bouncy settle; Cyber: a scanline that snaps directionally;
- * Zen: a hairline underline with a restrained glide.
+ * La cápsula flotante y el indicador respetan el tema, el tamaño de texto y el movimiento reducido.
  */
 @Composable
 fun KazeBottomBar(selected: Int, onSelect: (TopLevel) -> Unit, modifier: Modifier = Modifier) {
@@ -60,7 +61,7 @@ fun KazeBottomBar(selected: Int, onSelect: (TopLevel) -> Unit, modifier: Modifie
     val style = Kaze.style
     val reduced = Kaze.reducedMotion
     val fontScale = LocalDensity.current.fontScale
-    val height = (62f + (fontScale - 1f).coerceIn(0f, 1.5f) * 32f).dp
+    val height = (64f + (fontScale - 1f).coerceIn(0f, 1.5f) * 32f).dp
     val floating = style.ornament == Ornament.GLOW || style.ornament == Ornament.PETAL
     val shape = if (floating) RoundedCornerShape(if (style.ornament == Ornament.PETAL) 32.dp else 26.dp) else RoundedCornerShape(0.dp)
     Box(
@@ -75,8 +76,7 @@ fun KazeBottomBar(selected: Int, onSelect: (TopLevel) -> Unit, modifier: Modifie
                 .height(height)
                 .then(
                     if (floating) Modifier.shadow(9.dp, shape)
-                        .background(c.background.copy(alpha = 0.62f), shape)
-                        .kazeGlass(shape)
+                        .kazeGlass(shape, c.secondary)
                     else Modifier.clip(shape).background(c.surface),
                 )
                 .then(if (style.ornament == Ornament.CIRCUIT) Modifier.border(1.dp, c.primary.copy(alpha = 0.3f)) else Modifier)
@@ -95,7 +95,7 @@ fun KazeBottomBar(selected: Int, onSelect: (TopLevel) -> Unit, modifier: Modifie
                 Ornament.GLOW -> Box(
                     Modifier.offset(x = x + itemWidth / 2 - 23.dp, y = 8.dp).size(46.dp, 27.dp)
                         .clip(CircleShape)
-                        .background(Brush.horizontalGradient(listOf(lerp(c.surfaceHigh, c.primary, 0.35f), lerp(c.surfaceHigh, c.accent, 0.20f))))
+                        .background(Brush.horizontalGradient(listOf(lerp(c.surfaceHigh, c.secondary, 0.32f), lerp(c.surfaceHigh, c.primary, 0.26f))))
                 )
                 Ornament.PETAL -> Box(
                     Modifier.offset(x = x + itemWidth / 2 - 23.dp, y = 8.dp).size(46.dp, 27.dp)
@@ -111,6 +111,13 @@ fun KazeBottomBar(selected: Int, onSelect: (TopLevel) -> Unit, modifier: Modifie
             Row(Modifier.fillMaxSize().selectableGroup()) {
                 TopLevel.entries.forEachIndexed { i, dest ->
                     val isSel = i == selected
+                    val lift by animateFloatAsState(
+                        if (isSel) 1f else 0f, tween(if (reduced) 0 else KazeMotion.Controls), label = "icono de navegación",
+                    )
+                    val tint by animateColorAsState(
+                        if (isSel) (if (style.ornament == Ornament.GLOW) c.text else c.primary) else c.textMuted,
+                        tween(if (reduced) 0 else KazeMotion.Controls), label = "color de navegación",
+                    )
                     Column(
                         Modifier.weight(1f).fillMaxHeight()
                             .selectable(isSel, role = Role.Tab, onClick = { onSelect(dest) })
@@ -118,7 +125,13 @@ fun KazeBottomBar(selected: Int, onSelect: (TopLevel) -> Unit, modifier: Modifie
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.Top,
                     ) {
-                        Icon(if (isSel) dest.selectedIcon else dest.icon, contentDescription = null, modifier = Modifier.size(21.dp), tint = if (isSel) (if (style.ornament == Ornament.GLOW) c.text else c.primary) else c.textMuted)
+                        Icon(
+                            if (isSel) dest.selectedIcon else dest.icon, contentDescription = null,
+                            modifier = Modifier.size(21.dp).graphicsLayer {
+                                translationY = if (reduced) 0f else -1.5.dp.toPx() * lift
+                            },
+                            tint = tint,
+                        )
                         Text(
                             if (style.uppercaseLabels) dest.label.uppercase() else dest.label,
                             style = Kaze.type.overline.copy(letterSpacing = 0.04.em),

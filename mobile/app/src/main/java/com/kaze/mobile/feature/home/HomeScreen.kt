@@ -3,7 +3,6 @@ package com.kaze.mobile.feature.home
 import com.kaze.mobile.data.backend.AuthState
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.spring
@@ -90,6 +89,7 @@ import com.kaze.mobile.core.designsystem.components.SkeletonBlock
 import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
+import com.kaze.mobile.core.designsystem.components.artworkLight
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
@@ -307,7 +307,7 @@ private fun HeroCarousel(
     val current = items.getOrNull(pager.currentPage) ?: return
     val artColor = remember(current.color) { parseHexColor(current.color) }
     val ambient = LocalAmbientEffects.current
-    val glow by animateColorAsState(artColor ?: c.primary, tween(if (ambient) KazeMotion.Ambient else 0), label = "luz del destacado")
+    val glow by artworkLight(current.bannerUrl?.takeIf { it.isNotBlank() } ?: current.coverUrl, artColor, c.secondary)
     Box(modifier.clipToBounds().background(c.background)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { items[it].id }) { page ->
             val a = items[page]
@@ -316,7 +316,7 @@ private fun HeroCarousel(
             ) {
                 AnimeImage(
                     a.bannerUrl?.takeIf { it.isNotBlank() } ?: a.coverUrl, null,
-                    Modifier.fillMaxWidth().fillMaxHeight(0.82f).graphicsLayer {
+                    Modifier.fillMaxWidth().fillMaxHeight(0.88f).graphicsLayer {
                         if (!reduced) {
                             val offset = pager.pageOffset(page)
                             translationX = offset * size.width * 0.16f
@@ -330,18 +330,20 @@ private fun HeroCarousel(
                 )
             }
         }
-        Box(Modifier.fillMaxSize().kazeAmbientLight(glow, if (c.isLight) 0.15f else 0.30f))
+        if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(glow, if (c.isLight) 0.13f else 0.23f, centerX = 0.78f, centerY = 0.61f))
         Box(
             Modifier.fillMaxSize().background(
                 Brush.verticalGradient(
-                    0f to c.background.copy(alpha = if (c.isLight) 0.9f else 0.58f),
-                    0.22f to Color.Transparent,
-                    0.5f to c.background.copy(alpha = if (c.isLight) 0.93f else 0.78f),
-                    0.76f to c.background,
+                    0f to c.background.copy(alpha = if (c.isLight) 0.84f else 0.61f),
+                    0.20f to Color.Transparent,
+                    0.39f to c.background.copy(alpha = if (c.isLight) 0.66f else 0.33f),
+                    0.56f to c.background.copy(alpha = if (c.isLight) 0.96f else 0.88f),
+                    0.82f to c.background,
+                    1f to c.background,
                 ),
             ),
         )
-        Box(Modifier.fillMaxSize().kazeAmbientLight(c.accent, if (c.isLight) 0.07f else 0.23f, centerX = 1f))
+        if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(glow, if (c.isLight) 0.09f else 0.15f, centerX = 1f, centerY = 0.73f))
 
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
             AnimatedContent(
