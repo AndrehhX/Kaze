@@ -31,6 +31,70 @@ def gesture(up=True):
     adb("shell", "input", "swipe", "540", start, "540", end, "510")
 
 
+def settings():
+    with record("10-ajustes", 18):
+        tap("Ajustes")
+        find(("Apariencia",))
+        screenshot("10-ajustes")
+        tap("Reproducción")
+        find(("Tamaño de subtítulos",))
+        screenshot("11-categoria")
+        tap("Atrás")
+    field = find(("Buscar en ajustes",), timeout=8, required=False)
+    if field is not None:
+        qa["tap_node"](field)
+        adb("shell", "input", "text", "subtitulos")
+        find(("Reproducción",))
+        assert find(("Descargas",), timeout=3, required=False) is None, "La búsqueda dejó visibles categorías ajenas"
+        screenshot("11b-busqueda-ajustes")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap("Atrás")
+    tap("Atrás")
+
+
+def catalog():
+    tap("Inicio")
+    find(("Ver ficha",), timeout=55)
+    screenshot("02-inicio")
+    with record("03-scroll-inicio"):
+        gesture()
+        time.sleep(0.7)
+        screenshot("03-scroll-inicio")
+        gesture(False)
+    with record("04-ficha", 15):
+        tap("Ver ficha")
+        find(("Empezar a ver EP 1", "Episodios"), timeout=40)
+        screenshot("04-ficha")
+        tap("Atrás")
+    tap("Buscar anime")
+    with record("12-busqueda", 12):
+        find(("Atrás",))
+        adb("shell", "input", "text", "Frieren")
+        find(("Borrar búsqueda",))
+        time.sleep(2)
+        screenshot("12-busqueda")
+        adb("shell", "input", "keyevent", "KEYCODE_BACK")
+        tap("Atrás")
+
+
+def roulette():
+    tap("Explorar")
+    tap("Ruleta de anime")
+    with record("13-ruleta", 24):
+        tap("Girar")
+        find(("Resultado del sorteo",), timeout=56)
+        screenshot("13-ruleta")
+        tap("Atrás")
+
+
+def local_party():
+    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
+        "-d", "kaze://party/LOCAL", qa["PACKAGE"])
+    with record("14-sala-de-prueba", 15):
+        find(("Subtitulado",))
+        screenshot("14-sala-de-prueba")
+
+
 def run():
     qa["start_guest"]()
     tap("Perfil")
@@ -43,24 +107,13 @@ def run():
     with record("01-arranque", 14):
         launch()
         find(("Inicio",))
-    find(("Ver ficha",), timeout=52)
-    screenshot("02-inicio")
-    with record("03-scroll-inicio"):
-        gesture()
-        time.sleep(0.6)
-        screenshot("03-scroll-inicio")
-        gesture(False)
-    with record("04-ficha"):
-        tap("Ver ficha")
-        find(("Atrás",))
-        time.sleep(1)
-        screenshot("04-ficha")
-        tap("Atrás")
-    with record("05-navegacion", 14):
+    with record("05-navegacion", 19):
         tap("Mis listas")
         screenshot("06-biblioteca")
         tap("Explorar")
         screenshot("07-explorar")
+        tap("Comunidad")
+        screenshot("07b-comunidad")
         tap("Perfil")
     screenshot("08-perfil")
     with record("08-perfil"):
@@ -68,34 +121,38 @@ def run():
         time.sleep(0.6)
         screenshot("09-perfil-desplazado")
         gesture(False)
-    with record("10-ajustes", 12):
-        tap("Ajustes")
-        find(("Apariencia",))
-        screenshot("10-ajustes")
-        tap("Reproducción")
-        find(("Tamaño de subtítulos",))
-        screenshot("11-categoria")
-        tap("Atrás")
-    tap("Atrás")
-    tap("Inicio")
-    tap("Buscar anime")
-    with record("12-busqueda"):
-        adb("shell", "input", "text", "Frieren")
-        time.sleep(2)
-        screenshot("12-busqueda")
-    launch()
-    tap("Explorar")
-    tap("Ruleta de anime")
-    with record("13-ruleta", 16):
-        tap("Girar")
-        find(("Resultado del sorteo",), timeout=72)
-        screenshot("13-ruleta")
-    adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
-        "-d", "kaze://party/LOCAL", qa["PACKAGE"])
-    with record("14-sala-de-prueba", 12):
-        find(("Subtitulado",))
-        screenshot("14-sala-de-prueba")
+    failures = []
+    scenarios = [
+        ("ajustes", settings),
+        ("biblioteca", library),
+        ("catalogo", catalog),
+        ("ruleta", roulette),
+        ("sala", local_party),
+    ]
+    for name, scenario in scenarios:
+        try:
+            scenario()
+        except (AssertionError, subprocess.SubprocessError) as error:
+            failures.append(f"{name}: {error}")
+            screenshot(f"error-{name}")
+            print(f"Recorrido incompleto: {failures[-1]}", flush=True)
+            adb("shell", "am", "force-stop", qa["PACKAGE"])
+            launch()
+            find(("Inicio",))
+    (evidence / "recorridos.txt").write_text("\n".join(failures) if failures else "Recorridos correctos.\n", encoding="utf-8")
+    assert not failures, "\n".join(failures)
     print("Recorridos de Project Fluid completados.")
+
+
+def library():
+    with record("06-biblioteca", 16):
+        tap("Mis listas")
+        tap("Descargas")
+        time.sleep(0.8)
+        screenshot("06b-descargas")
+        tap("Historial")
+        time.sleep(0.6)
+        screenshot("06c-historial")
 
 
 try:

@@ -8,10 +8,6 @@ on:
 permissions:
   contents: read
 
-concurrency:
-  group: project-fluid-android
-  cancel-in-progress: true
-
 jobs:
   build:
     runs-on: ubuntu-latest

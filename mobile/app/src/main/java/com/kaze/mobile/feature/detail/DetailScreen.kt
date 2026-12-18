@@ -99,6 +99,7 @@ import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.components.artworkLight
 import com.kaze.mobile.core.text.SafeRichText
 import com.kaze.mobile.domain.model.Anime
 import com.kaze.mobile.domain.model.AnimeDetail
@@ -339,27 +340,29 @@ private fun DetailHeader(detail: AnimeDetail, entry: LibraryEntry?, sharedKey: S
     val reduced = Kaze.reducedMotion
     val ambient = LocalAmbientEffects.current
     val artColor = remember(a.color) { parseHexColor(a.color) }
+    val artwork = a.bannerUrl?.takeIf { it.isNotBlank() } ?: a.coverUrl
+    val tint by artworkLight(artwork, artColor, c.secondary)
     Column {
         // The banner fades out through an alpha mask, so it melts into each theme's backdrop without a seam.
         Box(
-            Modifier.fillMaxWidth().height(280.dp).clipToBounds()
+            Modifier.fillMaxWidth().height(302.dp).clipToBounds()
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                 .drawWithContent {
                     drawContent()
-                    drawRect(Brush.verticalGradient(0.45f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                    drawRect(Brush.verticalGradient(0.54f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
                 }
         ) {
             AnimeImage(
-                a.bannerUrl?.takeIf { it.isNotBlank() } ?: a.coverUrl, null,
+                artwork, null,
                 Modifier.fillMaxSize().graphicsLayer {
                     if (!reduced) translationY = scroll().coerceAtMost(640) * 0.24f
                 },
                 placeholderColor = artColor,
             )
-            if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(artColor ?: c.primary, if (c.isLight) 0.10f else 0.24f))
+            if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(tint, if (c.isLight) 0.13f else 0.22f, centerY = 0.60f))
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                0f to c.background.copy(alpha = if (c.isLight) 0.72f else 0.62f),
-                0.40f to Color.Transparent,
+                0f to c.background.copy(alpha = if (c.isLight) 0.72f else 0.55f),
+                0.29f to Color.Transparent,
                 1f to c.background,
             )))
         }

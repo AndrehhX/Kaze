@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -206,8 +207,8 @@ fun SettingsScreen(
 }
 
 private enum class SettingsSection(val title: String, val icon: ImageVector, val keywords: String) {
-    Account("Tu cuenta", Icons.Filled.AccountCircle, "sesión contraseña privacidad perfil AniList cuentas vinculadas"),
     Playback("Reproducción", Icons.Filled.PlayCircle, "episodio saltar intro subtítulos modo cine"),
+    Account("Tu cuenta", Icons.Filled.AccountCircle, "sesión contraseña privacidad perfil AniList cuentas vinculadas"),
     Downloads("Descargas", Icons.Filled.Download, "wifi datos almacenar almacenamiento"),
     Notifications("Notificaciones", Icons.Filled.Notifications, "avisos estreno amigos alertas permisos"),
     More("Más opciones", Icons.Filled.Tune, "logros estadísticas caché limpiar anónimas"),
@@ -286,8 +287,14 @@ private fun SettingsDashboard(
                             SettingsSection.Notifications -> SettingsArt.SIGNAL
                             SettingsSection.More -> SettingsArt.TRAIL
                         }
-                        SettingsTile(section.title, section.icon, tint, art, { keyboard.clearFocus(); onSection(section) },
-                            Modifier.weight(1f).staggeredReveal(section.ordinal + 1))
+                        val hasPrimary = row.size == 2 && SettingsSection.Playback in row
+                        val weight = if (hasPrimary && section == SettingsSection.Playback) 1.28f else 1f
+                        SettingsTile(
+                            section.title, section.icon, tint, art,
+                            onClick = { keyboard.clearFocus(); onSection(section) },
+                            modifier = Modifier.weight(weight).staggeredReveal(section.ordinal + 1),
+                            prominent = hasPrimary,
+                        )
                     }
                 }
             }
@@ -306,12 +313,13 @@ private fun SettingsTile(
     art: SettingsArt,
     onClick: () -> Unit,
     modifier: Modifier,
+    prominent: Boolean,
 ) {
     val c = Kaze.colors
     val interaction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 12.dp)
     Box(
-        modifier.heightIn(min = 108.dp)
+        modifier.heightIn(min = if (prominent) 124.dp else if (art == SettingsArt.TRAIL) 84.dp else 105.dp)
             .pressScale(interaction, 0.98f)
             .clip(shape)
             .background(Brush.linearGradient(listOf(lerp(c.surface, tint, 0.04f), lerp(c.surfaceHigh, tint, if (c.isLight) 0.10f else 0.17f))))
@@ -319,8 +327,13 @@ private fun SettingsTile(
             .clickable(interaction, androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick),
     ) {
         SettingsIllustration(art, tint, Modifier.matchParentSize())
-        Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
-            Icon(icon, null, tint = tint, modifier = Modifier.size(19.dp))
+        Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(
+                Modifier.size(30.dp).background(tint.copy(alpha = if (c.isLight) 0.16f else 0.10f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
+            }
             Text(title, style = Kaze.type.titleSmall, color = c.text)
         }
     }
@@ -456,7 +469,8 @@ private fun NavItem(icon: ImageVector, title: String, subtitle: String?, onClick
 private fun SwitchItem(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit, icon: ImageVector? = null) {
     val c = Kaze.colors
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Switch, onClickLabel = title) { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = c.primary, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(14.dp)) }

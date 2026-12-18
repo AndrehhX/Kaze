@@ -110,6 +110,8 @@ import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.KazeSpinner
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
+import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.components.ScoreBadge
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
@@ -317,9 +319,14 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
         }
     }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val winner = s.winnerIndex?.let { s.pool.getOrNull(it) }
+    val tint = parseHexColor(winner?.color) ?: c.secondary
+    Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary, focus = 0.48f).verticalScroll(rememberScrollState())) {
         KazeTopBar("Ruleta de anime", onBack)
-        Box(Modifier.fillMaxWidth().height(260.dp), contentAlignment = Alignment.Center) {
+        Box(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp).height(260.dp).kazeGlass(Kaze.style.cardShape, tint),
+            contentAlignment = Alignment.Center,
+        ) {
             val itemW = posterWidth
             val pxW = with(LocalDensity.current) { itemW.toPx() }
             if (reel.isEmpty()) {
@@ -361,12 +368,11 @@ fun RouletteScreen(onBack: () -> Unit, onOpenAnime: (Anime, String?) -> Unit, vm
                 // Selection frame
                 Box(
                     Modifier.width(itemW + 10.dp).aspectRatio(0.7f)
-                        .border(2.dp, c.primary, Kaze.style.posterShape)
+                        .border(2.dp, c.primary.copy(alpha = 0.72f), Kaze.style.posterShape)
                 )
             }
         }
 
-        val winner = s.winnerIndex?.let { s.pool.getOrNull(it) }
         AnimatedContent(
             targetState = if (lastCompletedSpin == s.spinId) winner else null,
             transitionSpec = {

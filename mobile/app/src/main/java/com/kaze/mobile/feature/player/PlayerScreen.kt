@@ -279,7 +279,7 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
 private fun ThemedControl(icon: ImageVector, label: String, onClick: () -> Unit, main: Boolean, size: Dp, buffering: Boolean = false) {
     val c = Kaze.colors
     val interaction = remember { MutableInteractionSource() }
-    val background = if (main) lerp(c.primary, Color.White, 0.72f) else Color.Black.copy(alpha = 0.6f)
+    val background = if (main) lerp(c.primary, Color.White, 0.81f) else Color(0xFF11151C).copy(alpha = 0.74f)
     val foreground = if (main) Color(0xFF12111B) else Color.White
     Box(
         Modifier.size(size)
@@ -313,10 +313,10 @@ private fun Controls(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, im
     var scrub by remember { mutableStateOf<Float?>(null) }
     val dur = ui.durationMs.coerceAtLeast(1)
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-        0f to Color.Black.copy(alpha = 0.82f),
-        0.3f to Color.Transparent,
+        0f to Color(0xEB080C13),
+        0.35f to Color.Transparent,
         0.67f to Color.Transparent,
-        1f to Color.Black.copy(alpha = 0.88f),
+        1f to Color(0xF5090D14),
     ))) {
         // Arriba: cerrar, (título en pantalla completa) y pocas acciones.
         Row(
@@ -585,7 +585,7 @@ private fun PlayerSettingsSheet(ui: PlayerUi, vm: PlayerViewModel, showStats: Bo
             val ambient = LocalAmbientEffects.current
             Row(
                 Modifier.fillMaxWidth()
-                    .then(if (ambient) Modifier.kazeAmbientLight(c.primary, if (c.isLight) 0.08f else 0.18f) else Modifier)
+                    .then(if (ambient) Modifier.kazeAmbientLight(c.secondary, if (c.isLight) 0.09f else 0.22f, centerX = 0.95f) else Modifier)
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {

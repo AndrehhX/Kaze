@@ -103,6 +103,7 @@ import com.kaze.mobile.core.designsystem.components.ProgressLine
 import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.data.playback.DownloadStatus
@@ -152,7 +153,7 @@ fun LibraryScreen(
     LaunchedEffect(Unit) { vm.messages.collect { snackbar.showSnackbar(it) } }
     LaunchedEffect(initialTab) { ListsTab.entries.indexOfFirst { it.key == initialTab }.takeIf { it >= 0 }?.let { pager.scrollToPage(it) } }
 
-    Box(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize().kazeAtmosphere(c.secondary, focus = 0.93f)) {
         Column(Modifier.fillMaxSize().imePadding()) {
             Row(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Mis listas", style = Kaze.type.display, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })

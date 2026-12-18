@@ -35,6 +35,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -45,6 +46,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
+import com.kaze.mobile.core.designsystem.components.KazeWindMark
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.domain.model.AniListCatalog
@@ -77,7 +80,7 @@ fun DiscoverScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, bottom = 120.dp),
         horizontalArrangement = Arrangement.spacedBy(12.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp),
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxSize().kazeAtmosphere(c.secondary, focus = 0.08f),
     ) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 16.dp)) {
@@ -96,16 +99,21 @@ fun DiscoverScreen(
                 Spacer(Modifier.height(8.dp))
             }
         }
-        items(tools.size, key = { tools[it].title }, span = { i -> GridItemSpan(if (i == 0) maxLineSpan else 1) }) { i ->
+        items(tools.size, key = { tools[it].title }, span = { i ->
+            GridItemSpan(if (i == 0 || i == 1 && maxLineSpan >= 3) maxLineSpan else 1)
+        }) { i ->
             val t = tools[i]
             val tint = when (i) { 0 -> c.accent; 1, 3 -> c.primary; else -> c.secondary }
             Box(
-                Modifier.fillMaxWidth().heightIn(min = if (i == 0) 158.dp else 138.dp)
-                    .clip(Kaze.style.cardShape).background(c.surface)
-                    .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.11f else 0.23f) else Modifier)
+                Modifier.fillMaxWidth().heightIn(min = if (i == 0) 152.dp else 142.dp)
+                    .kazeGlass(Kaze.style.cardShape, tint)
+                    .then(if (ambient) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.11f else 0.23f, centerY = 0.25f) else Modifier)
                     .clickable(role = Role.Button, onClickLabel = t.title, onClick = t.onClick),
             ) {
-                Icon(t.icon, null, tint = tint.copy(alpha = 0.18f),
+                if (i == 0 && ambient) KazeWindMark(
+                    Modifier.align(Alignment.CenterEnd).offset(x = 15.dp, y = (-14).dp).size(156.dp)
+                        .alpha(0.26f),
+                ) else Icon(t.icon, null, tint = tint.copy(alpha = 0.18f),
                     modifier = Modifier.align(Alignment.CenterEnd).offset(x = (if (i == 0) 12 else 18).dp, y = 9.dp)
                         .size(if (i == 0) 146.dp else 92.dp))
                 Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
