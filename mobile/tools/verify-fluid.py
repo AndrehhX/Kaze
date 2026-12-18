@@ -96,6 +96,7 @@ def local_party():
 
 
 def run():
+    screenshot("00-emulador")
     qa["start_guest"]()
     tap("Perfil")
     tap("Ajustes")

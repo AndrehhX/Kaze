@@ -35,9 +35,19 @@ def tap_node(el):
 
 
 def ui_nodes():
-    adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True)
-    xml = adb("exec-out", "cat", "/sdcard/kaze-window.xml", capture=True)
-    return list(ET.fromstring(xml).iter("node"))
+    path = "/data/local/tmp/kaze-window.xml"
+    for _ in range(5):
+        try:
+            result = adb("shell", "uiautomator", "dump", "--compressed", path, capture=True)
+            if b"dumped to" in result:
+                xml = adb("exec-out", "cat", path, capture=True)
+                root = ET.fromstring(xml)
+                if root.tag == "hierarchy":
+                    return list(root.iter("node"))
+        except (ET.ParseError, subprocess.SubprocessError):
+            pass
+        time.sleep(0.55)
+    return []
 
 
 def find(labels, timeout=22, required=True):
