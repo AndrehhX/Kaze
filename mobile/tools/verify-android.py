@@ -281,15 +281,16 @@ def verify():
           "la aparición y apertura del aviso de prueba y el acceso visible a Google.")
 
 
-try:
-    if VERIFY_UPDATE_CODE:
-        verify_update()
-    elif VERIFY_LIVE:
-        verify_live_paths()
-    else:
-        verify()
-except (AssertionError, subprocess.SubprocessError, ET.ParseError):
-    screenshot("error")
-    adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True)
-    adb("pull", "/sdcard/kaze-window.xml", str(EVIDENCE / "error.xml"))
-    raise
+if __name__ == "__main__":
+    try:
+        if VERIFY_UPDATE_CODE:
+            verify_update()
+        elif VERIFY_LIVE:
+            verify_live_paths()
+        else:
+            verify()
+    except (AssertionError, subprocess.SubprocessError, ET.ParseError):
+        screenshot("error")
+        adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True)
+        adb("pull", "/sdcard/kaze-window.xml", str(EVIDENCE / "error.xml"))
+        raise
