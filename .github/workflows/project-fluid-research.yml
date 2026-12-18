@@ -9,6 +9,34 @@ permissions:
   contents: read
 
 jobs:
+  visual-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fluid-visual
+          run-id: 50243307187
+          github-token: ${{ github.token }}
+          path: evidence
+      - name: Crear hojas de contacto de la candidata verificada
+        run: |
+          mkdir -p contact
+          ffmpeg -v error -i evidence/01-arranque.mp4 -vf 'fps=5,scale=180:-2,tile=6x5' -frames:v 1 -y contact/01-arranque.jpg
+          for f in 02-inicio 04-ficha 06-biblioteca 07-explorar 07b-comunidad 08-perfil 09-perfil-desplazado 10-ajustes 11-categoria 11b-busqueda-ajustes 13-ruleta 14-sala-de-prueba; do
+            if [[ -f "evidence/$f.png" ]]; then
+              ffmpeg -v error -i "evidence/$f.png" -vf 'scale=380:-2' -frames:v 1 -y "contact/$f.jpg"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fluid-preview
+          path: contact
+          if-no-files-found: error
+          retention-days: 4
+
   visual-metadata:
     runs-on: ubuntu-latest
     timeout-minutes: 10
