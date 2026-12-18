@@ -307,6 +307,7 @@ internal fun EditorialProfileHero(
     BoxWithConstraints(Modifier.fillMaxWidth()) {
         val height = if (maxWidth >= 520.dp) 330.dp else if (art.isNullOrBlank()) 238.dp else 279.dp
         val stackedIdentity = largeText || maxWidth < 320.dp
+        val posterWidth = (maxWidth * 0.21f).coerceAtMost(116.dp)
         Box(
             Modifier.fillMaxWidth().height(height)
                 .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
@@ -326,7 +327,6 @@ internal fun EditorialProfileHero(
             if (!art.isNullOrBlank()) {
                 AnimeImage(art, null, Modifier.fillMaxSize().then(parallax), placeholderColor = c.surface)
                 if (collage.size > 1) {
-                    val posterWidth = (maxWidth * 0.21f).coerceAtMost(116.dp)
                     collage.take(3).forEachIndexed { index, poster ->
                         Box(
                             Modifier.align(Alignment.CenterEnd)
