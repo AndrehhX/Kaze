@@ -458,6 +458,43 @@ describe('createPlaybackGrant guards & hybrid resolver', () => {
     globalThis.fetch = originalFetch;
   });
 
+  it('mantiene AV1 para el modo normal y busca otra fuente cuando H.264 rechaza la remota', async () => {
+    vi.stubEnv('STREAM_RESOLVER_URL', 'https://resolver.example/api/stream/resolve');
+    const base = { id: 'unresolved', kind: 'mp4' as const, src: '', subtitles: [], markers: [], duration: 1440 };
+    vi.spyOn(animeStreamingProvider, 'getSeries').mockResolvedValue({
+      id: '999996', title: 'Test Anime', titleRomaji: 'Test Anime', titleJp: '', description: '', banner: null, cover: null,
+      color: '#a597ff', provider: 'anime-streaming', license: { name: 'Test', url: '', attribution: '' },
+      anilistId: 999996, demo: false, episodes: [
+        { id: '1', number: 1, title: 'Episodio 1', synopsis: '', thumbnail: null, asset: base },
+      ],
+    });
+    const remote = {
+      asset: { ...base, id: 'av1', src: 'https://a.mp4upload.com/original.mp4' },
+      quality: '1080p', serverName: '1080p', serverType: 'clean' as const, audioLanguage: 'ja' as const,
+    };
+    const local = {
+      ...remote, asset: { ...base, id: 'h264', src: 'https://a.mp4upload.com/alternativa.mp4' },
+      quality: '720p', serverName: '720p',
+    };
+    vi.spyOn(await import('@/lib/media/stream-availability'), 'isStreamCompatible')
+      .mockImplementation(async (asset, codec) => codec !== 'h264' || asset.src === local.asset.src);
+    const localResolver = vi.spyOn(await import('@/lib/media/providers/stream-resolver'), 'resolvePlayableStream')
+      .mockImplementation(async (options) => options.preferredServer === 'clean' ? local : null);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (url) =>
+      Response.json(new URL(String(url)).searchParams.get('server') === 'clean' ? remote : { notFound: true }));
+
+    const normal = await createPlaybackGrant('999996', '1', null, 'sub', undefined, 'av1');
+    expect(normal.ok && normal.grant.asset.src).toBe(remote.asset.src);
+    expect(localResolver).not.toHaveBeenCalled();
+
+    const compatible = await createPlaybackGrant('999996', '1', null, 'sub', undefined, 'h264');
+    expect(compatible.ok && compatible.grant.asset.src).toBe(local.asset.src);
+    expect(compatible.ok && compatible.grant.availableServers).toEqual([
+      expect.objectContaining({ id: 'clean', name: '720p' }),
+    ]);
+    expect(localResolver).toHaveBeenCalledWith(expect.objectContaining({ codecPreference: 'h264' }));
+  });
+
   it('permite que el resolver JSON esté en Azure pero rechaza que el grant envíe video a Azure', async () => {
     vi.stubEnv('STREAM_RESOLVER_URL', 'https://resolver-test.azurewebsites.net/api/stream/resolve');
     vi.stubEnv('AZURE_MEDIA_ORIGIN', 'https://video-backend.example');

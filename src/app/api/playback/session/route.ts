@@ -26,7 +26,11 @@ async function issueGrant(parsedData: z.infer<typeof querySchema>, cacheOk?: str
       parsedData.codecPreference,
     );
     if (!result.ok) {
-      return json({ error: "Playback not available", reason: result.entitlement.reason }, { status: result.status, cache: "no-store" });
+      const reason = result.entitlement.reason;
+      const error = reason === "compatible-source-unavailable"
+        ? "Por ahora este episodio no tiene una fuente compatible con tu dispositivo."
+        : "Playback not available";
+      return json({ error, reason }, { status: result.status, cache: "no-store" });
     }
     return json({ grant: result.grant }, { cache: cacheOk ?? "no-store" });
   } catch (err) {
@@ -50,7 +54,7 @@ export async function GET(req: NextRequest) {
     codecPreference: sp.get("codecPreference") || undefined,
   });
   if (!parsed.success) return json({ error: "Invalid request" }, { status: 400 });
-  return issueGrant(parsed.data, GRANT_CDN_CACHE);
+  return issueGrant(parsed.data, parsed.data.codecPreference === "h264" ? undefined : GRANT_CDN_CACHE);
 }
 
 /**

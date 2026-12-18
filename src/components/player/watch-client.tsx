@@ -28,15 +28,23 @@ export async function requestGrant(
   if (preferredAudio) params.set("preferredAudio", preferredAudio);
   if (preferredServer) params.set("preferredServer", preferredServer);
   if (codecPreference) params.set("codecPreference", codecPreference);
+  // El GET puede tener sesiones antiguas en el CDN. POST comparte el resolutor
+  // y su caché interna, sin reutilizar una respuesta hecha antes de validar el códec.
+  const compatible = codecPreference === "h264";
+  const url = compatible ? "/api/playback/session" : `/api/playback/session?${params.toString()}`;
+  const request: RequestInit = compatible
+    ? {
+      method: "POST",
+      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      body: JSON.stringify(Object.fromEntries(params)),
+    }
+    : { method: "GET", headers: { Accept: "application/json" } };
 
   // Intentar obtener la sesión de streaming con tolerancia activa a cold-starts de Serverless
   const maxAttempts = 5;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const res = await fetch(`/api/playback/session?${params.toString()}`, {
-        method: "GET",
-        headers: { Accept: "application/json" },
-      });
+      const res = await fetch(url, request);
       const body = await res.json().catch(() => null);
       if (res.ok && body?.grant) {
         return body.grant as PlaybackGrant;
@@ -73,12 +81,14 @@ export function usePlaybackGrant(
   preferredServer?: "fast" | "clean",
   codecPreference?: "av1" | "h264"
 ) {
+  const codec = codecPreference ?? (isAppleMobile() ? "h264" : undefined);
   return useQuery({
-    queryKey: ["grant", seriesId, episodeId, preferredAudio, preferredServer, codecPreference],
-    queryFn: () => requestGrant(seriesId, episodeId, preferredAudio, preferredServer, codecPreference),
+    queryKey: ["grant", seriesId, episodeId, preferredAudio, preferredServer, codec],
+    queryFn: () => requestGrant(seriesId, episodeId, preferredAudio, preferredServer, codec),
     staleTime: 60 * 60_000,
-    placeholderData: (previousData) => previousData,
-    retry: 2,
+    placeholderData: (previousData, previousQuery) => previousQuery?.queryKey[5] === codec ? previousData : undefined,
+    retry: (count, failure) => count < 2 &&
+      (failure as { reason?: string }).reason !== "compatible-source-unavailable",
     retryDelay: (attempt) => Math.min(attempt * 2000, 5000),
   });
 }
@@ -97,13 +107,8 @@ const SHORTCUTS: [string, string][] = [
   ["0–9", "Saltar a 0–90%"],
 ];
 
-/**
- * Detecta si el cliente es iPadOS o iOS (Safari Apple sin decodificador AV1 por hardware).
- * En estos dispositivos, AV1 genera un bloqueo de 15 segundos antes de que el navegador lance error.
- * Al solicitar H.264 directamente, el reproductor carga de forma instantánea (<0.5s).
- * En PC (Windows, Linux) y Android se mantiene inalterado AnimeAV1 1080p Ultra Rápido.
- */
-function isAppleOrNonAV1(): boolean {
+/** Incluye iPadOS cuando Safari presenta la identidad de escritorio. */
+function isAppleMobile(): boolean {
   if (typeof window === "undefined") return false;
   const ua = window.navigator.userAgent;
   const isIOS = /iPad|iPhone|iPod/.test(ua);
@@ -123,7 +128,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   // botones se marcan según lo que de verdad se esté reproduciendo.
   const [preferredServer, setPreferredServer] = useState<"fast" | "clean" | null>(null);
   const [codecPreference, setCodecPreference] = useState<"av1" | "h264">(() =>
-    isAppleOrNonAV1() ? "h264" : "av1"
+    isAppleMobile() ? "h264" : "av1"
   );
   const { data: grant, isLoading, error, refetch } = usePlaybackGrant(
     seriesId,

@@ -120,8 +120,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     });
 
     expect(result).toBeNull();
-    expectOrder(providerHosts(hosts), ['monoschinos.st', 'www3.animeflv.net']);
-    expect(firstIndexOf(providerHosts(hosts), 'animeav1.com')).toBe(-1);
+    expectOrder(providerHosts(hosts), ['monoschinos.st', 'www3.animeflv.net', 'animeav1.com']);
     expect(firstIndexOf(providerHosts(hosts), 'jkanime.net')).toBe(-1);
   });
 

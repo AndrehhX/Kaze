@@ -60,7 +60,7 @@ export type CatalogSeries = {
 
 export type Entitlement =
   | { allowed: true; reason: "demo-open-license" | "licensed" }
-  | { allowed: false; reason: "not-licensed" | "region" | "auth-required" | "unknown-episode" };
+  | { allowed: false; reason: "not-licensed" | "region" | "auth-required" | "unknown-episode" | "compatible-source-unavailable" };
 
 export type ServerOption = {
   id: "fast" | "clean";

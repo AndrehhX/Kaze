@@ -6,7 +6,7 @@ import { resolvePlayableStream, type ResolvedStream } from "./providers/stream-r
 import { isMalIdDubbedInSpanish, resolveMalId } from "./dub-catalog";
 import { withDirectPlayback } from "./direct-playback";
 import { buildServerOptions } from "./server-options";
-import { isStreamAvailable } from "./stream-availability";
+import { isStreamCompatible } from "./stream-availability";
 import type { CatalogSeries, Entitlement, PlaybackGrant, ServerOption } from "./types";
 
 /**
@@ -186,7 +186,7 @@ async function resolveCachedStream(input: {
 }): Promise<ResolvedStream | null> {
   const key = `${input.anilistId}:${input.episodeNumber}:${input.sourceEpisodeOffset ?? 0}:${input.preferredAudio ?? "sub"}:${input.preferredServer ?? "fast"}:${input.codecPreference ?? "av1"}`;
   const hit = getCachedStreamHit(key);
-  if (hit && await isStreamAvailable(hit.asset)) return hit;
+  if (hit && await isStreamCompatible(hit.asset, input.codecPreference)) return hit;
   if (hit) streamHitCache.delete(key);
 
   const existing = streamInFlight.get(key);
@@ -199,7 +199,7 @@ async function resolveCachedStream(input: {
     const vps: VpsLookupResult = input.sourceEpisodeOffset
       ? { kind: "unavailable" }
       : await fetchFromVpsResolver(input);
-    if (vps.kind === "hit" && await isStreamAvailable(vps.stream.asset)) {
+    if (vps.kind === "hit" && await isStreamCompatible(vps.stream.asset, input.codecPreference)) {
       let best = vps.stream;
       // El microservicio de la VPS devuelve a veces el MP4 720p de MonosChinos aunque
       // AnimeAV1 tenga ese mismo episodio en MP4 1920x1080. Como los dos son MP4
@@ -217,7 +217,7 @@ async function resolveCachedStream(input: {
       setCachedStreamHit(key, best);
       return best;
     }
-    if (vps.kind === "miss") {
+    if (vps.kind === "miss" && input.codecPreference !== "h264") {
       return null;
     }
     const local = await resolvePlayableStream(input);
@@ -363,6 +363,8 @@ export async function createPlaybackGrant(
       serverName = resolved.serverName;
       currentServer = resolved.serverType ?? resolvedServer;
       availableServers = buildServerOptions(mainServer, sources[0], altServer, sources[1], currentServer);
+    } else if (codecPreference === "h264") {
+      return { ok: false, entitlement: { allowed: false, reason: "compatible-source-unavailable" }, status: 404 };
     }
   }
 
@@ -376,7 +378,10 @@ export async function createPlaybackGrant(
 
   // MP4 servido directo por el CDN de origen: el navegador no gasta peticiones del
   // Worker ni ancho de banda de la VPS. El proxy queda como respaldo.
-  playAsset = withDirectPlayback(playAsset);
+  // En modo compatible el enlace directo se deriva del mismo recurso que se comprobó.
+  playAsset = withDirectPlayback(codecPreference === "h264" && series.anilistId
+    ? { ...playAsset, direct: undefined, fallbackSrc: undefined }
+    : playAsset);
 
   const brief = (i: number) => {
     const e = series.episodes[i];

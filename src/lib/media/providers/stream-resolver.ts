@@ -1,7 +1,7 @@
 import { fetchAniSkipMarkers } from '../aniskip';
 import { isMalIdDubbedInSpanish, resolveMalId } from '../dub-catalog';
 import type { MediaAsset, TimingMarker } from '../types';
-import { isStreamAvailable } from '../stream-availability';
+import { isStreamCompatible } from '../stream-availability';
 import { DIRECT_PROVIDER_HOSTS, mediaUrlForProvider, type DirectMediaProvider } from './stream/http';
 import type { ResolvedStream, StreamResolutionOptions } from './stream/types';
 import { resolveFromAnimeAV1 } from './stream/providers/animeav1';
@@ -99,7 +99,7 @@ export async function resolvePlayableStream(
   const cached = streamCache.get(cacheKey);
   let excludeAssetIds = opts.excludeAssetIds ?? [];
   if (cached && Date.now() < cached.expiresAt) {
-    if (cached.value && await isStreamAvailable(cached.value.asset)) {
+    if (cached.value && !excludeAssetIds.includes(cached.value.asset.id) && await isStreamCompatible(cached.value.asset, opts.codecPreference)) {
       return cached.value;
     }
     if (cached.value?.asset.id) excludeAssetIds = [...new Set([...excludeAssetIds, cached.value.asset.id])];
@@ -157,7 +157,7 @@ async function resolvePlayableStreamUncached(
         !stream?.asset?.src ||
         stream.asset.kind !== expectedKind(server) ||
         opts.excludeAssetIds?.includes(stream.asset.id) ||
-        !(await isStreamAvailable(stream.asset))
+        !(await isStreamCompatible(stream.asset, opts.codecPreference))
       ) return null;
       // El tipo reproducido es la fuente de verdad; los nombres heredados de los
       // scrapers no siempre coinciden con el formato que devolvieron.
@@ -195,9 +195,9 @@ async function resolvePlayableStreamUncached(
         tryAv1(dialect, 'fast'),
         tryLat(dialect, 'fast'),
       ]);
-      streamResult =
-        (av1Res.status === 'fulfilled' && av1Res.value) ? av1Res.value :
-        (latRes.status === 'fulfilled' && latRes.value) ? latRes.value : null;
+      const av1 = av1Res.status === 'fulfilled' ? av1Res.value : null;
+      const lat = latRes.status === 'fulfilled' ? latRes.value : null;
+      streamResult = forceH264 ? lat ?? av1 : av1 ?? lat;
 
     }
 
@@ -226,6 +226,8 @@ async function resolvePlayableStreamUncached(
         streamResult = await tryJk();
         if (!streamResult) streamResult = await tryMc('fast');
       }
+      // La compatibilidad se verifica por archivo. Este proveedor también puede tener AVC.
+      if (!streamResult) streamResult = await tryAv1('sub', serverPref);
     } else {
       if (wantClean) {
         // 1080p MP4 primero: AnimeAV1 sirve el mismo episodio en MP4 1920x1080 (AV1)
