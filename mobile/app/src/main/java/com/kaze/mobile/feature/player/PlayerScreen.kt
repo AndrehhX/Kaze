@@ -413,11 +413,11 @@ private fun SkipButton(text: String, onClick: () -> Unit, modifier: Modifier) {
 private fun NextEpisodeCard(seconds: Int, episode: Int, coverUrl: String?, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
     val c = Kaze.colors
     Column(
-        modifier.width(284.dp).kazeGlass(RoundedCornerShape(18.dp)).padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier.width(220.dp).kazeGlass(RoundedCornerShape(16.dp)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(96.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surfaceHigh)) {
+            Box(Modifier.width(64.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(c.surfaceHigh)) {
                 if (!coverUrl.isNullOrBlank()) AnimeImage(coverUrl, null, Modifier.fillMaxSize())
             }
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
