@@ -35,6 +35,17 @@ export function SiteHeader() {
       scrolled ? "k-nav" : "border-b border-transparent bg-gradient-to-b from-bg/85 via-bg/40 to-transparent",
       path === "/discover" && "max-lg:border-line max-lg:bg-surface max-lg:bg-none max-lg:backdrop-filter-none",
     )}>
+      {theme === "navidad" && (
+        <>
+          <svg className="k-xmas-garland" viewBox="0 0 1200 16" preserveAspectRatio="none" aria-hidden>
+            <path d="M0 4 C 100 12, 200 12, 300 4 S 500 12, 600 4 S 800 12, 900 4 S 1100 12, 1200 4" fill="none" stroke="rgb(31 92 61 / 0.9)" strokeWidth="6" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            <path d="M0 4 C 100 12, 200 12, 300 4 S 500 12, 600 4 S 800 12, 900 4 S 1100 12, 1200 4" fill="none" stroke="#f2c14e" strokeWidth="4" strokeLinecap="round" strokeDasharray="0.1 30" vectorEffect="non-scaling-stroke" />
+            <path d="M0 4 C 100 12, 200 12, 300 4 S 500 12, 600 4 S 800 12, 900 4 S 1100 12, 1200 4" fill="none" stroke="#e85d75" strokeWidth="4" strokeLinecap="round" strokeDasharray="0.1 30" strokeDashoffset="15" vectorEffect="non-scaling-stroke" />
+          </svg>
+          <span className="k-xmas-bauble left-1" />
+          <span className="k-xmas-bauble right-1" />
+        </>
+      )}
       <div className="container-k flex h-[var(--k-nav-h)] items-center gap-2 xl:gap-3">
         <Logo className="mr-1 shrink-0 xl:mr-2" />
         <nav aria-label="Principal" className="hidden min-w-0 flex-1 items-center gap-0.5 overflow-hidden lg:flex">

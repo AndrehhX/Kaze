@@ -252,35 +252,35 @@ html, body, button, a, input, select, textarea, [role="button"], [role="tab"] {
 
 /* ── Theme E — Nochebuena KAZE ─────────────────────────────── */
 [data-theme="navidad"] {
-  --k-bg: #0a0f12;
-  --k-surface: #111a1e;
-  --k-elevated: #18262b;
-  --k-primary: #e85d75;
-  --k-primary-ink: #ff9aab;
-  --k-secondary: #2f9e6e;
+  --k-bg: #43080f;
+  --k-surface: #55101a;
+  --k-elevated: #6a1521;
+  --k-primary: #d64545;
+  --k-primary-ink: #f0c060;
+  --k-secondary: #2f6b4f;
   --k-accent: #f2c14e;
-  --k-text: #fdf6ec;
-  --k-muted: #b3aab5;
-  --k-line: rgb(232 93 117 / 0.18);
-  --k-glass: rgb(17 26 30 / 0.72);
-  --k-scrim: 10 15 18;
+  --k-text: #f8ead2;
+  --k-muted: #d9a98f;
+  --k-line: rgb(232 176 75 / 0.22);
+  --k-glass: rgb(85 16 26 / 0.72);
+  --k-scrim: 67 8 15;
   --k-danger: #ff6b6b;
-  --k-success: #52d6a0;
+  --k-success: #7fd6a8;
 
-  --k-btn-bg: linear-gradient(135deg, #b8324a 0%, #e85d75 62%, #f2a65a 100%);
-  --k-btn-fg: #fff8f0;
-  --k-btn-shadow: 0 10px 30px -10px rgb(232 93 117 / 0.6), inset 0 1px 0 rgb(255 255 255 / 0.2);
-  --k-btn-ghost: rgb(253 246 236 / 0.07);
+  --k-btn-bg: linear-gradient(180deg, #c2202e 0%, #95121f 100%);
+  --k-btn-fg: #fff4e2;
+  --k-btn-shadow: 0 10px 28px -12px rgb(0 0 0 / 0.9), inset 0 1px 0 rgb(255 236 204 / 0.22);
+  --k-btn-ghost: rgb(255 236 204 / 0.08);
 
-  --k-radius-card: 18px;
-  --k-radius-btn: 14px;
-  --k-radius-panel: 24px;
+  --k-radius-card: 14px;
+  --k-radius-btn: 10px;
+  --k-radius-panel: 18px;
   --k-radius-chip: 999px;
-  --k-card-border: 1px solid rgb(242 193 78 / 0.16);
-  --k-shadow-card: 0 20px 46px -24px rgb(0 0 0 / 0.95);
-  --k-shadow-pop: 0 30px 80px -22px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(242 193 78 / 0.22), 0 0 70px -25px rgb(232 93 117 / 0.5);
-  --k-hover-glow: 0 0 0 1px rgb(242 193 78 / 0.5), 0 22px 52px -18px rgb(232 93 117 / 0.55);
-  --k-ring: 0 0 0 2px #0b0e14, 0 0 0 4px #f2c14e, 0 0 18px 2px rgb(242 193 78 / 0.45);
+  --k-card-border: 1px solid rgb(232 176 75 / 0.28);
+  --k-shadow-card: 0 20px 46px -24px rgb(0 0 0 / 0.9);
+  --k-shadow-pop: 0 30px 80px -22px rgb(0 0 0 / 0.9), 0 0 0 1px rgb(232 176 75 / 0.3), 0 0 60px -22px rgb(210 40 50 / 0.6);
+  --k-hover-glow: 0 0 0 1px rgb(242 193 78 / 0.55), 0 22px 52px -18px rgb(149 18 31 / 0.8);
+  --k-ring: 0 0 0 2px #43080f, 0 0 0 4px #f2c14e, 0 0 18px 2px rgb(242 193 78 / 0.45);
 
   --k-font-display: var(--font-space-grotesk), var(--font-noto-jp), sans-serif;
   --k-font-label: var(--font-geist), sans-serif;
@@ -290,12 +290,12 @@ html, body, button, a, input, select, textarea, [role="button"], [role="tab"] {
   --k-label-tracking: 0.14em;
   --k-label-transform: uppercase;
 
-  --k-hero-overlay: linear-gradient(90deg, rgb(10 15 18 / 0.97) 0%, rgb(10 15 18 / 0.74) 38%, rgb(10 15 18 / 0.12) 70%), linear-gradient(0deg, #0a0f12 0%, rgb(10 15 18 / 0) 42%);
-  --k-chart-1: #e85d75;
-  --k-chart-2: #2f9e6e;
-  --k-chart-3: #f2c14e;
-  --k-chart-4: #8ecae6;
-  --k-chart-5: #f7a8b8;
+  --k-hero-overlay: linear-gradient(90deg, rgb(67 8 15 / 0.97) 0%, rgb(67 8 15 / 0.72) 38%, rgb(67 8 15 / 0.08) 70%), linear-gradient(0deg, #43080f 0%, rgb(67 8 15 / 0) 42%);
+  --k-chart-1: #f2c14e;
+  --k-chart-2: #d64545;
+  --k-chart-3: #7fd6a8;
+  --k-chart-4: #f7a8b8;
+  --k-chart-5: #e8b04b;
   color-scheme: dark;
 }
 
@@ -1055,19 +1055,19 @@ html[data-motion="reduce"] *::after {
   --km-title-shadow: none;
 }
 [data-theme="navidad"] {
-  --km-ink: #fdf6ec;
-  --km-paper: #10141d;
-  --km-tone: rgb(232 93 117 / 0.26);
+  --km-ink: #f8ead2;
+  --km-paper: #3a070d;
+  --km-tone: rgb(242 193 78 / 0.22);
   --km-tone-size: 7px;
-  --km-frame: 1px solid rgb(242 193 78 / 0.32);
+  --km-frame: 1px solid rgb(242 193 78 / 0.35);
   --km-frame-w: 1px;
-  --km-shelf: linear-gradient(180deg, #2a1a22 0%, #16241f 60%, #080a0f 100%);
-  --km-shelf-edge: linear-gradient(90deg, transparent, rgb(242 193 78 / 0.9), rgb(232 93 117 / 0.9), transparent);
-  --km-shelf-glow: 0 -18px 60px -12px rgb(232 93 117 / 0.45);
-  --km-stage: radial-gradient(120% 80% at 50% 0%, rgb(47 158 110 / 0.18), transparent 60%);
+  --km-shelf: linear-gradient(180deg, #5a1018 0%, #3a070d 60%, #1f0407 100%);
+  --km-shelf-edge: linear-gradient(90deg, transparent, #f2c14e, #d64545, transparent);
+  --km-shelf-glow: 0 -18px 60px -12px rgb(210 40 50 / 0.55);
+  --km-stage: radial-gradient(120% 80% at 50% 0%, rgb(242 193 78 / 0.12), transparent 60%);
   --km-spine-shade: linear-gradient(90deg, rgb(0 0 0 / 0.45), rgb(255 255 255 / 0.08) 45%, rgb(0 0 0 / 0.35));
   --km-page-edge: repeating-linear-gradient(0deg, #f6efe2 0 1px, #d8ccb8 1px 2px);
-  --km-title-shadow: 0 0 40px rgb(242 193 78 / 0.3);
+  --km-title-shadow: 0 0 40px rgb(242 193 78 / 0.35);
 }
 
 @layer components {
@@ -1379,43 +1379,103 @@ html[data-motion="reduce"] *::after {
   50% { transform: translate3d(24px, -30px, 0); opacity: 1; }
 }
 
-/* --------------------------------------------------------------
-   Nochebuena KAZE � detalles propios del tema
-   -------------------------------------------------------------- */
+/* ──────────────────────────────────────────────────────────────
+   Nochebuena KAZE — detalles propios del tema
+   ────────────────────────────────────────────────────────────── */
 [data-theme="navidad"] .k-nav {
-  border-bottom-color: rgb(242 193 78 / 0.22);
-  box-shadow: 0 1px 0 rgb(232 93 117 / 0.12), 0 18px 50px -28px rgb(47 158 110 / 0.5);
+  background: rgb(74 10 17 / 0.92);
+  border-bottom-color: rgb(232 176 75 / 0.3);
+  box-shadow: 0 1px 0 rgb(232 176 75 / 0.15), 0 18px 50px -28px rgb(0 0 0 / 0.8);
 }
 [data-theme="navidad"] .k-nav-item[data-active="true"] { color: var(--k-accent); }
 [data-theme="navidad"] .k-rule {
-  height: 3px;
-  background:
-    radial-gradient(circle, #f2c14e 0 2px, transparent 2.6px) 0 0 / 18px 3px repeat-x,
-    radial-gradient(circle, #e85d75 0 2px, transparent 2.6px) 9px 0 / 18px 3px repeat-x;
-  opacity: 0.7;
+  height: 1px;
+  background: linear-gradient(90deg, transparent, rgb(242 193 78 / 0.8), transparent);
 }
 [data-theme="navidad"] .k-card {
-  background-image: radial-gradient(120% 70% at 50% 0%, rgb(242 193 78 / 0.045), transparent 60%);
+  background-image:
+    radial-gradient(120% 70% at 50% 0%, rgb(242 193 78 / 0.06), transparent 60%),
+    linear-gradient(180deg, rgb(255 255 255 / 0.02), transparent 30%);
 }
 [data-theme="navidad"] .k-panel {
-  background-image: radial-gradient(120% 60% at 50% 0%, rgb(47 158 110 / 0.06), transparent 60%);
+  background-image: radial-gradient(120% 60% at 50% 0%, rgb(242 193 78 / 0.05), transparent 60%);
 }
 [data-theme="navidad"] .k-poster {
-  box-shadow: 0 0 0 1px rgb(242 193 78 / 0.18), 0 18px 40px -22px rgb(0 0 0 / 0.9);
+  box-shadow:
+    0 0 0 1px rgb(242 193 78 / 0.55),
+    0 0 0 4px rgb(255 244 226 / 0.28),
+    0 24px 60px -22px rgb(0 0 0 / 0.95);
 }
 [data-theme="navidad"] .k-chip[aria-pressed="true"],
 [data-theme="navidad"] .k-chip[data-active="true"] {
-  background: color-mix(in oklab, var(--k-accent) 20%, transparent);
-  border-color: color-mix(in oklab, var(--k-accent) 55%, transparent);
+  background: rgb(149 18 31 / 0.55);
+  border-color: rgb(242 193 78 / 0.55);
+  color: var(--k-text);
 }
-[data-theme="navidad"] ::selection { background: rgb(232 93 117 / 0.35); color: #fff8f0; }
+[data-theme="navidad"] ::selection { background: rgb(210 40 50 / 0.55); color: #fff4e2; }
 
-/* Atm�sfera del tema: aurora c�lida detr�s del contenido. */
+/* Guirnalda de luces sobre la barra de navegación (solo decorativa). */
+.k-xmas-garland {
+  position: absolute;
+  inset-inline: 0;
+  top: 0;
+  width: 100%;
+  height: 16px;
+  pointer-events: none;
+  z-index: 1;
+}
+.k-xmas-bauble {
+  position: absolute;
+  top: 4px;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  pointer-events: none;
+  background: radial-gradient(circle at 32% 28%, #ffd9a0 0 2px, #e85d75 3px 7px, #8f0d17 8px 11px, #5c0810 12px);
+  box-shadow: 0 0 14px 2px rgb(242 193 78 / 0.35), inset -2px -3px 6px rgb(0 0 0 / 0.45);
+  z-index: 2;
+}
+.k-xmas-bauble::before {
+  content: "";
+  position: absolute;
+  left: 50%;
+  bottom: 100%;
+  width: 1px;
+  height: 20px;
+  background: linear-gradient(rgb(242 193 78 / 0.1), rgb(242 193 78 / 0.7));
+  transform: translateX(-50%);
+}
+.k-xmas-bauble::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: -3px;
+  width: 6px;
+  height: 4px;
+  border-radius: 1px;
+  background: #f2c14e;
+  transform: translateX(-50%);
+}
+
+/* Atmósfera del tema: aurora cálida detrás del contenido. */
 .k-xmas-aurora {
   position: absolute;
   inset: 0;
   background:
-    radial-gradient(ellipse at 12% 0%, rgb(232 93 117 / 0.22), transparent 55%),
-    radial-gradient(ellipse at 88% 18%, rgb(47 158 110 / 0.18), transparent 52%),
-    radial-gradient(ellipse at 50% 110%, rgb(242 193 78 / 0.12), transparent 55%);
+    radial-gradient(ellipse at 12% 0%, rgb(210 40 50 / 0.28), transparent 55%),
+    radial-gradient(ellipse at 88% 18%, rgb(47 107 79 / 0.16), transparent 52%),
+    radial-gradient(ellipse at 50% 110%, rgb(242 193 78 / 0.14), transparent 55%),
+    radial-gradient(ellipse at 50% 45%, transparent 38%, rgb(20 2 5 / 0.55) 100%);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .k-xmas-bauble {
+    animation: k-xmas-sway 5.5s ease-in-out infinite;
+    transform-origin: 50% -20px;
+  }
+  .k-xmas-bauble:nth-of-type(2) { animation-delay: -2.4s; }
+}
+@keyframes k-xmas-sway {
+  0%, 100% { transform: rotate(-2.5deg); }
+  50% { transform: rotate(2.5deg); }
 }
