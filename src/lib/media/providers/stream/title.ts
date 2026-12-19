@@ -39,6 +39,8 @@ export function parseSeasonInfo(title = '', romajiTitle = '', format?: string | 
     season = 2;
   } else if (/after story/i.test(combined)) {
     season = 2;
+  } else if (/tokyo\s*ghoul\s*: ?re/i.test(combined) && !/\bre\s*2\b/i.test(combined)) {
+    season = 3;
   } else if (/√a|root\s*a\b/i.test(combined)) {
     season = 2;
   } else if (/final\s+season|the\s+final\s+season|kanketsu-hen/i.test(combined)) {
@@ -287,14 +289,29 @@ export function matchBestSlug(candidates: string[], title: string, romajiTitle =
   const hasRootAAlias = /√a|root\s*a\b/i.test(`${title} ${romajiTitle}`);
   const titleTokens = extractTitleTokens(title, seasonInfo.season);
   const romajiTokens = extractTitleTokens(romajiTitle, seasonInfo.season);
+  const queryNumbers = new Set([...titleTokens, ...romajiTokens].filter((t) => /^\d+$/.test(t)));
 
-  const scored = candidates.map((slug) => ({
-    slug,
-    score: scoreSlug(slug, titleTokens, romajiTokens, seasonInfo, hasRootAAlias),
-  }));
+  const scored = candidates
+    .filter((slug) => {
+      const slugLower = slug.toLowerCase();
+      if (seasonInfo.season === 1) return !hasOtherSeasonMarker(slugLower, 1, queryNumbers);
+      if (matchesTargetSeasonSlug(slugLower, seasonInfo.season)) return true;
+      if (seasonInfo.season === 3 && /tokyo\s*ghoul\s*: ?re/i.test(`${title} ${romajiTitle}`) && /tokyo-ghoulre/.test(slugLower)) return true;
+      const slugWords = slugLower.replace(/[^a-z0-9]/g, ' ').split(/\s+/).filter(Boolean);
+      return hasRootAAlias && slugWords.includes('a') && !hasOtherSeasonMarker(slugLower, 2, queryNumbers);
+    })
+    .map((slug) => ({
+      slug,
+      score: scoreSlug(slug, titleTokens, romajiTokens, seasonInfo, hasRootAAlias),
+    }));
+
+  // Never fall back to another season when the provider's results are ambiguous.
+  // Returning no match is safer than silently playing Season 1 (or an unrelated title).
+  if (scored.length === 0) return null;
 
   scored.sort((a, b) => b.score - a.score);
-  // No elegir un título solo porque sea el menos malo: proveedores con resultados
-  // aproximados suelen devolver obras distintas para títulos antiguos o alternativos.
-  return scored[0] && scored[0].score > 0 ? scored[0].slug : null;
+  // Una etiqueta de temporada por sí sola no acredita que el resultado sea el anime
+  // buscado. Si el título tampoco coincide con suficiente fuerza, no reproducirlo.
+  const best = scored[0];
+  return best && best.score >= 100 ? best.slug : null;
 }

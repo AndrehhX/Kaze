@@ -38,7 +38,8 @@ function toClientProxyUrl(targetUrl: string, referer = '', origin = ''): string 
   const p = new URLSearchParams({ url: targetUrl });
   if (referer) p.set('referer', referer);
   if (origin) p.set('origin', origin);
-  const basePath = targetUrl.includes('.m3u8') ? `${PROXY_BASE}/stream.m3u8` : PROXY_BASE;
+  const isHlsManifest = /\.m3u8(?:$|[?#])/i.test(targetUrl) || /\/m3u8\//i.test(targetUrl);
+  const basePath = isHlsManifest ? `${PROXY_BASE}/stream.m3u8` : PROXY_BASE;
   return `${basePath}?${p.toString()}`;
 }
 

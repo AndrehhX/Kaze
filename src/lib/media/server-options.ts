@@ -7,7 +7,7 @@ function qualityScore(quality?: string | null): number {
 }
 
 function qualityLabel(stream: ResolvedStream): string | null {
-  const score = qualityScore(`${stream.quality ?? ""} ${stream.serverName ?? ""}`);
+  const score = qualityScore(stream.quality);
   if (score >= 1080) return "1080p";
   if (score >= 720) return "720p";
   if (score > 0) return `${score}p`;
@@ -25,6 +25,8 @@ export function buildServerOptions(
   const options: ServerOption[] = [];
   for (const [id, stream] of [[serverA, a], [serverB, b]] as const) {
     if (!stream?.asset?.src || options.some((option) => option.id === id)) continue;
+    const expectedKind = id === "fast" ? "hls" : "mp4";
+    if (stream.asset.kind !== expectedKind) continue;
     const name = qualityLabel(stream);
     // No inferimos resolución por el contenedor: un MP4 también puede ser 480p.
     if (!name) continue;
@@ -45,7 +47,7 @@ export function buildServerOptions(
     return formatRank(x) - formatRank(y);
   });
 
-  // Conserva ambas opciones si comparten resolución: HLS y MP4 directo son rutas
-  // distintas y el usuario debe poder cambiar entre ellas aunque ambas sean 1080p.
+  // MP4 y HLS son modos independientes y deben permanecer seleccionables aunque
+  // ambos ofrezcan la misma resolución.
   return options;
 }

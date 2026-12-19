@@ -136,6 +136,78 @@ describe('Stream Resolver Season Matching', () => {
     expect(parseSeasonInfo('Kimetsu no Yaiba: Mugen Ressha-hen Movie').isMovieOrOva).toBe(true);
   });
 
+  it('mapea Parte 2 al número continuo del proveedor cuando el catálogo no separa la parte', async () => {
+    const { sourceEpisodeForSlug } = await import('@/lib/media/providers/stream/episodes');
+    const title = 'Re:ZERO -Starting Life in Another World- Season 2 Part 2';
+    const romaji = 'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season Part 2';
+    const genericSlug = 'rezero-kara-hajimeru-isekai-seikatsu-2nd-season';
+
+    expect(sourceEpisodeForSlug(1, 13, title, romaji, 'TV', genericSlug)).toBe(14);
+    expect(sourceEpisodeForSlug(1, 13, title, romaji, 'TV', `${genericSlug}-part-2`)).toBe(1);
+    expect(sourceEpisodeForSlug(1, 13, title, romaji, 'TV', `${genericSlug}-part-1`)).toBeNull();
+  });
+
+  it('pide a AnimeAV1 el episodio global 14 para Re:Zero Parte 2 en catálogo continuo', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/catalogo?search=')) {
+        return new Response('<a href="/media/rezero-kara-hajimeru-isekai-seikatsu-2nd-season/">Re:Zero</a>', { status: 200 });
+      }
+      if (url.endsWith('/media/rezero-kara-hajimeru-isekai-seikatsu-2nd-season/14')) {
+        return new Response('SUB: [{"url":"https://player.zilla-networks.com/play/episode14"}]', { status: 200 });
+      }
+      if (url.includes('/media/rezero-kara-hajimeru-isekai-seikatsu-2nd-season/1')) {
+        return new Response('SUB: [{"url":"https://player.zilla-networks.com/play/episode1"}]', { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    });
+
+    const { resolveFromAnimeAV1 } = await import('@/lib/media/providers/stream/providers/animeav1');
+    const result = await resolveFromAnimeAV1(
+      'Re:ZERO -Starting Life in Another World- Season 2 Part 2',
+      1,
+      'sub',
+      'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season Part 2',
+      'fast',
+      'TV',
+      13,
+    );
+
+    expect(result?.asset.id).toBe('av1-hls-14-sub');
+    expect(fetchSpy.mock.calls.some(([input]) => String(input).endsWith('/14'))).toBe(true);
+    expect(fetchSpy.mock.calls.some(([input]) => String(input).endsWith('/1'))).toBe(false);
+    fetchSpy.mockRestore();
+  });
+
+  it('no intenta un resultado ajeno de JKanime cuando no hay coincidencia fiable', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('/buscar/')) {
+        return new Response('<a href="https://jkanime.net/otra-serie-2nd-season/">Otra serie</a>', { status: 200 });
+      }
+      if (url.includes('/otra-serie-2nd-season/1/')) {
+        return new Response('<iframe src="https://jkanime.net/jkplayer/um?e=otro"></iframe>', { status: 200 });
+      }
+      if (url.includes('/jkplayer/')) {
+        return new Response('https://cdn.example/episode.m3u8', { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    });
+    const { resolveFromJKanime } = await import('@/lib/media/providers/stream/providers/jkanime');
+
+    const result = await resolveFromJKanime(
+      '39587',
+      'Re:ZERO -Starting Life in Another World- Season 2',
+      1,
+      'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season',
+      'TV',
+    );
+
+    expect(result).toBeNull();
+    expect(spy.mock.calls.some(([input]) => String(input).includes('/otra-serie-2nd-season/1/'))).toBe(false);
+    spy.mockRestore();
+  });
+
   it('asigna el mejor slug para la temporada solicitada', async () => {
     const { matchBestSlug } = await import('@/lib/media/providers/stream-resolver');
     const candidates = [
@@ -156,6 +228,17 @@ describe('Stream Resolver Season Matching', () => {
     expect(matchBestSlug(['kaiketsu-zorro'], 'Kaze to Ki no Uta', 'Kaze to Ki no Uta')).toBeNull();
     expect(matchBestSlug(['kaze-to-ki-no-uta'], 'Kaze to Ki no Uta', 'Kaze to Ki no Uta')).toBe('kaze-to-ki-no-uta');
     expect(matchBestSlug(['kaiketsu-zorro'], 'Kaiketsu Zorro', 'Kaiketsu Zorro')).toBe('kaiketsu-zorro');
+  });
+
+  it('rechaza resultados que solo coinciden en la etiqueta de temporada', async () => {
+    const { matchBestSlug } = await import('@/lib/media/providers/stream-resolver');
+    expect(
+      matchBestSlug(
+        ['another-anime-2nd-season'],
+        'Re:ZERO -Starting Life in Another World- Season 2',
+        'Re:Zero kara Hajimeru Isekai Seikatsu 2nd Season',
+      ),
+    ).toBeNull();
   });
 
   it('detecta secuelas sin número explícito y evita falsos positivos numéricos en T1', async () => {
@@ -491,6 +574,17 @@ describe('entrega directa opt-in por proveedor', () => {
     const result = getClientMediaUrl({ provider, targetUrl, referer: 'https://ref.example/' }, '');
     expect(result).toContain('/api/stream/proxy');
     expect(result).toContain(encodeURIComponent(targetUrl));
+  });
+
+  it('envía la ruta /m3u8/ de Zilla al reescritor de playlists HLS', async () => {
+    const { getClientMediaUrl } = await import('@/lib/media/providers/stream-resolver');
+    const result = getClientMediaUrl({
+      provider: 'zilla-hls',
+      targetUrl: 'https://player.zilla-networks.com/m3u8/a1',
+      referer: 'https://player.zilla-networks.com/play/a1',
+    }, '');
+
+    expect(result).toContain('/stream.m3u8?url=');
   });
 
   it('solo saca del proxy al proveedor expresamente habilitado', async () => {

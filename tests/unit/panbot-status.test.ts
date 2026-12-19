@@ -33,7 +33,7 @@ describe("panbot status auto-reports", () => {
     expect(recText).toContain("4 min");
   });
 
-  it("requires 2 consecutive failures before alerting and recovers cleanly", async () => {
+  it("requires 3 consecutive failures before alerting and 2 good checks before recovery", async () => {
     const sent: unknown[] = [];
     const st: Record<string, unknown> = {};
     let playbackOk = false;
@@ -49,11 +49,17 @@ describe("panbot status auto-reports", () => {
     expect(sent).toHaveLength(0);
 
     await runChecks(st, async (p: unknown) => sent.push(p), probe, () => 130_000);
+    expect(sent).toHaveLength(0);
+
+    await runChecks(st, async (p: unknown) => sent.push(p), probe, () => 250_000);
     expect(sent).toHaveLength(1);
     expect(extractText(sent[0])).toContain("Fallos al cargar episodios en el reproductor");
 
     playbackOk = true;
-    await runChecks(st, async (p: unknown) => sent.push(p), probe, () => 250_000);
+    await runChecks(st, async (p: unknown) => sent.push(p), probe, () => 370_000);
+    expect(sent).toHaveLength(1);
+
+    await runChecks(st, async (p: unknown) => sent.push(p), probe, () => 490_000);
     expect(sent).toHaveLength(2);
     expect(extractText(sent[1])).toContain("Reproductor de episodios funcionando otra vez");
   });
@@ -67,6 +73,8 @@ describe("panbot status auto-reports", () => {
 
     await runChecks(st, async (p: unknown) => sent.push(p), probe, () => 10_000);
     await runChecks(st, async (p: unknown) => sent.push(p), probe, () => 130_000);
+    expect(sent).toHaveLength(0);
+    await runChecks(st, async (p: unknown) => sent.push(p), probe, () => 250_000);
 
     const titles = sent.map((s) => extractText(s));
     expect(titles.some((t) => t.includes("La web de Orunei no está disponible"))).toBe(true);

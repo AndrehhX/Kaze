@@ -1,5 +1,5 @@
 // Estado de Orunei en #caidas: cada 2 minutos revisa la web, el reproductor y los catálogos desde fuera
-// (pasando por Cloudflare). Con 2 fallos seguidos avisa de forma clara a la comunidad; al volver, avisa con la duración.
+// (pasando por Cloudflare). Exige varios resultados consecutivos para evitar avisos por fallos intermitentes.
 // Como PanBot vive en la misma VPS, si se cae la VPS entera no puede avisar: eso lo cubre el monitor externo (deploy/monitor-worker).
 import fs from "fs";
 import path from "path";
@@ -12,7 +12,8 @@ const TICKETS_URL = "https://discord.com/channels/1425279597632815167/1573415030
 const DIR = path.dirname(fileURLToPath(import.meta.url));
 const FILE = path.join(DIR, "status.json");
 const CHANNEL = process.env.CHANNEL_CAIDAS_ID || "1574956797662339184";
-const FAILS_TO_ALERT = 2;
+const FAILS_TO_ALERT = 3;
+const SUCCESSES_TO_RECOVER = 2;
 const INTERVAL_MS = 2 * 60_000;
 const INITIAL_DELAY_MS = 20_000;
 const SITE = (process.env.KAZE_URL || "https://www.orunei.sbs").replace(/\/$/, "");
@@ -293,16 +294,19 @@ export async function runChecks(st, sendPayload, probe = probeCheck, now = () =>
   const failedThisTick = new Set();
 
   for (const c of CHECKS) {
-    const s = (st[c.key] ??= { fails: 0, down: false, since: 0, kind: "" });
+    const s = (st[c.key] ??= { fails: 0, successes: 0, down: false, since: 0, kind: "" });
+    s.successes ??= 0;
     const blockedByParent = c.dependsOn.some((dep) => failedThisTick.has(dep) || st[dep]?.down);
     if (blockedByParent) {
       s.fails = 0;
+      s.successes = 0;
       continue;
     }
 
     const result = await probe(c);
     // Sin datos (p. ej. Cloudflare reta la IP del bot): ni fallo ni recuperación.
     if (result.unknown) {
+      s.successes = 0;
       if (!s.unknown) {
         s.unknown = true;
         log(`${c.key} sin datos: ${result.detail} (no se avisa)`);
@@ -314,6 +318,7 @@ export async function runChecks(st, sendPayload, probe = probeCheck, now = () =>
     if (!result.ok) {
       failedThisTick.add(c.key);
       s.fails++;
+      s.successes = 0;
       s.kind = result.kind || "error";
       log(`${c.key} fallo #${s.fails} (${s.kind}): ${result.detail}`);
       if (!s.down && s.fails >= FAILS_TO_ALERT) {
@@ -325,10 +330,15 @@ export async function runChecks(st, sendPayload, probe = probeCheck, now = () =>
     }
 
     if (s.down) {
+      s.successes++;
+      if (s.successes < SUCCESSES_TO_RECOVER) {
+        log(`${c.key} respuesta correcta #${s.successes}; esperando confirmación de recuperación`);
+        continue;
+      }
       log(`${c.key} recuperado tras ${formatDuration(now() - s.since)}`);
       await sendPayload(buildRecoveryCard(c, s.since, now()));
     }
-    Object.assign(s, { fails: 0, down: false, since: 0, kind: "" });
+    Object.assign(s, { fails: 0, successes: 0, down: false, since: 0, kind: "" });
   }
 }
 

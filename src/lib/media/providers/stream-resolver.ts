@@ -1,6 +1,7 @@
 import { fetchAniSkipMarkers } from '../aniskip';
 import { isMalIdDubbedInSpanish, resolveMalId } from '../dub-catalog';
 import type { MediaAsset, TimingMarker } from '../types';
+import { isStreamAvailable } from '../stream-availability';
 import { DIRECT_PROVIDER_HOSTS, mediaUrlForProvider, type DirectMediaProvider } from './stream/http';
 import type { ResolvedStream, StreamResolutionOptions } from './stream/types';
 import { resolveFromAnimeAV1 } from './stream/providers/animeav1';
@@ -26,18 +27,18 @@ export async function resolveDirectProviderTestCandidate(
   const candidates: Array<Promise<ResolvedStream | null>> = [];
 
   if (provider === 'zilla-hls') {
-    candidates.push(resolveFromAnimeAV1(options.title, options.episodeNumber, 'sub', options.titleRomaji, 'fast', options.format));
+    candidates.push(resolveFromAnimeAV1(options.title, options.episodeNumber, 'sub', options.titleRomaji, 'fast', options.format, options.sourceEpisodeOffset));
   } else if (provider === 'jkanime-hls') {
-    candidates.push(resolveFromJKanime(malId, options.title, options.episodeNumber, options.titleRomaji, options.format));
+    candidates.push(resolveFromJKanime(malId, options.title, options.episodeNumber, options.titleRomaji, options.format, options.sourceEpisodeOffset));
   } else if (provider === 'okru') {
-    candidates.push(resolveFromLatanime(malId, options.title, options.episodeNumber, 'latino', 'fast', options.titleRomaji, options.format));
+    candidates.push(resolveFromLatanime(malId, options.title, options.episodeNumber, 'latino', 'fast', options.titleRomaji, options.format, options.sourceEpisodeOffset));
   } else if (provider === 'mp4upload' || provider === 'yourupload') {
     const targetHost = provider === 'mp4upload' ? 'mp4upload.com' : 'yourupload.com';
     const checks: Array<() => Promise<ResolvedStream | null>> = [
-      () => resolveFromAnimeAV1(options.title, options.episodeNumber, audio, options.titleRomaji, 'clean', options.format),
-      () => resolveFromLatanime(malId, options.title, options.episodeNumber, audio === 'castellano' ? 'castellano' : 'latino', 'clean', options.titleRomaji, options.format),
-      () => resolveFromMonosChinos(malId, options.title, options.episodeNumber, options.titleRomaji, 'clean', options.format),
-      () => resolveFromAnimeFLV(options.title, options.episodeNumber, malId, options.titleRomaji, options.format),
+      () => resolveFromAnimeAV1(options.title, options.episodeNumber, audio, options.titleRomaji, 'clean', options.format, options.sourceEpisodeOffset),
+      () => resolveFromLatanime(malId, options.title, options.episodeNumber, audio === 'castellano' ? 'castellano' : 'latino', 'clean', options.titleRomaji, options.format, options.sourceEpisodeOffset),
+      () => resolveFromMonosChinos(malId, options.title, options.episodeNumber, options.titleRomaji, 'clean', options.format, options.sourceEpisodeOffset),
+      () => resolveFromAnimeFLV(options.title, options.episodeNumber, malId, options.titleRomaji, options.format, options.sourceEpisodeOffset),
     ];
     for (const check of checks) {
       const found = await check().catch(() => null);
@@ -62,6 +63,16 @@ const streamInflight = new Map<string, Promise<ResolvedStream | null>>();
 const STREAM_TTL_HIT_MS = 20 * 60_000;
 const STREAM_TTL_MISS_MS = 3 * 60_000;
 
+function serverOptionFor(stream: ResolvedStream) {
+  const isHls = stream.asset.kind === 'hls';
+  return {
+    id: isHls ? 'fast' as const : 'clean' as const,
+    name: stream.quality || 'Fuente actual',
+    badge: isHls ? 'HLS' : 'MP4 Directo',
+    description: isHls ? 'Streaming por segmentos' : 'Directo desde el CDN, sin proxy',
+  };
+}
+
 /**
  * Resuelve y extrae el mejor stream para un episodio determinado.
  * Implementa matriz de dos dimensiones con fallback automático transparente:
@@ -82,17 +93,23 @@ export async function resolvePlayableStream(
     opts.preferredServer ?? "fast",
     opts.codecPreference ?? "av1",
     opts.format ?? "",
+    opts.sourceEpisodeOffset ?? 0,
   ].join(":");
 
   const cached = streamCache.get(cacheKey);
+  let excludeAssetIds = opts.excludeAssetIds ?? [];
   if (cached && Date.now() < cached.expiresAt) {
-    return cached.value;
+    if (cached.value && await isStreamAvailable(cached.value.asset)) {
+      return cached.value;
+    }
+    if (cached.value?.asset.id) excludeAssetIds = [...new Set([...excludeAssetIds, cached.value.asset.id])];
+    streamCache.delete(cacheKey);
   }
 
   const pending = streamInflight.get(cacheKey);
   if (pending) return pending;
 
-  const task = resolvePlayableStreamUncached(opts).then((res) => {
+  const task = resolvePlayableStreamUncached({ ...opts, excludeAssetIds }).then((res) => {
     streamCache.set(cacheKey, {
       value: res,
       expiresAt: Date.now() + (res ? STREAM_TTL_HIT_MS : STREAM_TTL_MISS_MS),
@@ -129,16 +146,37 @@ async function resolvePlayableStreamUncached(
   const dialect = opts.preferredAudio === 'castellano' ? 'castellano' : 'latino';
   const serverPref: 'fast' | 'clean' = wantClean ? 'clean' : 'fast';
 
+  const expectedKind = (server: 'fast' | 'clean'): MediaAsset['kind'] => server === 'clean' ? 'mp4' : 'hls';
+  const onlyRequestedKind = async (
+    task: Promise<ResolvedStream | null>,
+    server: 'fast' | 'clean',
+  ): Promise<ResolvedStream | null> => {
+    try {
+      const stream = await task;
+      if (
+        !stream?.asset?.src ||
+        stream.asset.kind !== expectedKind(server) ||
+        opts.excludeAssetIds?.includes(stream.asset.id) ||
+        !(await isStreamAvailable(stream.asset))
+      ) return null;
+      // El tipo reproducido es la fuente de verdad; los nombres heredados de los
+      // scrapers no siempre coinciden con el formato que devolvieron.
+      stream.serverType = server;
+      return stream;
+    } catch {
+      return null;
+    }
+  };
   const tryLat = (d: string, srv: 'fast' | 'clean') =>
-    resolveFromLatanime(malId, opts.title, opts.episodeNumber, d, srv, opts.titleRomaji, opts.format);
+    onlyRequestedKind(resolveFromLatanime(malId, opts.title, opts.episodeNumber, d, srv, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), srv);
   const tryAv1 = (aud: string, srv: 'fast' | 'clean') =>
-    resolveFromAnimeAV1(opts.title, opts.episodeNumber, aud, opts.titleRomaji, srv, opts.format);
-  const tryJk = () =>
-    resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji, opts.format);
+    onlyRequestedKind(resolveFromAnimeAV1(opts.title, opts.episodeNumber, aud, opts.titleRomaji, srv, opts.format, opts.sourceEpisodeOffset), srv);
+  const tryJk = (srv: 'fast' | 'clean' = 'fast') =>
+    onlyRequestedKind(resolveFromJKanime(malId, opts.title, opts.episodeNumber, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), srv);
   const tryMc = (srv: 'fast' | 'clean') =>
-    resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, srv, opts.format);
-  const tryFlv = () =>
-    resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji, opts.format);
+    onlyRequestedKind(resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, srv, opts.format, opts.sourceEpisodeOffset), srv);
+  const tryFlv = (srv: 'fast' | 'clean' = 'clean') =>
+    onlyRequestedKind(resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), srv);
 
   // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino o Castellano) ---
   if (isDubRequested) {
@@ -148,12 +186,9 @@ async function resolvePlayableStreamUncached(
         // porque ninguno de los dos cuesta peticiones al Worker.
         streamResult = await tryAv1(opts.preferredAudio!, 'clean');
         if (!streamResult) streamResult = await tryLat(dialect, 'clean');
-        if (!streamResult) streamResult = await tryLat(dialect, 'fast');
-        if (!streamResult) streamResult = await tryAv1(opts.preferredAudio!, 'fast');
       } else {
         streamResult = await tryLat(dialect, 'clean');
         if (!streamResult) streamResult = await tryAv1(opts.preferredAudio!, 'clean');
-        if (!streamResult) streamResult = await tryLat(dialect, 'fast');
       }
     } else {
       const [av1Res, latRes] = await Promise.allSettled([
@@ -164,17 +199,12 @@ async function resolvePlayableStreamUncached(
         (av1Res.status === 'fulfilled' && av1Res.value) ? av1Res.value :
         (latRes.status === 'fulfilled' && latRes.value) ? latRes.value : null;
 
-      if (!streamResult) streamResult = await tryAv1(dialect, 'clean');
-      if (!streamResult) streamResult = await tryLat(dialect, 'clean');
     }
 
     if (streamResult) {
       const markers = await markersPromise;
       streamResult.asset.markers = markers;
-      streamResult.availableServers = [
-        { id: 'fast', name: '720p', badge: 'HLS', description: 'Servidor rápido con segmentos' },
-        { id: 'clean', name: 'HD (1080p)', badge: 'MP4 Directo', description: 'Sin proxy, desde el CDN' },
-      ];
+      streamResult.availableServers = [serverOptionFor(streamResult)];
       if (!streamResult.serverType) {
         streamResult.serverType = streamResult.serverName.includes('Limpio') || streamResult.serverName.includes('Directo') ? 'clean' : 'fast';
       }
@@ -191,14 +221,10 @@ async function resolvePlayableStreamUncached(
     if (forceH264) {
       if (wantClean) {
         streamResult = await tryMc('clean');
-        if (!streamResult) streamResult = await tryAv1('sub', 'clean');
-        if (!streamResult) streamResult = await tryJk();
-        if (!streamResult) streamResult = await tryFlv();
+        if (!streamResult) streamResult = await tryFlv('clean');
       } else {
         streamResult = await tryJk();
         if (!streamResult) streamResult = await tryMc('fast');
-        if (!streamResult) streamResult = await tryAv1('sub', 'clean');
-        if (!streamResult) streamResult = await tryFlv();
       }
     } else {
       if (wantClean) {
@@ -207,25 +233,18 @@ async function resolvePlayableStreamUncached(
         // al Worker), así que no hay motivo para no quedarse con el de más resolución.
         streamResult = await tryAv1('sub', 'clean');
         if (!streamResult) streamResult = await tryMc('clean');
-        if (!streamResult) streamResult = await tryJk();
-        if (!streamResult) streamResult = await tryMc('fast');
-        if (!streamResult) streamResult = await tryFlv();
+        if (!streamResult) streamResult = await tryFlv('clean');
       } else {
         streamResult = await tryJk();
         if (!streamResult) streamResult = await tryAv1('sub', 'fast');
         if (!streamResult) streamResult = await tryMc('fast');
-        if (!streamResult) streamResult = await tryMc('clean');
-        if (!streamResult) streamResult = await tryFlv();
       }
     }
 
     if (streamResult) {
       const markers = await markersPromise;
       streamResult.asset.markers = markers;
-      streamResult.availableServers = [
-        { id: 'fast', name: '720p', badge: 'HLS', description: 'Servidor rápido con segmentos' },
-        { id: 'clean', name: 'HD (1080p)', badge: 'MP4 Directo', description: 'Sin proxy, desde el CDN' },
-      ];
+      streamResult.availableServers = [serverOptionFor(streamResult)];
       if (!streamResult.serverType) {
         streamResult.serverType = streamResult.serverName.includes('Limpio') || streamResult.serverName.includes('Directo') ? 'clean' : 'fast';
       }
@@ -241,18 +260,15 @@ async function resolvePlayableStreamUncached(
     streamResult = await tryLat('latino', serverPref);
     if (!streamResult && !forceH264) streamResult = await tryAv1('latino', serverPref);
   }
-  if (!streamResult) streamResult = await tryJk();
+  if (!streamResult && serverPref === 'fast') streamResult = await tryJk('fast');
   if (!streamResult) streamResult = await tryMc(serverPref);
-  if (!streamResult) streamResult = await tryFlv();
+  if (!streamResult && serverPref === 'clean') streamResult = await tryFlv('clean');
 
   // --- E. Inyectar marcas AniSkip y lista de servidores disponibles ---
   if (streamResult) {
     const markers = await markersPromise;
     streamResult.asset.markers = markers;
-    streamResult.availableServers = [
-      { id: 'fast', name: '⚡ Ultra Rápido', badge: 'HLS/Rápido', description: 'Carga instantánea en 0.5s' },
-      { id: 'clean', name: '✨ HD Limpio', badge: 'Directo', description: 'Sin marcas de agua' },
-    ];
+    streamResult.availableServers = [serverOptionFor(streamResult)];
     if (!streamResult.serverType) {
       streamResult.serverType = streamResult.serverName.includes('Limpio') || streamResult.serverName.includes('Directo') ? 'clean' : 'fast';
     }

@@ -1,9 +1,36 @@
 import "server-only";
 import { getMediaDetail } from "../anilist/service";
+import type { MediaDetail } from "../anilist/types";
 import { parseEpisodeNumber, parseEpisodeTitle } from "../episodes";
 import { getKitsuSeasonEpisodes } from "./kitsu";
 import { parseSeasonInfo } from "./providers/stream-resolver";
 import type { CatalogEpisode, CatalogSeries, Entitlement, MediaProvider } from "./types";
+
+async function getPriorPartEpisodeCount(media: MediaDetail, visited = new Set<number>()): Promise<number> {
+  if (visited.has(media.id)) return 0;
+  visited.add(media.id);
+
+  const title = media.title.english || media.title.romaji || "";
+  const romaji = media.title.romaji || "";
+  const target = parseSeasonInfo(title, romaji, media.format);
+  if (target.part <= 1) return 0;
+
+  const previous = (media.relations?.edges ?? []).find((edge) => {
+    if (edge.relationType !== "PREQUEL" || edge.node?.type !== "ANIME") return false;
+    const previousInfo = parseSeasonInfo(
+      edge.node.title?.english || edge.node.title?.userPreferred || "",
+      edge.node.title?.romaji || "",
+      edge.node.format,
+    );
+    return previousInfo.season === target.season && previousInfo.part === target.part - 1;
+  })?.node;
+  if (!previous || !previous.episodes) return 0;
+
+  const earlierParts = target.part > 2
+    ? await getMediaDetail(previous.id).then((detail) => detail ? getPriorPartEpisodeCount(detail, visited) : 0).catch(() => 0)
+    : 0;
+  return earlierParts + previous.episodes;
+}
 
 export class AnimeStreamingProvider implements MediaProvider {
   readonly id = "anime-streaming";
@@ -27,6 +54,9 @@ export class AnimeStreamingProvider implements MediaProvider {
 
     // Check if this anime is a sequel / Season 2+ or standalone movie/OVA (often shares TV streamingEpisodes)
     const sInfo = parseSeasonInfo(title, titleRomaji, media.format);
+    const sourceEpisodeOffset = sInfo.part > 1
+      ? await getPriorPartEpisodeCount(media)
+      : 0;
     const hasPrequel = media.relations?.edges?.some((e) => e.relationType === "PREQUEL" && e.node?.type === "ANIME");
     const isSequel = sInfo.season > 1 || Boolean(hasPrequel);
     const mayHaveLeakedEpisodes = isSequel || sInfo.isMovieOrOva;
@@ -97,9 +127,25 @@ export class AnimeStreamingProvider implements MediaProvider {
         };
       });
 
-      const sequelEdge = media.relations?.edges?.find(
+      const sequelEdges = (media.relations?.edges ?? []).filter(
         (e) => e.relationType === "SEQUEL" && e.node?.type === "ANIME"
       );
+      const tvSequels = sequelEdges.filter((e) => e.node.format === "TV");
+      const forwardSequels = tvSequels
+        .map((edge) => ({
+          edge,
+          season: parseSeasonInfo(
+            edge.node.title?.english || edge.node.title?.userPreferred || "",
+            edge.node.title?.romaji || "",
+            edge.node.format,
+          ).season,
+        }))
+        .filter((candidate) => candidate.season > sInfo.season)
+        .sort((a, b) => a.season - b.season);
+      // AniList may return multiple SEQUEL relations (e.g. side productions). Only
+      // link a numbered TV season that follows this one, or a sole TV sequel.
+      // If the relation is ambiguous, hide the shortcut instead of opening another anime.
+      const sequelEdge = forwardSequels[0]?.edge ?? (tvSequels.length === 1 ? tvSequels[0] : null);
       const nextSeason = sequelEdge?.node
         ? {
             id: String(sequelEdge.node.id),
@@ -134,6 +180,7 @@ export class AnimeStreamingProvider implements MediaProvider {
         malId: media.idMal || null,
         format: media.format || null,
         episodes,
+        sourceEpisodeOffset,
         demo: false,
         nextSeason,
       };

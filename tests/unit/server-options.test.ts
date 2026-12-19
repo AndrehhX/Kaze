@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+﻿import { describe, expect, it } from "vitest";
 import { buildServerOptions } from "@/lib/media/server-options";
 import type { ResolvedStream } from "@/lib/media/providers/stream/types";
 
@@ -17,11 +17,11 @@ function stream(input: Partial<ResolvedStream>): ResolvedStream {
 }
 
 describe("opciones de calidad del reproductor", () => {
-  it("no inventa 1080p por ser MP4 cuando el proveedor no informa resolución", () => {
+  it("no inventa 1080p por ser MP4 cuando el proveedor no informa resoluci├│n", () => {
     expect(buildServerOptions("clean", stream({}), "fast", null)).toEqual([]);
   });
 
-  it("usa la resolución informada y ordena la más alta primero", () => {
+  it("usa la resoluci├│n informada y ordena la m├ís alta primero", () => {
     const mp4 = stream({ quality: "720p" });
     const hls = stream({
       quality: "1080p",
@@ -44,22 +44,32 @@ describe("opciones de calidad del reproductor", () => {
     ]);
   });
 
-  it("conserva servidores distintos aunque ambos informen 1080p", () => {
+  it("mantiene MP4 y HLS como opciones distintas aunque tengan la misma resoluci├│n", () => {
     const mp4 = stream({ quality: "1080p" });
     const hls1080 = stream({
       quality: "1080p",
       asset: { ...stream({}).asset, kind: "hls", src: "https://example.test/video.m3u8" },
     });
-    const hls720 = stream({
-      quality: "720p",
-      asset: { ...stream({}).asset, kind: "hls", src: "https://example.test/video-720.m3u8" },
+
+    expect(buildServerOptions("clean", mp4, "fast", hls1080)).toEqual([
+      { id: "clean", name: "1080p", badge: "MP4 Directo", description: "Directo desde el CDN, sin proxy" },
+      { id: "fast", name: "1080p", badge: "HLS", description: "Streaming por segmentos" },
+    ]);
+  });
+
+  it("no etiqueta una fuente con un formato distinto al modo solicitado", () => {
+    const hls = stream({
+      quality: "1080p",
+      asset: { ...stream({}).asset, kind: "hls", src: "https://example.test/video.m3u8" },
     });
 
-    expect(buildServerOptions("clean", mp4, "fast", hls1080).map((option) => [option.id, option.name, option.badge])).toEqual([
-      ["clean", "1080p", "MP4 Directo"],
-      ["fast", "1080p", "HLS"],
-    ]);
-    expect(buildServerOptions("clean", mp4, "fast", hls720).map((option) => option.name)).toEqual(["1080p", "720p"]);
-    expect(buildServerOptions("clean", mp4, "fast", hls1080, "fast").map((option) => option.id)).toEqual(["fast", "clean"]);
+    expect(buildServerOptions("clean", hls, "fast", null)).toEqual([]);
+    expect(buildServerOptions("clean", null, "fast", hls)).toHaveLength(1);
+    expect(buildServerOptions("clean", null, "fast", hls)[0].id).toBe("fast");
+  });
+
+  it("toma la resoluci├│n declarada y no la inventa desde el nombre del proveedor", () => {
+    const mislabeled = stream({ quality: "720p", serverName: "HD (1080p)" });
+    expect(buildServerOptions("clean", mislabeled, "fast", null)[0].name).toBe("720p");
   });
 });

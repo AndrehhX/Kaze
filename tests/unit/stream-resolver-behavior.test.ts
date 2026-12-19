@@ -74,7 +74,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     expect(hosts).toEqual([]);
   });
 
-  it('sub + fast: JKanime → AnimeAV1 → MonosChinos → AnimeFLV', async () => {
+  it('sub + fast solo consulta proveedores HLS: JKanime → AnimeAV1 → MonosChinos', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -89,10 +89,11 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     });
 
     expect(result).toBeNull();
-    expectOrder(providerHosts(hosts), ['jkanime.net', 'animeav1.com', 'monoschinos.st', 'www3.animeflv.net']);
+    expectOrder(providerHosts(hosts), ['jkanime.net', 'animeav1.com', 'monoschinos.st']);
+    expect(firstIndexOf(providerHosts(hosts), 'www3.animeflv.net')).toBe(-1);
   });
 
-  it('sub + clean: AnimeAV1 (1080p) → MonosChinos (720p) → JKanime → AnimeFLV', async () => {
+  it('sub + clean solo consulta proveedores MP4: AnimeAV1 → MonosChinos → AnimeFLV', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -107,10 +108,11 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     });
 
     expect(result).toBeNull();
-    expectOrder(providerHosts(hosts), ['animeav1.com', 'monoschinos.st', 'jkanime.net', 'www3.animeflv.net']);
+    expectOrder(providerHosts(hosts), ['animeav1.com', 'monoschinos.st', 'www3.animeflv.net']);
+    expect(firstIndexOf(providerHosts(hosts), 'jkanime.net')).toBe(-1);
   });
 
-  it('sub + clean con h264 (iOS): MonosChinos primero, porque el MP4 de AnimeAV1 es AV1', async () => {
+  it('sub + clean con h264 (iOS): solo MP4 compatible con el códec', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -126,10 +128,12 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     });
 
     expect(result).toBeNull();
-    expectOrder(providerHosts(hosts), ['monoschinos.st', 'animeav1.com', 'jkanime.net', 'www3.animeflv.net']);
+    expectOrder(providerHosts(hosts), ['monoschinos.st', 'www3.animeflv.net']);
+    expect(firstIndexOf(providerHosts(hosts), 'animeav1.com')).toBe(-1);
+    expect(firstIndexOf(providerHosts(hosts), 'jkanime.net')).toBe(-1);
   });
 
-  it('por defecto (sin idioma) y sin doblaje: JKanime → MonosChinos → AnimeFLV (sin AnimeAV1)', async () => {
+  it('por defecto fast (sin idioma) y sin doblaje: solo JKanime y MonosChinos', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -143,7 +147,8 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     });
 
     expect(result).toBeNull();
-    expectOrder(providerHosts(hosts), ['jkanime.net', 'monoschinos.st', 'www3.animeflv.net']);
+    expectOrder(providerHosts(hosts), ['jkanime.net', 'monoschinos.st']);
+    expect(firstIndexOf(providerHosts(hosts), 'www3.animeflv.net')).toBe(-1);
     expect(firstIndexOf(providerHosts(hosts), 'animeav1.com')).toBe(-1);
   });
 
@@ -172,7 +177,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     expect(firstIndexOf(seen, 'www3.animeflv.net')).toBe(-1);
   });
 
-  it('por defecto con doblaje conocido: Latanime → AnimeAV1 → JKanime → MonosChinos → AnimeFLV', async () => {
+  it('por defecto fast con doblaje conocido: Latanime → AnimeAV1 → JKanime → MonosChinos', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -193,7 +198,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
       'animeav1.com',
       'jkanime.net',
       'monoschinos.st',
-      'www3.animeflv.net',
     ]);
+    expect(firstIndexOf(providerHosts(hosts), 'www3.animeflv.net')).toBe(-1);
   });
 });

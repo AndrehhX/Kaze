@@ -2,6 +2,7 @@ import { BoundedTtlCache } from '@/lib/bounded-cache';
 import { isProviderAvailable, recordProviderOutcome } from '../../../circuit-breaker';
 import { extractMP4Upload, extractOkRu, extractYourUpload } from '../extractors';
 import { USER_AGENT, getClientMediaUrl } from '../http';
+import { sourceEpisodeForSlug } from '../episodes';
 import { SLUG_CACHE_TTL_MS, VERIFIED_LATANIME_SLUGS } from '../slug-catalog';
 import { cleanSearchTitle, matchBestSlug } from '../title';
 import type { ResolvedStream } from '../types';
@@ -97,14 +98,18 @@ export async function resolveFromLatanime(
   dialect: string = 'latino',
   preferredServer: 'fast' | 'clean' = 'fast',
   romajiTitle = '',
-  format?: string | null
+  format?: string | null,
+  sourceEpisodeOffset = 0,
 ): Promise<ResolvedStream | null> {
   if (!isProviderAvailable('latanime')) return null;
 
   const slug = await resolveLatanimeSlug(malId, animeTitle, dialect, romajiTitle, format);
   if (!slug) return null;
 
-  const epUrl = `https://latanime.org/ver/${slug}-episodio-${episode}`;
+  const sourceEpisode = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, slug);
+  if (sourceEpisode == null) return null;
+
+  const epUrl = `https://latanime.org/ver/${slug}-episodio-${sourceEpisode}`;
 
   try {
     const res = await fetch(epUrl, {

@@ -6,7 +6,7 @@
 
 | Workflow | Archivo | Cuándo corre | Qué hace |
 | --- | --- | --- | --- |
-| **Build web (Orunei)** | `.github/workflows/build-web.yml` | Push a `main` (solo rutas de la web) → compila y deja artefacto. Manual con `deploy=true` → además despliega | `npm ci` + `next build` (Node 22) → paquete standalone → (deploy) Azure Run Command activa el release en la VM privada y purga Cloudflare |
+| **Build web (Orunei)** | `.github/workflows/build-web.yml` | Push a `main` (solo rutas de la web) → compila y deja artefacto. Manual con `deploy=true` → además despliega | `npm ci` + `next build` (Node 22) → paquete standalone → Blob privado → Azure Run Command activa el release en `kaze-unified-vm` y purga Cloudflare |
 | **Build APK (KAZE)** | `.github/workflows/build-apk.yml` | Solo manual (`workflow_dispatch`) | Gradle `assembleRelease` (JDK 17) y, si `deploy=true`, publica APK + `app-version.json` en la VM Kaze privada y sincroniza el JSON a PanBot mediante Azure Run Command |
 | **Build resolver** | `.github/workflows/build-resolver.yml` | Push a `main` (solo compila) o manual con `deploy=true` | Compila el bundle y, al desplegar, instala bundle + proxy en la VM Kaze por Azure Run Command y limpia solo el caché `stream:*` |
 | **CI** | `.github/workflows/ci.yml` | Push a `main` | Typecheck, lint y tests. No produce releases |
@@ -16,7 +16,7 @@ Validado el 8/12/2026: build web verde (4m05s) con despliegue real a la VPS veri
 ## Web (`Build web`)
 
 - **Compila** en cada push a `main` cuando cambian `src/**`, `public/**`, `package.json`, `package-lock.json`, `next.config.ts`, `tsconfig.json`, configuración de estilos o el propio workflow. El artefacto `orunei-web.tgz` queda 7 días.
-- **Despliega** solo si se lanza a mano con `deploy=true`: el runner obtiene un enlace temporal al artefacto de su ejecución y la VM lo descarga mediante Azure Run Command. El mismo `/opt/orunei-web/bin/activate-release.sh` conserva el release previo y revierte si el nuevo no responde. Después purga Cloudflare si el token está cargado.
+- **Despliega** solo si se lanza a mano con `deploy=true`: sube el artefacto al contenedor privado `deployments` y ejecuta `/usr/local/sbin/orunei-activate-web-release` mediante Azure Run Command. La identidad administrada de `kaze-unified-vm` descarga el paquete; el activador conserva el release anterior y hace rollback si falla el healthcheck. No se abre SSH ni se asigna una IP pública. Tras el healthcheck, purga Cloudflare si el token está cargado.
 - El paso de compilación **reintenta hasta 3 veces con 75 s de espera**: el prerender pega a AniList y su rate limit por IP (~90 pet/min) es la causa habitual de fallos (`AniList rate limit reached` al prerenderizar `/seasonal` o `/`). Si aun así falla, re-lanza el workflow (otro runner = otra IP).
 - Las variables `NEXT_PUBLIC_*` se escriben tal cual en `.env.production.local` desde el secreto `ENV_PRODUCTION_LOCAL` (solo líneas `NEXT_PUBLIC_*`).
 
@@ -40,8 +40,10 @@ En *Settings → Secrets and variables → Actions* del repo:
 
 | Nombre | Tipo | Origen |
 | --- | --- | --- |
-| `AZURE_CREDENTIALS` | Secreto | Service principal con permisos de Azure Run Command sobre las VMs Kaze y PanBot |
-| `PANBOT_SSH_KEY`, `PANBOT_HOST`, `PANBOT_USER` | Secretos | Acceso SSH al host público de PanBot, usado por su workflow de respaldo |
+| `VPS_SSH_KEY` | Secreto | Contenido de `~/.ssh/vps_orunei` |
+| `VPS_HOST`, `VPS_USER` | Secretos | `HostName`/`User` del alias `vps` en tu `~/.ssh/config` |
+| `AZURE_CREDENTIALS` | Secreto | Principal de servicio de Actions; `Reader` en `rg-kaze-unificado`, permiso `Kaze VM Run Command` en `kaze-unified-vm` y `Storage Blob Data Contributor` solo en el contenedor `deployments` |
+| `PANBOT_SSH_KEY`, `PANBOT_HOST`, `PANBOT_USER` | Secretos | Igual, del alias `panbot-azure` |
 | `KEYSTORE_BASE64` | Secreto | Keystore de firma en base64 (vive fuera del repo) |
 | `KAZE_KEYSTORE_PASSWORD`, `KAZE_KEY_ALIAS`, `KAZE_KEY_PASSWORD` | Secretos | `mobile/local.properties` |
 | `ENV_PRODUCTION_LOCAL` | Secreto | Solo las líneas `NEXT_PUBLIC_*` de tu `.env.production.local` (la `SUPABASE_SERVICE_ROLE_KEY` **nunca** va al build: el servidor la lee de `/opt/orunei-web/shared/.env`) |
