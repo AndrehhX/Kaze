@@ -86,30 +86,32 @@ const PROFILE_COLS = "id, username, display_name, avatar_url, bio, last_seen_at"
 export async function listFriends(db: SupabaseClient, me: string): Promise<PublicProfile[]> {
   try {
     let friendIds: string[] = [];
-    const { data: rowsAB, error: errAB } = await db
+    // El esquema real usa requester_id/addressee_id. La forma antigua (user_a/user_b)
+    // queda como respaldo silencioso para instalaciones viejas.
+    const { data: rowsReq, error: errReq } = await db
       .from("friendships")
-      .select("user_a, user_b")
-      .or(`user_a.eq.${me},user_b.eq.${me}`);
+      .select("requester_id, addressee_id")
+      .or(`requester_id.eq.${me},addressee_id.eq.${me}`)
+      .eq("status", "accepted");
 
-    if (!errAB && rowsAB && rowsAB.length > 0) {
+    if (!errReq && rowsReq && rowsReq.length > 0) {
       friendIds = Array.from(
         new Set(
-          (rowsAB as { user_a: string; user_b: string }[])
-            .map((r) => (r.user_a === me ? r.user_b : r.user_a))
+          (rowsReq as { requester_id: string; addressee_id: string }[])
+            .map((r) => (r.requester_id === me ? r.addressee_id : r.requester_id))
             .filter(Boolean)
         )
       );
     } else {
-      const { data: rowsReq, error: errReq } = await db
+      const { data: rowsAB, error: errAB } = await db
         .from("friendships")
-        .select("requester_id, addressee_id")
-        .or(`requester_id.eq.${me},addressee_id.eq.${me}`)
-        .eq("status", "accepted");
-      if (!errReq && rowsReq && rowsReq.length > 0) {
+        .select("user_a, user_b")
+        .or(`user_a.eq.${me},user_b.eq.${me}`);
+      if (!errAB && rowsAB && rowsAB.length > 0) {
         friendIds = Array.from(
           new Set(
-            (rowsReq as { requester_id: string; addressee_id: string }[])
-              .map((r) => (r.requester_id === me ? r.addressee_id : r.requester_id))
+            (rowsAB as { user_a: string; user_b: string }[])
+              .map((r) => (r.user_a === me ? r.user_b : r.user_a))
               .filter(Boolean)
           )
         );

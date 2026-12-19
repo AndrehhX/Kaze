@@ -75,6 +75,10 @@ function RoomInner({ roomId }: { roomId: string }) {
   const stateRef = useRef<RoomState | null>(null);
   const channel = useRef<RealtimeChannel | null>(null);
   const isHost = room?.host_id === me;
+  // El efecto de conexión se monta antes de cargar la sala: guarda el rol en un ref
+  // para que la limpieza (al cerrar la pestaña) sí sepa si esta persona era el host.
+  const isHostRef = useRef(false);
+  isHostRef.current = isHost;
 
   const profiles = new Map(participants.map((p) => [p.user_id, p.profile]));
   const nameOf = (id: string) => {
@@ -158,10 +162,11 @@ function RoomInner({ roomId }: { roomId: string }) {
 
     try {
       const [{ data: msgs }, { data: parts }] = await Promise.all([
-        db.from("watch_party_messages").select("id, user_id, body, created_at").eq("room_id", roomId).order("created_at").limit(200),
+        db.from("watch_party_messages").select("id, user_id, body, created_at").eq("room_id", roomId).order("created_at", { ascending: false }).limit(200),
         db.from("watch_party_participants").select("user_id, role, left_at, profile:profiles(id, username, display_name, avatar_url)").eq("room_id", roomId),
       ]);
-      setMessages((msgs as Msg[]) ?? []);
+      // La consulta trae los 200 más recientes (desc); el chat los muestra en orden.
+      setMessages((((msgs as Msg[]) ?? []).slice().reverse()));
       setParticipants((parts as unknown as Participant[]) ?? []);
     } catch {
       setMessages([]);
@@ -220,7 +225,7 @@ function RoomInner({ roomId }: { roomId: string }) {
       clearInterval(clock);
       db.removeChannel(ch);
       db.from("watch_party_participants").update({ left_at: new Date().toISOString() }).eq("room_id", roomId).eq("user_id", me).then(() => {});
-      if (isHost) {
+      if (isHostRef.current) {
         try {
           db.from("watch_party_participants")
             .select("user_id")

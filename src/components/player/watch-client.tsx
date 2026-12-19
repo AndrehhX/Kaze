@@ -76,6 +76,7 @@ export function usePlaybackGrant(
   return useQuery({
     queryKey: ["grant", seriesId, episodeId, preferredAudio, preferredServer, codecPreference],
     queryFn: () => requestGrant(seriesId, episodeId, preferredAudio, preferredServer, codecPreference),
+    enabled: Boolean(seriesId && episodeId),
     staleTime: 60 * 60_000,
     placeholderData: (previousData) => previousData,
     retry: 2,

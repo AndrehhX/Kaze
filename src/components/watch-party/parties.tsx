@@ -120,9 +120,24 @@ function Inner() {
   // Estado del anime seleccionado
   const initialSeriesId = sp.get("series") ?? allChoices[0]?.id ?? "113415";
   const [selectedSeriesId, setSelectedSeriesId] = useState(initialSeriesId);
-  const selectedAnime = useMemo(() => {
-    return allChoices.find((a) => a.id === selectedSeriesId) ?? allChoices[0] ?? POPULAR_ANIME[0];
-  }, [allChoices, selectedSeriesId]);
+  const directChoice = allChoices.find((a) => a.id === selectedSeriesId);
+  // Si llegas desde el reproductor con ?series=X, X puede no estar en tu biblioteca
+  // ni en populares: se consulta a AniList para no crear la sala con otro anime.
+  const { data: selectedMedia } = useQuery({
+    queryKey: ["watch-party-series", selectedSeriesId],
+    queryFn: () => api.media(Number(selectedSeriesId)),
+    enabled: !directChoice && /^\d+$/.test(selectedSeriesId),
+    staleTime: 5 * 60_000,
+  });
+  const fetchedChoice: AnimeChoice | null = selectedMedia?.media
+    ? {
+        id: String(selectedMedia.media.id),
+        title: selectedMedia.media.title.english || selectedMedia.media.title.romaji || "Anime",
+        episodes: selectedMedia.media.episodes ?? 24,
+        cover: selectedMedia.media.coverImage.large ?? null,
+      }
+    : null;
+  const selectedAnime = directChoice ?? fetchedChoice ?? allChoices[0] ?? POPULAR_ANIME[0];
 
   const [title, setTitle] = useState(`Noche de anime · ${selectedAnime.title}`);
   const [episode, setEpisode] = useState(sp.get("episode") ?? "1");
@@ -172,8 +187,11 @@ function Inner() {
         }
       } catch {}
 
-      // Priorizar salas de Supabase si existen; si no hay conexión, usar salas locales limpias
-      const all = remoteRooms.length > 0 ? remoteRooms : localRooms;
+      // Une salas remotas y locales: una sala local solo debe ocultarse si ya existe en remoto.
+      const all = [
+        ...remoteRooms,
+        ...localRooms.filter((local) => !remoteRooms.some((remote) => remote.id === local.id)),
+      ];
       const seen = new Set<string>();
       return all.filter((r) => {
         if (seen.has(r.id)) return false;
@@ -201,6 +219,10 @@ function Inner() {
   // 3. Crear sala con compatibilidad híbrida (Supabase + Local)
   const create = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (selectedAnime.id !== selectedSeriesId) {
+      toast.error("Cargando el anime seleccionado… espera un momento.");
+      return;
+    }
     setBusy(true);
 
     const roomId = typeof crypto !== "undefined" && crypto.randomUUID ? crypto.randomUUID() : `wp-${Date.now()}`;
@@ -233,6 +255,12 @@ function Inner() {
           invite_only: inviteOnly,
         });
         if (roomErr) console.warn("[kaze] room insert error:", roomErr);
+
+        if (roomErr) {
+          setBusy(false);
+          toast.error("No se pudo crear la sala. Revisa tu conexión e inténtalo de nuevo.");
+          return;
+        }
 
         await db.from("watch_party_participants").upsert({
           room_id: roomId,
@@ -318,6 +346,9 @@ function Inner() {
               </optgroup>
             )}
             <optgroup label={searchQuery ? "Resultados de búsqueda" : "Populares & En emisión"}>
+              {!directChoice && fetchedChoice && (
+                <option value={fetchedChoice.id}>{fetchedChoice.title}</option>
+              )}
               {allChoices.map((a) => (
                 <option key={a.id} value={a.id}>
                   {a.title}
