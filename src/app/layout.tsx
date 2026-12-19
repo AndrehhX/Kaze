@@ -101,6 +101,8 @@ export const viewport: Viewport = {
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
+  const umamiHost = process.env.NEXT_PUBLIC_UMAMI_HOST_URL?.replace(/\/+$/, "");
+  const umamiWebsiteId = process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID;
   return (
     <html lang="es" translate="no" data-theme={DEFAULT_THEME} className={`${fontVariables} notranslate`} suppressHydrationWarning>
       <head>
@@ -148,10 +150,10 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         </Providers>
         {/* Vercel Web Analytics solo existe en Vercel; en la VPS /_vercel/insights daría 404. */}
         {process.env.VERCEL ? <Analytics /> : null}
-        {process.env.NODE_ENV === "production" && process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID ? (
+        {process.env.NODE_ENV === "production" && umamiHost && umamiWebsiteId ? (
           <Script
-            src="https://cloud.umami.is/script.js"
-            data-website-id={process.env.NEXT_PUBLIC_UMAMI_WEBSITE_ID}
+            src={`${umamiHost}/script.js`}
+            data-website-id={umamiWebsiteId}
             strategy="afterInteractive"
           />
         ) : null}

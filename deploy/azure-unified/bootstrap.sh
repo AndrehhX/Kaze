@@ -32,6 +32,10 @@ apt-get update
 curl -fsSL https://deb.nodesource.com/setup_22.x | bash -
 apt-get install -y caddy cloudflared nodejs
 
+# Docker + Compose para Umami (publicado solo en loopback 127.0.0.1:3030; Caddy lo expone).
+apt-get install -y docker.io docker-compose-v2
+systemctl enable --now docker
+
 for account in orunei resolver orunei-console panbot; do
   if ! getent passwd "$account" >/dev/null; then
     useradd --system --home-dir "/opt/$account" --create-home --shell /usr/sbin/nologin "$account"

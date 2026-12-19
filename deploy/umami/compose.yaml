@@ -1,0 +1,38 @@
+# Umami v3.5.1 + PostgreSQL 15 en la VM de Azure (deploy/azure-unified).
+# Secretos fuera del repo: /etc/orunei/umami.env (los escribe sync-secrets.py desde Key Vault).
+# Uso: docker compose --env-file /etc/orunei/umami.env -f /opt/orunei-umami/compose.yaml up -d
+services:
+  umami:
+    image: ghcr.io/umami-software/umami:3.5.1
+    ports:
+      - "127.0.0.1:3030:3000"
+    environment:
+      DATABASE_URL: postgresql://umami:${UMAMI_DB_PASSWORD}@db:5432/umami
+      APP_SECRET: ${UMAMI_APP_SECRET}
+      TWO_FACTOR_ENCRYPTION_KEY: ${UMAMI_TWO_FACTOR_ENCRYPTION_KEY}
+    depends_on:
+      db:
+        condition: service_healthy
+    init: true
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "curl http://localhost:3000/api/heartbeat"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+  db:
+    image: postgres:15-alpine
+    environment:
+      POSTGRES_DB: umami
+      POSTGRES_USER: umami
+      POSTGRES_PASSWORD: ${UMAMI_DB_PASSWORD}
+    volumes:
+      - umami-db-data:/var/lib/postgresql/data
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+volumes:
+  umami-db-data:

@@ -28,6 +28,56 @@ if ! command -v caddy >/dev/null; then
 fi
 caddy version
 
+echo "== 2b. Docker y Docker Compose"
+if ! command -v docker >/dev/null; then
+  echo "Instalando Docker Engine..."
+  apt-get install -y ca-certificates curl gnupg
+  install -d -m 0755 /etc/apt.keyrings
+  curl -fsSL https://download.docker.com/linux/ubuntu/gpg | gpg --dearmor -o /etc/apt.keyrings/docker.gpg
+  add-apt-repository "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt.keyrings/docker.gpg] https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable"
+  apt-get update && apt-get install -y docker.io docker-compose-v2
+  systemctl enable docker
+fi
+docker version
+docker compose version
+
+echo "== 2c. Umami v3.5.1 con PostgreSQL 15"
+# Directorio para Umami
+UMAMI_DIR=/opt/orunei-umami
+if [ ! -d "$UMAMI_DIR" ]; then
+  mkdir -p "$UMAMI_DIR"
+  echo "Directorio $UMAMI_DIR creado"
+fi
+# Copiar compose.yaml de referencia (fijado a umami:3.5.1 + PostgreSQL 15)
+if [ ! -f "$UMAMI_DIR/compose.yaml" ]; then
+  cp "$HERE/umami/compose.yaml" "$UMAMI_DIR/compose.yaml"
+  echo "compose.yaml copiado a $UMAMI_DIR"
+fi
+# Asegurar archivo de secretos (variables fuera del repo)
+if [ ! -f /etc/orunei/umami.env ]; then
+  touch /etc/orunei/umami.env
+  echo "AVISO: /etc/orunei/umami.env está vacío; copia las variables requeridas:"
+  echo "  UMAMI_DB_PASSWORD: contraseña de 32 bytes hexadecimales"
+  echo "  UMAMI_APP_SECRET: secreto único de 32 bytes hexadecimales"
+  echo "  UMAMI_TWO_FACTOR_ENCRYPTION_KEY: clave de 32 bytes hexadecimales"
+  chmod 600 /etc/orunei/umami.env
+fi
+# Levantar Umami (solo si el archivo de secretos tiene contraseña)
+if [ -f /etc/orunei/umami.env ] && grep -q 'UMAMI_DB_PASSWORD=.\{32\}' /etc/orunei/umami.env; then
+  cd "$UMAMI_DIR"
+  docker compose --env-file /etc/orunei/umami.env -f "$UMAMI_DIR/compose.yaml" up -d
+  echo "Umami levantado en 127.0.0.1:3030"
+  # Verificación rápida
+  sleep 5
+  if curl -fsS http://127.0.0.1:3030/api/heartbeat >/dev/null 2>&1; then
+    echo "Umami verificado: heartbeat OK"
+  else
+    echo "Advertencia: Umami no responde en el heartbeat"
+  fi
+else
+  echo "Omite levántar Umami: /etc/orunei/umami.env incompleto (ejecuta manualmente: docker compose --env-file /etc/orunei/umami.env -f $UMAMI_DIR/compose.yaml up -d)"
+fi
+
 echo "== 3. Usuario y carpetas"
 id orunei >/dev/null 2>&1 || useradd --system --home-dir "$BASE" --shell /usr/sbin/nologin orunei
 mkdir -p "$BASE/releases" "$BASE/shared/cache" "$BASE/bin"

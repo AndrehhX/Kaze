@@ -8,7 +8,8 @@ Esta carpeta configura la VM privada de Azure. GitHub Actions compila los artefa
 | --- | ---: | --- |
 | KAZE Next.js | 3000 | Se activa desde un artefacto standalone de GitHub Actions. |
 | Resolver y Redis | 3001 / 6379 | Activos; Caddy entrega `/health` al resolver. |
-| Orunei Console | 4179 | Activa con acceso de administrador; sus integraciones se conectan por separado. |
+| Orunei Console | 4179 | Activa en local; sin dominio público: `console.orunei.sbs` sirve Umami (ver fila siguiente). |
+| Umami v3.5.1 + PostgreSQL 15 (Docker) | 3030 | Dashboard público en `console.orunei.sbs` vía Caddy (`deploy/umami/compose.yaml`); secretos en `/etc/orunei/umami.env`. |
 | PanBot | salida a Discord | Preparado, pero deshabilitado hasta el corte para evitar dos bots conectados a la vez. |
 | Caddy | 80 | Proxy local por host; la NSG bloquea entradas. |
 | cloudflared | salida al Tunnel | Deshabilitado hasta configurar credencial y rutas de Cloudflare. |
@@ -17,7 +18,7 @@ Los puertos web escuchan en loopback. La subnet usa salida dinámica administrad
 
 ## Secretos y estado
 
-- Key Vault mantiene `kaze-env`, `resolver-segment-key`, `console-env`, `panbot-env` y `panbot-state-tgz-base64`.
+- Key Vault mantiene `kaze-env`, `resolver-segment-key`, `console-env`, `panbot-env`, `panbot-state-tgz-base64`, `umami-db-password`, `umami-app-secret` y `umami-two-factor-key`.
 - La identidad administrada de la VM obtiene esos valores y escribe archivos locales con permisos restringidos. Nunca guardes sus valores en este repo, artefactos o logs.
 - El archivo de acceso inicial de Console se crea fuera del repo para el dueño. No lo copies a GitHub Actions.
 - PanBot restaura archivos de estado solo si aún no existen; las sincronizaciones siguientes no pisan el estado más nuevo.
@@ -39,6 +40,7 @@ systemctl is-active orunei-web kaze-resolver orunei-console caddy redis-server
 curl -fsS http://127.0.0.1:3000/robots.txt
 curl -fsS http://127.0.0.1:3001/health
 curl -fsS http://127.0.0.1:4179/api/health
+curl -fsS http://127.0.0.1:3030/api/heartbeat
 ```
 
 La entrada por Cloudflare Tunnel, DNS, las integraciones de Cloudflare/GitHub/Discord de la Console y el workflow de despliegue privado todavía requieren configuración y prueba. No ejecutes el corte público ni habilites PanBot hasta completar esas pruebas. No retires ni borres los servicios antiguos como parte de esta preparación.

@@ -54,6 +54,7 @@ def secret_value(access_token: str, name: str) -> str:
 
 
 def write_secret_file(path: pathlib.Path, value: str, owner: str, group: str, mode: int) -> None:
+    """Write a single secret to a file, creating parents and setting permissions."""
     path.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
     file_descriptor, temporary_name = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
     temporary_path = pathlib.Path(temporary_name)
@@ -65,6 +66,30 @@ def write_secret_file(path: pathlib.Path, value: str, owner: str, group: str, mo
         shutil.chown(temporary_path, user=owner, group=group)
         temporary_path.chmod(mode)
         os.replace(temporary_path, path)
+    finally:
+        if temporary_path.exists():
+            temporary_path.unlink()
+
+
+def write_umami_env(umami_db_password: str, umami_app_secret: str, umami_two_factor_key: str) -> None:
+    """Write all Umami secrets to /etc/orunei/umami.env."""
+    umami_path = pathlib.Path("/etc/orunei/umami.env")
+    umami_path.parent.mkdir(parents=True, exist_ok=True, mode=0o750)
+    content = (
+        f"UMAMI_DB_PASSWORD={umami_db_password.strip()}\n"
+        f"UMAMI_APP_SECRET={umami_app_secret.strip()}\n"
+        f"UMAMI_TWO_FACTOR_ENCRYPTION_KEY={umami_two_factor_key.strip()}\n"
+    )
+    file_descriptor, temporary_name = tempfile.mkstemp(prefix=".umami-env.", dir=umami_path.parent)
+    temporary_path = pathlib.Path(temporary_name)
+    try:
+        with os.fdopen(file_descriptor, "w", encoding="utf-8", newline="\n") as output:
+            output.write(content)
+            output.flush()
+            os.fsync(output.fileno())
+        shutil.chown(temporary_path, user="root", group="root")
+        temporary_path.chmod(0o600)
+        os.replace(temporary_path, umami_path)
     finally:
         if temporary_path.exists():
             temporary_path.unlink()
@@ -114,6 +139,7 @@ def main() -> None:
     if not isinstance(access_token, str) or not access_token:
         raise RuntimeError("Managed identity did not return a Key Vault token")
 
+    # --- Secretos KAZE ---
     write_secret_file(
         pathlib.Path("/opt/orunei-web/shared/.env"),
         secret_value(access_token, "kaze-env"),
@@ -150,6 +176,13 @@ def main() -> None:
         0o600,
     )
     restored_state = restore_panbot_state(secret_value(access_token, "panbot-state-tgz-base64"))
+
+    # --- Secretos Umami ---
+    write_umami_env(
+        secret_value(access_token, "umami-db-password"),
+        secret_value(access_token, "umami-app-secret"),
+        secret_value(access_token, "umami-two-factor-key"),
+    )
     print(f"Runtime secrets synchronized; restored {restored_state} PanBot state files.")
 
 
