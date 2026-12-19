@@ -50,6 +50,14 @@ if [[ -d "$DEST/.next/cache" ]]; then
   mv "$DEST/.next/cache" "$DEST/.next/cache-build"
 fi
 ln -s "$BASE/shared/cache" "$DEST/.next/cache"
+# Next 16 también escribe la caché de prerender en .next/server/route-cache:
+# va a la caché compartida para que el release (solo lectura) no falle al escribir.
+mkdir -p "$BASE/shared/cache/route-cache"
+if [[ -d "$DEST/.next/server/route-cache" && ! -L "$DEST/.next/server/route-cache" ]]; then
+  mv "$DEST/.next/server/route-cache" "$DEST/.next/server/route-cache-build"
+fi
+ln -sfn "$BASE/shared/cache/route-cache" "$DEST/.next/server/route-cache"
+chown -R orunei:orunei "$BASE/shared/cache/route-cache"
 chown -R root:orunei "$DEST"
 chmod -R u=rwX,g=rX,o= "$DEST"
 
