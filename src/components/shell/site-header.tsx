@@ -16,6 +16,7 @@ import { cn } from "@/lib/utils";
 import { useCurrentPath } from "@/stores/route";
 import { useKazeMotion } from "@/lib/motion";
 import { DiscordIcon } from "./discord-announcement-modal";
+import { PineCorner } from "./xmas-decor";
 
 export function SiteHeader() {
   const path = useCurrentPath();
@@ -37,17 +38,19 @@ export function SiteHeader() {
     )}>
       {theme === "navidad" && (
         <>
-          <svg className="k-xmas-garland" viewBox="0 0 1200 24" preserveAspectRatio="none" aria-hidden>
-            <path d="M0 5 C 100 18, 200 18, 300 5 S 500 18, 600 5 S 800 18, 900 5 S 1100 18, 1200 5" fill="none" stroke="rgb(20 61 41)" strokeWidth="9" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-            <path d="M0 5 C 100 18, 200 18, 300 5 S 500 18, 600 5 S 800 18, 900 5 S 1100 18, 1200 5" fill="none" stroke="rgb(41 110 72 / 0.9)" strokeWidth="5" strokeLinecap="round" transform="translate(0 2)" vectorEffect="non-scaling-stroke" />
-            <path d="M0 5 C 100 18, 200 18, 300 5 S 500 18, 600 5 S 800 18, 900 5 S 1100 18, 1200 5" fill="none" stroke="#f2c14e" strokeWidth="7" strokeLinecap="round" strokeDasharray="0.1 28" vectorEffect="non-scaling-stroke" />
-            <path d="M0 5 C 100 18, 200 18, 300 5 S 500 18, 600 5 S 800 18, 900 5 S 1100 18, 1200 5" fill="none" stroke="#e85d75" strokeWidth="7" strokeLinecap="round" strokeDasharray="0.1 28" strokeDashoffset="14" vectorEffect="non-scaling-stroke" />
-            <path d="M0 5 C 100 18, 200 18, 300 5 S 500 18, 600 5 S 800 18, 900 5 S 1100 18, 1200 5" fill="none" stroke="#fff4e2" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="0.1 28" vectorEffect="non-scaling-stroke" />
+          <PineCorner className="absolute -left-3 -top-3 z-[2] hidden w-20 opacity-95 md:block lg:w-24" />
+          <PineCorner className="absolute -right-3 -top-3 z-[2] hidden w-20 -scale-x-100 opacity-95 md:block lg:w-24" />
+          <svg className="k-xmas-garland" viewBox="0 0 1200 36" preserveAspectRatio="none" aria-hidden>
+            <path d="M0 4 C 100 28, 200 28, 300 4 S 500 28, 600 4 S 800 28, 900 4 S 1100 28, 1200 4" fill="none" stroke="rgb(20 61 41)" strokeWidth="9" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            <path d="M0 4 C 100 28, 200 28, 300 4 S 500 28, 600 4 S 800 28, 900 4 S 1100 28, 1200 4" fill="none" stroke="rgb(41 110 72 / 0.9)" strokeWidth="5" strokeLinecap="round" transform="translate(0 2)" vectorEffect="non-scaling-stroke" />
+            <path d="M0 4 C 100 28, 200 28, 300 4 S 500 28, 600 4 S 800 28, 900 4 S 1100 28, 1200 4" fill="none" stroke="#f2c14e" strokeWidth="7" strokeLinecap="round" strokeDasharray="0.1 28" vectorEffect="non-scaling-stroke" />
+            <path d="M0 4 C 100 28, 200 28, 300 4 S 500 28, 600 4 S 800 28, 900 4 S 1100 28, 1200 4" fill="none" stroke="#e85d75" strokeWidth="7" strokeLinecap="round" strokeDasharray="0.1 28" strokeDashoffset="14" vectorEffect="non-scaling-stroke" />
+            <path d="M0 4 C 100 28, 200 28, 300 4 S 500 28, 600 4 S 800 28, 900 4 S 1100 28, 1200 4" fill="none" stroke="#fff4e2" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="0.1 28" vectorEffect="non-scaling-stroke" />
           </svg>
-          <span className="k-xmas-bauble left-1" style={{ width: 20, height: 20 }} />
-          <span className="k-xmas-bauble left-9" style={{ width: 12, height: 12, animationDelay: "-1.8s" }} />
-          <span className="k-xmas-bauble right-1" style={{ width: 20, height: 20, animationDelay: "-3.1s" }} />
-          <span className="k-xmas-bauble right-9" style={{ width: 12, height: 12, animationDelay: "-0.9s" }} />
+          <span className="k-xmas-bauble left-1" style={{ width: 20, height: 20, top: "calc(100% - 6px)" }} />
+          <span className="k-xmas-bauble left-9" style={{ width: 12, height: 12, top: "calc(100% - 2px)", animationDelay: "-1.8s" }} />
+          <span className="k-xmas-bauble right-1" style={{ width: 20, height: 20, top: "calc(100% - 6px)", animationDelay: "-3.1s" }} />
+          <span className="k-xmas-bauble right-9" style={{ width: 12, height: 12, top: "calc(100% - 2px)", animationDelay: "-0.9s" }} />
         </>
       )}
       <div className="container-k flex h-[var(--k-nav-h)] items-center gap-2 xl:gap-3">

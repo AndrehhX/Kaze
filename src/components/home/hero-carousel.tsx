@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronLeft, ChevronRight, Clapperboard, Pause, Play, Tv } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clapperboard, Gift, Pause, Play, Tv } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaHero } from "@/lib/anilist/types";
 import { cleanDescription, cn, formatLabel, statusLabel, genreLabel } from "@/lib/utils";
@@ -11,6 +11,7 @@ import { useKazeMotion } from "@/lib/motion";
 import { ListMenu } from "@/components/anime/list-actions";
 import { displayTitle, ScorePill } from "@/components/anime/anime-card";
 import { TrailerDialog } from "@/components/anime/trailer-dialog";
+import { Gifts, Holly, PineCorner, SnowGlyph } from "@/components/shell/xmas-decor";
 
 const SLIDE_MS = 8000;
 
@@ -29,6 +30,7 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
   const count = items.length;
   const item = items[index];
   const stopped = paused || userPaused || Boolean(trailer) || reduced;
+  const isXmas = theme === "navidad";
 
   const go = useCallback(
     (i: number) => {
@@ -115,6 +117,12 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
         <div className="absolute inset-0" style={{ background: "var(--k-hero-overlay)" }} />
         {/* Narrow screens stack text over the art: extend the scrim so copy stays readable. */}
         <div className="absolute inset-x-0 bottom-0 h-[78%] bg-gradient-to-t from-bg via-bg/85 to-transparent md:hidden" />
+        {isXmas && !reduced && (
+          <>
+            <div className="k-xmas-snow k-xmas-snow-far" />
+            <div className="k-xmas-snow" />
+          </>
+        )}
         {theme === "cyber" && <div className="k-scanlines opacity-70" />}
         {theme === "zen" && <div className="absolute bottom-0 left-0 top-0 w-[46%] border-r border-[#1d1d1d]/15 max-md:hidden" />}
       </div>
@@ -136,6 +144,7 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
               <motion.p variants={titleVariants} custom={0} className="k-label mb-2 flex items-center gap-3 text-primary-ink" suppressHydrationWarning>
                 <span className="h-px w-8 bg-current" aria-hidden />
                 {kicker(index)}
+                {isXmas && <SnowGlyph className={cn("size-3.5 text-accent", !reduced && "k-xmas-spin-slow")} />}
               </motion.p>
               <h1
                 className={cn(
@@ -191,8 +200,8 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
                 </motion.p>
               )}
               <motion.div variants={titleVariants} custom={words.length + 5} className="mt-4 sm:mt-5 flex flex-wrap items-center gap-2.5">
-                <Link href={`/anime/${item.id}#availability`} prefetch={false} className="k-btn k-btn-primary">
-                  <Tv className="size-4" aria-hidden /> Ver opciones
+                <Link href={`/anime/${item.id}#availability`} prefetch={false} className={cn("k-btn k-btn-primary", isXmas && "k-xmas-cta")}>
+                  {isXmas ? <Gift className="size-4" aria-hidden /> : <Tv className="size-4" aria-hidden />} Ver opciones
                 </Link>
                 <ListMenu media={item} className="!bg-surface/70 backdrop-blur" />
                 {item.trailer?.site === "youtube" && (
@@ -206,17 +215,26 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
         </div>
 
         {/* Layered poster composition */}
-        <div className="relative col-span-5 hidden h-full items-center justify-end md:flex xl:col-span-5" aria-hidden>
+        <div className={cn("relative col-span-5 hidden h-full items-center justify-end md:flex xl:col-span-5", isXmas && "pb-16")} aria-hidden>
           <AnimatePresence mode="popLayout" initial={false}>
             <motion.div
               key={item.id}
-              className="k-poster relative aspect-[2/3] w-[clamp(200px,20vw,300px)] shadow-[var(--k-shadow-pop)]"
+              className={cn("relative aspect-[2/3]", isXmas ? "w-[clamp(220px,23vw,330px)]" : "w-[clamp(200px,20vw,300px)]")}
               initial={reduced ? { opacity: 0 } : { opacity: 0, x: 80, rotate: theme === "zen" ? 0 : 6, scale: 0.92 }}
               animate={{ opacity: 1, x: 0, rotate: theme === "zen" || theme === "cyber" ? 0 : -3, scale: 1 }}
               exit={reduced ? { opacity: 0 } : { opacity: 0, x: -60, rotate: -8, scale: 0.9 }}
               transition={reduced ? { duration: 0.2 } : m.spring}
             >
-              <Image src={item.coverImage.extraLarge ?? ""} alt="" fill sizes="300px" className="object-cover" unoptimized />
+              <div className="k-poster absolute inset-0 shadow-[var(--k-shadow-pop)]">
+                <Image src={item.coverImage.extraLarge ?? ""} alt="" fill sizes="330px" className="object-cover" unoptimized />
+              </div>
+              {isXmas && (
+                <>
+                  <span className="k-xmas-snowcap" />
+                  <Holly className="absolute -left-4 -top-4 z-[2] w-12 -rotate-12 drop-shadow-[0_3px_6px_rgb(0_0_0/0.5)]" />
+                  <Gifts className="absolute -bottom-3 -right-3 z-[2]" />
+                </>
+              )}
             </motion.div>
           </AnimatePresence>
           {item.title.native && (
@@ -271,6 +289,19 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
           </button>
         </div>
       </div>
+      {isXmas && (
+        <div className="pointer-events-none absolute inset-0 z-[6]" aria-hidden>
+          <PineCorner className="absolute -left-5 top-16 hidden w-28 opacity-95 md:block lg:w-32" />
+          <PineCorner className="absolute -right-5 top-16 hidden w-28 -scale-x-100 opacity-95 md:block lg:w-32" />
+          <PineCorner className="absolute -bottom-7 -left-5 hidden w-28 -scale-y-100 opacity-95 lg:block lg:w-32" />
+          <PineCorner className="absolute -bottom-6 -right-5 hidden w-24 -scale-100 opacity-90 lg:block lg:w-28" />
+          <span className="absolute left-[36%] top-[16%] hidden size-28 rounded-full bg-[radial-gradient(circle,rgb(255_240_210/0.28),transparent_70%)] blur-sm lg:block" />
+          <span className="absolute left-[8%] top-[62%] hidden size-20 rounded-full bg-[radial-gradient(circle,rgb(255_240_210/0.22),transparent_70%)] blur-sm lg:block" />
+          <span className="absolute left-[58%] top-[74%] hidden size-24 rounded-full bg-[radial-gradient(circle,rgb(255_240_210/0.2),transparent_70%)] blur-sm lg:block" />
+          <SnowGlyph className="absolute left-[42%] top-[30%] hidden size-5 text-white/50 lg:block" />
+          <SnowGlyph className="absolute left-[6%] top-[82%] hidden size-4 text-white/40 lg:block" />
+        </div>
+      )}
       <style>{`@keyframes k-hero-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}`}</style>
       {trailer?.trailer && <TrailerDialog open onOpenChange={(o) => !o && setTrailer(null)} youtubeId={trailer.trailer.id} title={displayTitle(trailer)} />}
     </section>
