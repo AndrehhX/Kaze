@@ -20,6 +20,7 @@ import { passwordSchema } from "@/components/auth/auth-forms";
 import { signOut } from "@/components/shell/user-menu";
 import { reconcile, fuzzyToIso, type RemoteEntry, type SyncDecision } from "@/lib/library/sync";
 import { AniListMangaSync } from "@/components/manga/library/anilist-sync";
+import { DiscordIntegration } from "@/components/settings/discord-integration";
 import { snapshotFromMedia, type LibraryEntry } from "@/lib/library/types";
 import type { AniListListEntry } from "@/lib/anilist/types";
 import { cn, relativeTime } from "@/lib/utils";
@@ -338,6 +339,7 @@ export function IntegrationSettings() {
   return (
     <AuthGate feature="las integraciones">
       <IntegrationInner />
+      <DiscordIntegration />
     </AuthGate>
   );
 }

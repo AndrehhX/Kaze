@@ -10,11 +10,13 @@ const publicSchema = z.object({
   NEXT_PUBLIC_SUPABASE_URL: z.url().optional(),
   NEXT_PUBLIC_SUPABASE_ANON_KEY: z.string().min(20).optional(),
   NEXT_PUBLIC_ANILIST_CLIENT_ID: z.string().regex(/^\d+$/).optional(),
+  NEXT_PUBLIC_DISCORD_CLIENT_ID: z.string().regex(/^\d+$/).optional(),
 });
 
 const serverSchema = z.object({
   SUPABASE_SERVICE_ROLE_KEY: z.string().min(20).optional(),
   ANILIST_CLIENT_SECRET: z.string().min(10).optional(),
+  DISCORD_CLIENT_SECRET: z.string().min(10).optional(),
   /** 32-byte key, base64 encoded. Encrypts AniList tokens at rest. */
   TOKEN_ENCRYPTION_KEY: z
     .string()
@@ -41,6 +43,7 @@ const publicParsed = publicSchema.safeParse(
     NEXT_PUBLIC_SUPABASE_URL: process.env.NEXT_PUBLIC_SUPABASE_URL,
     NEXT_PUBLIC_SUPABASE_ANON_KEY: process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY,
     NEXT_PUBLIC_ANILIST_CLIENT_ID: process.env.NEXT_PUBLIC_ANILIST_CLIENT_ID,
+    NEXT_PUBLIC_DISCORD_CLIENT_ID: process.env.NEXT_PUBLIC_DISCORD_CLIENT_ID,
   }),
 );
 
@@ -66,6 +69,7 @@ export function getServerEnv() {
     emptyToUndefined({
       SUPABASE_SERVICE_ROLE_KEY: process.env.SUPABASE_SERVICE_ROLE_KEY,
       ANILIST_CLIENT_SECRET: process.env.ANILIST_CLIENT_SECRET,
+      DISCORD_CLIENT_SECRET: process.env.DISCORD_CLIENT_SECRET,
       TOKEN_ENCRYPTION_KEY: process.env.TOKEN_ENCRYPTION_KEY,
     }),
   );
@@ -80,5 +84,12 @@ export function isAniListOAuthConfigured() {
   const s = getServerEnv();
   return Boolean(
     publicEnv.NEXT_PUBLIC_ANILIST_CLIENT_ID && s.ANILIST_CLIENT_SECRET && s.TOKEN_ENCRYPTION_KEY && s.SUPABASE_SERVICE_ROLE_KEY && isSupabaseConfigured,
+  );
+}
+
+export function isDiscordOAuthConfigured() {
+  const s = getServerEnv();
+  return Boolean(
+    publicEnv.NEXT_PUBLIC_DISCORD_CLIENT_ID && s.DISCORD_CLIENT_SECRET && s.SUPABASE_SERVICE_ROLE_KEY && isSupabaseConfigured,
   );
 }
