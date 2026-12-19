@@ -1,0 +1,102 @@
+name: Sync APK version with PanBot
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - codex/project-fluid-rc
+    paths:
+      - .github/workflows/sync-panbot-apk.yml
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Iniciar sesión en Azure
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          APP_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.appId')
+          APP_SECRET=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.password')
+          TENANT_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.tenant')
+          az login --service-principal -u "$APP_ID" -p "$APP_SECRET" --tenant "$TENANT_ID" --output none
+
+      - name: Leer la versión APK publicada
+        id: version
+        run: |
+          set -euo pipefail
+          AGENT='Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36'
+          curl -fsS --retry 3 -A "$AGENT" "https://www.orunei.sbs/app-version.json?t=$(date +%s)" -o app-version.json
+          CODE=$(jq -er '.versionCode | select(type == "number")' app-version.json)
+          NAME=$(jq -er '.versionName | select(type == "string")' app-version.json)
+          jq -e --argjson code "$CODE" \
+            'select(.url == ("https://www.orunei.sbs/kaze.apk?v=" + ($code | tostring)))' \
+            app-version.json >/dev/null
+          echo "code=$CODE" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "manifest=$(base64 -w0 app-version.json)" >> "$GITHUB_OUTPUT"
+
+      - name: Sincronizar el manifiesto con PanBot
+        env:
+          APP_CODE: ${{ steps.version.outputs.code }}
+          APP_VERSION_B64: ${{ steps.version.outputs.manifest }}
+        run: |
+          set -euo pipefail
+          SCRIPT=$(cat <<EOF
+          set -eu
+          APP_CODE='$APP_CODE' APP_VERSION_B64='$APP_VERSION_B64' python3 - <<'PY'
+          import base64, json, os, pwd, tempfile
+
+          code = int(os.environ['APP_CODE'])
+          data = base64.b64decode(os.environ['APP_VERSION_B64'], validate=True)
+          manifest = json.loads(data)
+          if manifest.get('versionCode') != code:
+              raise SystemExit('El versionCode del manifiesto no coincide')
+          path = '/opt/panbot/app-version.json'
+          fd, temporary = tempfile.mkstemp(prefix='.app-version-', dir='/opt/panbot')
+          with os.fdopen(fd, 'wb') as target:
+              target.write(data)
+              target.flush()
+              os.fsync(target.fileno())
+          owner = pwd.getpwnam('panbot')
+          os.chown(temporary, owner.pw_uid, owner.pw_gid)
+          os.chmod(temporary, 0o600)
+          os.replace(temporary, path)
+          print(f'PanBot app-version actualizado: {code}')
+          PY
+          EOF
+          )
+          OUTPUT=$(az vm run-command invoke --resource-group rg-panbot --name panbot-vm \
+            --command-id RunShellScript --scripts "$SCRIPT" --query 'value[].message' -o tsv)
+          printf '%s\n' "$OUTPUT"
+          grep -F "PanBot app-version actualizado: $APP_CODE" <<< "$OUTPUT"
+
+      - name: Confirmar el anuncio en los logs de PanBot
+        env:
+          APP_CODE: ${{ steps.version.outputs.code }}
+          APP_VERSION_NAME: ${{ steps.version.outputs.name }}
+        run: |
+          set -euo pipefail
+          SCRIPT=$(cat <<EOF
+          set -eu
+          for attempt in \$(seq 1 30); do
+            CODE=\$(python3 -c 'import json; print(json.load(open("/opt/panbot/state.json")).get("apkVersionCode", ""))')
+            if [ "\$CODE" = '$APP_CODE' ] && journalctl -u panbot --since '30 minutes ago' --no-pager | grep -F 'APK anunciada $APP_VERSION_NAME'; then
+              echo 'PanBot anuncio confirmado para KAZE $APP_VERSION_NAME ($APP_CODE)'
+              exit 0
+            fi
+            sleep 30
+          done
+          echo 'PanBot aun no registra el anuncio de KAZE $APP_VERSION_NAME ($APP_CODE)' >&2
+          exit 1
+          EOF
+          )
+          OUTPUT=$(az vm run-command invoke --resource-group rg-panbot --name panbot-vm \
+            --command-id RunShellScript --scripts "$SCRIPT" --query 'value[].message' -o tsv)
+          printf '%s\n' "$OUTPUT"
+          grep -F "PanBot anuncio confirmado para KAZE $APP_VERSION_NAME ($APP_CODE)" <<< "$OUTPUT"

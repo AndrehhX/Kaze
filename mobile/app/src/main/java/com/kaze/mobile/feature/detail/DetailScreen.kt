@@ -3,7 +3,6 @@ package com.kaze.mobile.feature.detail
 import android.content.Intent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,7 +32,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
@@ -46,12 +44,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.AccountTree
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.FavoriteBorder
-import androidx.compose.material.icons.filled.FormatListNumbered
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Share
@@ -101,6 +96,10 @@ import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
 import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.theme.Kaze
+import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
+import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
+import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.components.artworkLight
 import com.kaze.mobile.core.text.SafeRichText
 import com.kaze.mobile.domain.model.Anime
 import com.kaze.mobile.domain.model.AnimeDetail
@@ -325,7 +324,7 @@ private fun WatchBar(label: String, onWatch: () -> Unit, actions: DetailActions,
     ) {
         KazeButton(label, onWatch, Modifier.weight(1f), icon = Icons.Filled.PlayArrow, minHeight = 52.dp)
         Box(
-            Modifier.size(52.dp).clip(CircleShape).border(2.dp, c.primary, CircleShape)
+            Modifier.size(52.dp).kazeGlass(CircleShape)
                 .clickable(role = Role.Button, onClickLabel = if (actions.inLibrary) "En tu lista: ${actions.libraryLabel}" else "Añadir a mi lista", onClick = actions.onLibrary),
             contentAlignment = Alignment.Center,
         ) {
@@ -338,26 +337,38 @@ private fun WatchBar(label: String, onWatch: () -> Unit, actions: DetailActions,
 private fun DetailHeader(detail: AnimeDetail, entry: LibraryEntry?, sharedKey: String?, actions: DetailActions, onGenre: (String) -> Unit, scroll: () -> Int) {
     val a = detail.anime
     val c = Kaze.colors
+    val reduced = Kaze.reducedMotion
+    val ambient = LocalAmbientEffects.current
+    val artColor = remember(a.color) { parseHexColor(a.color) }
+    val artwork = a.bannerUrl?.takeIf { it.isNotBlank() } ?: a.coverUrl
+    val tint by artworkLight(artwork, artColor, c.secondary)
     Column {
         // The banner fades out through an alpha mask, so it melts into each theme's backdrop without a seam.
         Box(
-            Modifier.fillMaxWidth().height(280.dp).clipToBounds()
+            Modifier.fillMaxWidth().height(302.dp).clipToBounds()
                 .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
                 .drawWithContent {
                     drawContent()
-                    drawRect(Brush.verticalGradient(0.45f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
+                    drawRect(Brush.verticalGradient(0.54f to Color.Black, 1f to Color.Transparent), blendMode = BlendMode.DstIn)
                 }
         ) {
             AnimeImage(
-                a.bannerUrl ?: a.coverUrl, null,
-                Modifier.fillMaxSize().graphicsLayer { translationY = scroll() * 0.5f; alpha = 1f - (scroll() / 900f).coerceIn(0f, 0.7f) },
-                placeholderColor = parseHexColor(a.color),
+                artwork, null,
+                Modifier.fillMaxSize().graphicsLayer {
+                    if (!reduced) translationY = scroll().coerceAtMost(640) * 0.24f
+                },
+                placeholderColor = artColor,
             )
-            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c.background.copy(alpha = 0.35f), Color.Transparent))))
+            if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(tint, if (c.isLight) 0.13f else 0.22f, centerY = 0.60f))
+            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+                0f to c.background.copy(alpha = if (c.isLight) 0.72f else 0.55f),
+                0.29f to Color.Transparent,
+                1f to c.background,
+            )))
         }
         Row(Modifier.padding(horizontal = 20.dp).pullUp(110.dp), verticalAlignment = Alignment.Bottom) {
             Box(Modifier.width(118.dp).aspectRatio(0.7f).sharedPoster(sharedKey).clip(Kaze.style.posterShape)) {
-                AnimeImage(a.coverUrl, "Póster de ${a.displayTitle}", Modifier.fillMaxSize(), placeholderColor = parseHexColor(a.color))
+                AnimeImage(a.coverUrl, "Póster de ${a.displayTitle}", Modifier.fillMaxSize(), placeholderColor = artColor)
             }
             Spacer(Modifier.width(14.dp))
             Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -367,7 +378,7 @@ private fun DetailHeader(detail: AnimeDetail, entry: LibraryEntry?, sharedKey: S
         }
         Spacer(Modifier.height(14.dp))
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(a.displayTitle, style = Kaze.type.headline, color = c.text, modifier = Modifier.semantics { heading() })
+            Text(a.displayTitle, style = Kaze.type.display, color = c.text, modifier = Modifier.semantics { heading() })
             if (a.titleNative != null) Text(a.titleNative, style = Kaze.type.bodySmall, color = c.textMuted)
             Text(
                 listOfNotNull(a.formatLabel, a.seasonLabel, a.episodes?.let { "$it episodios" }, a.duration?.let { "$it min" }, a.status?.let(::prettyEnum)).joinToString(" · "),
@@ -385,7 +396,8 @@ private fun DetailHeader(detail: AnimeDetail, entry: LibraryEntry?, sharedKey: S
             }
         }
         Spacer(Modifier.height(12.dp))
-        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), horizontalArrangement = Arrangement.SpaceEvenly) {
+        FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ActionItem(if (actions.inLibrary) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd, actions.libraryLabel, actions.onLibrary, highlighted = actions.inLibrary)
             ActionItem(if (actions.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favorito", actions.onFavorite, highlighted = actions.isFavorite)
             ActionItem(Icons.Filled.Groups, "Ver juntos", actions.onWatchTogether)
@@ -406,12 +418,13 @@ private fun DetailHeader(detail: AnimeDetail, entry: LibraryEntry?, sharedKey: S
 private fun ActionItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, highlighted: Boolean = false) {
     val c = Kaze.colors
     Column(
-        Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(vertical = 8.dp),
+        Modifier.width(84.dp).clip(RoundedCornerShape(12.dp)).background(c.surface)
+            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         Icon(icon, null, tint = if (highlighted) c.primary else c.text, modifier = Modifier.size(24.dp))
-        Text(label, style = Kaze.type.label, color = if (highlighted) c.primary else c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(label, style = Kaze.type.label, color = if (highlighted) c.accentText else c.textMuted, textAlign = TextAlign.Center)
     }
 }
 

@@ -24,6 +24,7 @@ import javax.inject.Singleton
 
 sealed interface AuthEvent {
     data object EmailVerified : AuthEvent
+    data object GoogleSignedIn : AuthEvent
     data object PasswordRecovery : AuthEvent
     data class Failed(val message: String) : AuthEvent
 }
@@ -40,6 +41,10 @@ class AuthRepository @Inject constructor(
 
     private val _events = Channel<AuthEvent>(Channel.BUFFERED)
     val events = _events.receiveAsFlow()
+
+    suspend fun googleSignInUrl(): Outcome<String> = outcomeOf {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sb.googleSignInUrl() }
+    }
 
     suspend fun signIn(email: String, password: String): Outcome<Unit> = outcomeOf {
         if (!EmailRules.isValid(email)) throw KazeException(KazeError.Validation("Enter a valid email address."))
@@ -79,7 +84,10 @@ class AuthRepository @Inject constructor(
     override fun handle(uri: Uri): Boolean {
         val fragment = uri.fragment?.let { Uri.parse("x://x?$it") }
         val error = uri.getQueryParameter("error_description") ?: fragment?.getQueryParameter("error_description")
-        if (error != null) { scope.launch { _events.send(AuthEvent.Failed(error)) }; return true }
+        if (error != null || uri.getQueryParameter("error") != null || fragment?.getQueryParameter("error") != null) {
+            scope.launch { _events.send(AuthEvent.Failed("Se canceló el acceso o el enlace dejó de ser válido. Inténtalo de nuevo.")) }
+            return true
+        }
         val code = uri.getQueryParameter("code")
         val type = uri.getQueryParameter("type") ?: fragment?.getQueryParameter("type")
         scope.launch {
@@ -100,7 +108,11 @@ class AuthRepository @Inject constructor(
                 purpose
             }
             when (result) {
-                is Outcome.Success -> _events.send(if (result.value == "recovery" || type == "recovery") AuthEvent.PasswordRecovery else AuthEvent.EmailVerified)
+                is Outcome.Success -> _events.send(when {
+                    result.value == "recovery" || type == "recovery" -> AuthEvent.PasswordRecovery
+                    result.value == "google" -> AuthEvent.GoogleSignedIn
+                    else -> AuthEvent.EmailVerified
+                })
                 is Outcome.Failure -> _events.send(AuthEvent.Failed(result.error.userMessage))
             }
         }

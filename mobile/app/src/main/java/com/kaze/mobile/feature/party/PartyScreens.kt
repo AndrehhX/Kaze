@@ -81,6 +81,7 @@ import com.kaze.mobile.core.designsystem.components.KazeSpinner
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
 import com.kaze.mobile.core.designsystem.components.Pill
 import com.kaze.mobile.core.designsystem.components.SectionHeader
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.data.backend.ConnectionState
 import com.kaze.mobile.data.backend.Reaction
@@ -197,7 +198,7 @@ fun WatchPartyRoomScreen(onBack: () -> Unit, vm: PartyRoomViewModel = hiltViewMo
     val isHost = party?.hostId != null && party?.hostId == transport?.myUserId
 
     Box(Modifier.fillMaxSize().imePadding()) {
-        Column(Modifier.fillMaxSize()) {
+        Column(Modifier.fillMaxSize().kazeAtmosphere(c.accent)) {
             KazeTopBar(
                 title = party?.animeTitle ?: "Sala de cine",
                 onBack = onBack,
@@ -220,18 +221,18 @@ fun WatchPartyRoomScreen(onBack: () -> Unit, vm: PartyRoomViewModel = hiltViewMo
                 ui.error != null && party == null -> { ErrorState(ui.error!!); return@Column }
                 ui.ended -> { EmptyState("Esta sala ha finalizado", "El anfitrión la cerró o pasaron más de 6 horas."); return@Column }
             }
-            if (transport?.isDemo == true) Text("Local demo — not connected to anyone. The sync engine runs against an in-memory server.", style = Kaze.type.bodySmall, color = c.warning, modifier = Modifier.background(c.warning.copy(alpha = 0.12f)).fillMaxWidth().padding(10.dp))
-            if (connection == ConnectionState.RECONNECTING) Text("Connection lost — reconnecting and resyncing…", style = Kaze.type.bodySmall, color = c.text, modifier = Modifier.background(c.error.copy(alpha = 0.2f)).fillMaxWidth().padding(10.dp).semantics { liveRegion = LiveRegionMode.Polite })
+            if (transport?.isDemo == true) Text("Sala local de prueba", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.background(c.surface).fillMaxWidth().padding(10.dp))
+            if (connection == ConnectionState.RECONNECTING) Text("Se perdió la conexión. Reconectando…", style = Kaze.type.bodySmall, color = c.text, modifier = Modifier.background(c.error.copy(alpha = 0.2f)).fillMaxWidth().padding(10.dp).semantics { liveRegion = LiveRegionMode.Polite })
 
             Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).background(Color.Black)) {
                 KazeVideoSurface(vm.player, ui.videoAspect, FitMode.FIT, 1f, true, Modifier.fillMaxSize())
-                if (ui.buffering) KazeSpinner(Modifier.align(Alignment.Center).size(40.dp), color = Color.White)
+                if (ui.buffering || ui.switchingAudio != null) KazeSpinner(Modifier.align(Alignment.Center).size(40.dp), color = Color.White)
                 FloatingReactions(reactions, Modifier.fillMaxSize())
                 Pill(
                     when {
-                        kotlin.math.abs(ui.driftMs) < 300 -> "In sync"
-                        kotlin.math.abs(ui.driftMs) < 1500 -> "Catching up ${ui.driftMs}ms"
-                        else -> "Resyncing…"
+                        kotlin.math.abs(ui.driftMs) < 300 -> "En sincronía"
+                        kotlin.math.abs(ui.driftMs) < 1500 -> "Ajustando ${ui.driftMs} ms"
+                        else -> "Sincronizando…"
                     },
                     Modifier.align(Alignment.TopEnd).padding(8.dp),
                     color = if (kotlin.math.abs(ui.driftMs) < 300) c.success else c.warning,
@@ -241,11 +242,20 @@ fun WatchPartyRoomScreen(onBack: () -> Unit, vm: PartyRoomViewModel = hiltViewMo
                 Text("${formatTime(ui.positionMs)} / ${formatTime(ui.durationMs)}", style = Kaze.type.label, color = c.text, modifier = Modifier.padding(start = 8.dp))
                 Spacer(Modifier.weight(1f))
                 if (isHost) {
-                    KazeIconButton(Icons.Filled.Replay10, "Rewind 10 seconds for everyone", { vm.seekBy(-10_000) })
-                    KazeIconButton(if (ui.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (ui.isPlaying) "Pause for everyone" else "Play for everyone", vm::togglePlay, background = c.primary.copy(alpha = 0.2f))
-                    KazeIconButton(Icons.Filled.Forward10, "Forward 10 seconds for everyone", { vm.seekBy(10_000) })
+                    KazeIconButton(Icons.Filled.Replay10, "Retroceder 10 segundos para todos", { vm.seekBy(-10_000) })
+                    KazeIconButton(if (ui.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (ui.isPlaying) "Pausar para todos" else "Reproducir para todos", vm::togglePlay, background = c.primary.copy(alpha = 0.2f))
+                    KazeIconButton(Icons.Filled.Forward10, "Adelantar 10 segundos para todos", { vm.seekBy(10_000) })
                     KazeIconButton(Icons.Filled.SkipNext, "Siguiente episodio para todos", vm::nextEpisode)
-                } else Text("The host controls playback", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.padding(12.dp))
+                } else Text("El anfitrión controla la reproducción", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.padding(12.dp))
+            }
+            Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                PartyAudio.entries.forEach { audio ->
+                    KazeChip(audio.label, selected = (ui.switchingAudio ?: ui.audio) == audio, onClick = { vm.selectAudio(audio) })
+                }
+            }
+            ui.playbackError?.let {
+                Text(it, style = Kaze.type.bodySmall, color = c.warning,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).semantics { liveRegion = LiveRegionMode.Polite })
             }
             ui.source?.demoNotice?.let { Text(it, style = Kaze.type.overline, color = c.textMuted, modifier = Modifier.padding(horizontal = 16.dp), maxLines = 2) }
             LazyRow(contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -255,7 +265,7 @@ fun WatchPartyRoomScreen(onBack: () -> Unit, vm: PartyRoomViewModel = hiltViewMo
             }
             Row(Modifier.padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 KazeChip("Chat ${messages.count { it.kind == "chat" }}", selected = tab == 0, onClick = { tab = 0 })
-                KazeChip("People ${members.size}", selected = tab == 1, onClick = { tab = 1 })
+                KazeChip("Personas ${members.size}", selected = tab == 1, onClick = { tab = 1 })
             }
             if (tab == 0) {
                 val listState = rememberLazyListState()
@@ -274,7 +284,7 @@ fun WatchPartyRoomScreen(onBack: () -> Unit, vm: PartyRoomViewModel = hiltViewMo
                     }
                 }
                 Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Box(Modifier.weight(1f)) { AuthField("Message", draft, { draft = it.take(500) }) }
+                    Box(Modifier.weight(1f)) { AuthField("Mensaje", draft, { draft = it.take(500) }) }
                     KazeIconButton(Icons.AutoMirrored.Filled.Send, "Send message", { vm.sendChat(draft); draft = "" }, enabled = draft.isNotBlank(), tint = c.primary)
                 }
             } else {

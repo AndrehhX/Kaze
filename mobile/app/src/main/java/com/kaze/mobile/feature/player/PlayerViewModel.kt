@@ -135,6 +135,8 @@ class PlayerViewModel @Inject constructor(
 
     private var tickJob: Job? = null
     private var countdownJob: Job? = null
+    private var loadJob: Job? = null
+    private var audioJob: Job? = null
     private var nextTriggered = false
     private var lastSavedAt = 0L
     private var markedEpisodeWatched = false
@@ -207,8 +209,12 @@ class PlayerViewModel @Inject constructor(
         load(request)
     }
 
-    private fun load(request: PlaybackRequest, audio: String = _ui.value.currentAudioOption) {
-        audioSwitchGeneration++
+    private fun load(request: PlaybackRequest, audio: String = _ui.value.currentAudioOption, resumeProgress: Boolean = true) {
+        tickJob?.cancel()
+        loadJob?.cancel()
+        audioJob?.cancel()
+        saveProgress(force = true)
+        player.stop()
         umami.screen("/ver/${request.animeId}/${request.episode}", "${request.title} · EP ${request.episode}")
         umami.event("episodio_reproducido", mapOf("anime" to request.title, "animeId" to request.animeId, "episodio" to request.episode, "audio" to audio, "app" to true, "sin_conexion" to downloadRepo.isDownloaded(request.animeId, request.episode)))
         countdownJob?.cancel()
@@ -216,7 +222,7 @@ class PlayerViewModel @Inject constructor(
         skippedMarkers.clear()
         nextTriggered = false
         _ui.update { PlayerUi(request = request, fitMode = it.fitMode, speed = it.speed, currentAudioOption = audio) }
-        viewModelScope.launch {
+        loadJob = viewModelScope.launch {
             val p = prefsRepo.prefs.filterNotNull().first()
             // Descargado: se reproduce desde el teléfono, sin internet.
             downloadRepo.offlineItem(request.animeId, request.episode, request.title)?.let { offline ->
@@ -230,7 +236,7 @@ class PlayerViewModel @Inject constructor(
                     entitlement = PlaybackEntitlement.Licensed("offline", Long.MAX_VALUE),
                     audioLanguage = if (offAudio == "latino") "es-419" else "ja", isDubbedAvailable = false,
                 )
-                val resume = progressRepo.get(request.animeId, request.episode)?.takeIf { !it.completed && it.positionMs > 10_000 }?.positionMs
+                val resume = if (resumeProgress) progressRepo.get(request.animeId, request.episode)?.takeIf { !it.completed && it.positionMs > 10_000 }?.positionMs else null
                 player.setMediaSource(DefaultMediaSourceFactory(downloadRepo.playbackDataSourceFactory).createMediaSource(item), resume ?: 0L)
                 player.setPlaybackSpeed(p.playbackSpeed)
                 player.prepare()
@@ -238,7 +244,7 @@ class PlayerViewModel @Inject constructor(
                 _ui.update { it.copy(source = src, resumedFromMs = resume, speed = p.playbackSpeed, isDubbedAvailable = false, currentAudioOption = offAudio, offline = true) }
                 startTicker()
                 // Descargado: los marcadores no viajan con el archivo; se piden si hay red.
-                viewModelScope.launch {
+                launch {
                     val r = provider.resolve(request.animeId, request.episode, request.title, preferredAudio = audio)
                     if (r is Outcome.Success && r.value.skipMarkers.isNotEmpty()) {
                         _ui.update { it.copy(source = it.source?.copy(skipMarkers = r.value.skipMarkers)) }
@@ -269,8 +275,8 @@ class PlayerViewModel @Inject constructor(
                         .setPreferredTextLanguage(p.preferredSubtitleLanguage)
                         .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
                         .build()
-                    val resume = progressRepo.get(request.animeId, request.episode)
-                        ?.takeIf { !it.completed && it.positionMs > 10_000 }?.positionMs
+                    val resume = if (resumeProgress) progressRepo.get(request.animeId, request.episode)
+                        ?.takeIf { !it.completed && it.positionMs > 10_000 }?.positionMs else null
                     player.setMediaItem(item, resume ?: 0L)
                     player.setPlaybackSpeed(p.playbackSpeed)
                     player.prepare()
@@ -288,8 +294,9 @@ class PlayerViewModel @Inject constructor(
         val r = _ui.value.request ?: return
         val generation = ++audioSwitchGeneration
         val currentPos = player.currentPosition
-        _ui.update { it.copy(currentAudioOption = audio, buffering = true, error = null) }
-        viewModelScope.launch {
+        _ui.update { it.copy(currentAudioOption = audio, buffering = true) }
+        audioJob?.cancel()
+        audioJob = viewModelScope.launch {
             when (val res = provider.resolve(r.animeId, r.episode, r.title, preferredAudio = audio)) {
                 is Outcome.Failure -> {
                     if (generation != audioSwitchGeneration) return@launch
@@ -365,21 +372,25 @@ class PlayerViewModel @Inject constructor(
 
     private fun saveProgress(force: Boolean) {
         val r = _ui.value.request ?: return
+        if (_ui.value.source == null) return
         val now = System.currentTimeMillis()
         if (!force && now - lastSavedAt < 5_000) return
         lastSavedAt = now
         val pos = player.currentPosition
         val dur = player.duration
         if (dur <= 0) return
+        val shouldMarkWatched = !markedEpisodeWatched && pos >= dur * 0.92
+        if (shouldMarkWatched) markedEpisodeWatched = true
+        val audio = _ui.value.currentAudioOption
+        val hasNext = _ui.value.hasNext
         appScope.launch {
             progressRepo.save(r.animeId, r.episode, r.title, r.coverUrl, r.bannerUrl, pos, dur)
-            if (!markedEpisodeWatched && pos >= dur * 0.92) {
-                markedEpisodeWatched = true
+            if (shouldMarkWatched) {
                 library.recordEpisodeWatched(r.animeId, r.episode, r.title, r.coverUrl, r.bannerUrl, r.totalEpisodes)
-                umami.event("episodio_completado", mapOf("anime" to r.title, "animeId" to r.animeId, "episodio" to r.episode, "audio" to _ui.value.currentAudioOption, "app" to true))
+                umami.event("episodio_completado", mapOf("anime" to r.title, "animeId" to r.animeId, "episodio" to r.episode, "audio" to audio, "app" to true))
                 // Descarga inteligente: termina uno descargado → baja el siguiente y borra el visto.
                 if (prefs.value?.smartDownloads == true && downloadRepo.isDownloaded(r.animeId, r.episode)) {
-                    if (_ui.value.hasNext) downloadRepo.startDownload(r.animeId, r.episode + 1, r.title, r.coverUrl, _ui.value.currentAudioOption, r.bannerUrl, r.totalEpisodes)
+                    if (hasNext) downloadRepo.startDownload(r.animeId, r.episode + 1, r.title, r.coverUrl, audio, r.bannerUrl, r.totalEpisodes)
                     downloadRepo.deleteDownload("${r.animeId}:${r.episode}")
                 }
             }
@@ -398,10 +409,11 @@ class PlayerViewModel @Inject constructor(
 
     private fun startCountdown() {
         countdownJob?.cancel()
+        val episode = _ui.value.request ?: return
         countdownJob = viewModelScope.launch {
             for (s in 8 downTo 1) { _ui.update { it.copy(nextCountdown = s) }; delay(1_000) }
             _ui.update { it.copy(nextCountdown = null) }
-            next()
+            if (_ui.value.request == episode) next()
         }
     }
 
@@ -413,7 +425,7 @@ class PlayerViewModel @Inject constructor(
     fun pause() = player.pause()
     fun seekTo(ms: Long) { player.seekTo(ms.coerceIn(0, player.duration.coerceAtLeast(0))); _ui.update { it.copy(positionMs = player.currentPosition) } }
     fun seekBy(deltaMs: Long) = seekTo(player.currentPosition + deltaMs)
-    fun next() { _ui.value.request?.takeIf { _ui.value.hasNext }?.let { load(it.copy(episode = it.episode + 1)) } }
+    fun next() { _ui.value.request?.takeIf { _ui.value.hasNext }?.let { load(it.copy(episode = it.episode + 1), resumeProgress = false) } }
     fun previous() { _ui.value.request?.takeIf { _ui.value.hasPrevious }?.let { load(it.copy(episode = it.episode - 1)) } }
     fun retry() { _ui.update { it.copy(error = null, buffering = true) }; player.prepare(); player.play() }
     fun skip(marker: SkipMarker) { skippedMarkers += marker; seekTo(marker.endMs) }

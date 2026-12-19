@@ -119,6 +119,7 @@ private data class ParticipantRow(
 )
 
 private const val ROOM_COLS = "id,code,host_id,title,series_id,episode_id,is_playing,position_seconds,playback_rate,state_updated_at,invite_only,created_at,ended_at"
+private val ROOM_REFERENCE = Regex("[A-Za-z0-9_-]{6,64}")
 
 @Singleton
 class PartyRepository @Inject constructor(
@@ -150,10 +151,11 @@ class PartyRepository @Inject constructor(
 
     /** Acepta el id de la sala, el enlace de la web (/watch-parties/<id>) o su código. */
     suspend fun join(input: String): Outcome<Party> = outcomeOf {
-        val key = input.trim().substringAfterLast('/').substringBefore('?')
-        if (key.length < 6) throw KazeException(KazeError.Validation("Pega el enlace o el código de la sala."))
-        val filter = if (key.length >= 32) "id=eq.$key" else "code=eq.${key.lowercase()}"
-        val room = sb.select("watch_party_rooms", "$filter&select=$ROOM_COLS&limit=1", roomSer).firstOrNull()
+        val key = input.trim().substringBefore('?').substringBefore('#').trimEnd('/').substringAfterLast('/')
+        if (!ROOM_REFERENCE.matches(key)) throw KazeException(KazeError.Validation("Pega el enlace o el código de la sala."))
+        val filter = "or=(id.eq.$key,code.eq.${key.lowercase()})"
+        val matches = sb.select("watch_party_rooms", "$filter&select=$ROOM_COLS&limit=2", roomSer)
+        val room = (matches.firstOrNull { it.id == key } ?: matches.singleOrNull())
             ?: throw KazeException(KazeError.NotFound("Esa sala"))
         if (room.endedAt != null) throw KazeException(KazeError.Validation("Esta sala ya terminó."))
         if (room.inviteOnly && room.hostId != me) {

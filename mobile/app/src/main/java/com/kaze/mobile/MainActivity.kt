@@ -12,26 +12,47 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.windowsizeclass.ExperimentalMaterial3WindowSizeClassApi
 import androidx.compose.material3.windowsizeclass.calculateWindowSizeClass
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.toArgb
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.lifecycle.viewModelScope
+import androidx.navigation.NavDestination.Companion.hasRoute
+import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kaze.mobile.core.datastore.UserPreferencesRepository
 import com.kaze.mobile.core.datastore.UserPrefs
+import com.kaze.mobile.core.designsystem.components.KazeLaunchIntro
+import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.KazeBackdrop
 import com.kaze.mobile.core.designsystem.theme.KazePalettes
 import com.kaze.mobile.core.designsystem.theme.KazeTheme
+import com.kaze.mobile.data.backend.AuthRepository
+import com.kaze.mobile.data.backend.AuthState
+import com.kaze.mobile.data.backend.PostgresSubscription
+import com.kaze.mobile.data.backend.RealtimeClient
+import com.kaze.mobile.data.backend.RealtimeEvent
 import com.kaze.mobile.navigation.KazeAppShell
+import com.kaze.mobile.navigation.HomeRoute
 import com.kaze.mobile.navigation.SocialShell
+import com.kaze.mobile.notifications.KazeRefreshWorker
 import dagger.hilt.android.AndroidEntryPoint
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
 import javax.inject.Inject
 import androidx.activity.viewModels
 
@@ -44,9 +65,16 @@ class AppViewModel @Inject constructor(prefs: UserPreferencesRepository) : ViewM
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    private companion object {
+        var activityWasCreated = false
+    }
+
     private val appVm: AppViewModel by viewModels()
+    private var launcherReturns by mutableStateOf(0)
     @Inject lateinit var social: SocialShell
     @Inject lateinit var deepLinks: DeepLinkRouter
+    @Inject lateinit var auth: AuthRepository
+    @Inject lateinit var realtime: RealtimeClient
     @Inject lateinit var analytics: com.kaze.mobile.core.analytics.KazeAnalytics
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
@@ -54,7 +82,16 @@ class MainActivity : ComponentActivity() {
         val splash = installSplashScreen()
         super.onCreate(savedInstanceState)
         splash.setKeepOnScreenCondition { appVm.prefs.value == null }
+        val fromLauncher = !activityWasCreated && savedInstanceState == null &&
+            intent.action == Intent.ACTION_MAIN && intent.data == null
+        activityWasCreated = true
+        var systemSplashExited by mutableStateOf(!fromLauncher)
+        if (fromLauncher) splash.setOnExitAnimationListener { provider ->
+            provider.remove()
+            systemSplashExited = true
+        }
         if (savedInstanceState == null) deepLinks.handleAuthCallback(intent)
+        observeNotifications()
 
         setContent {
             val prefs by appVm.prefs.collectAsStateWithLifecycle()
@@ -76,17 +113,42 @@ class MainActivity : ComponentActivity() {
                 highContrast = p.highContrast,
             ) {
                 val nav = rememberNavController()
+                val session by auth.state.collectAsStateWithLifecycle()
                 deepLinks.Bind(nav)
+                val entry by nav.currentBackStackEntryAsState()
+                val reduce = Kaze.reducedMotion
+                var introPending by remember { mutableStateOf(fromLauncher && p.onboardingDone && !reduce) }
+                val atHome = entry?.destination?.hasRoute<HomeRoute>() ?: true
+                val introVisible = introPending && atHome && !reduce
+                var brandBounds by remember { mutableStateOf<Rect?>(null) }
+                LaunchedEffect(launcherReturns) {
+                    if (launcherReturns > 0 && p.onboardingDone && !atHome) {
+                        if (!nav.popBackStack<HomeRoute>(inclusive = false)) {
+                            nav.navigate(HomeRoute) { launchSingleTop = true }
+                        }
+                    }
+                }
+                LaunchedEffect(atHome, reduce) {
+                    if (!atHome || reduce) introPending = false
+                }
                 Box(Modifier.fillMaxSize()) {
                     KazeBackdrop(Modifier.fillMaxSize())
                     KazeAppShell(
                         nav = nav,
                         widthClass = calculateWindowSizeClass(this@MainActivity).widthSizeClass,
                         startOnboarding = !p.onboardingDone,
+                        signedIn = session is AuthState.SignedIn,
                         social = social,
                         analytics = analytics,
+                        hideHomeBrandMark = introVisible,
+                        onHomeBrandPositioned = if (introVisible) ({ brandBounds = it }) else null,
                     )
-                    com.kaze.mobile.feature.update.UpdatePrompt()
+                    if (introVisible) KazeLaunchIntro(
+                        canStart = { systemSplashExited },
+                        brandPosition = { brandBounds },
+                        onFinished = { introPending = false },
+                    )
+                    com.kaze.mobile.feature.update.UpdatePrompt(ready = !introVisible)
                 }
             }
         }
@@ -95,6 +157,36 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (intent.action == Intent.ACTION_MAIN && intent.data == null) {
+            launcherReturns++
+            return
+        }
         if (!deepLinks.handleAuthCallback(intent)) deepLinks.dispatch(intent)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        KazeRefreshWorker.requestRefresh(this)
+    }
+
+    private fun observeNotifications() = lifecycleScope.launch {
+        repeatOnLifecycle(Lifecycle.State.STARTED) {
+            auth.state.collectLatest { state ->
+                val user = (state as? AuthState.SignedIn)?.user?.id ?: return@collectLatest
+                val channel = realtime.channel("android-notices:$user",
+                    listOf(PostgresSubscription("INSERT", "notifications", "user_id=eq.$user")), presenceKey = null)
+                KazeRefreshWorker.requestSocialRefresh(applicationContext)
+                channel.connect()
+                try {
+                    channel.events.collect { event ->
+                        if (event == RealtimeEvent.Joined || event is RealtimeEvent.PostgresChange) {
+                            KazeRefreshWorker.requestSocialRefresh(applicationContext)
+                        }
+                    }
+                } finally {
+                    channel.close()
+                }
+            }
+        }
     }
 }

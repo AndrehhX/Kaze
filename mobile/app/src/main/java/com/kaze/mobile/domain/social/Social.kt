@@ -169,8 +169,16 @@ data class AppNotification(
     @SerialName("created_at") val createdAt: String,
     val actor: Profile? = null,
 ) {
-    private fun p(key: String): String? = payload[key]?.jsonPrimitive?.contentOrNull
+    private fun p(key: String): String? = (payload[key] as? kotlinx.serialization.json.JsonPrimitive)?.contentOrNull
     val entityId: String? get() = p("room_id") ?: p("target_id") ?: p("review_id")
+    val isPartyInvitation: Boolean get() = type == "watch_party_invite" || type == "party_invite"
+    val destination: String? get() = when (type) {
+        "watch_party_invite", "party_invite" -> p("room_id")?.let { "party:$it" }
+        "friend_request" -> "requests"
+        "friend_accepted" -> actor?.id?.let { "user:$it" }
+        "comment", "reply" -> p("target_id")?.takeIf { p("target_type") == "discussion" }?.let { "discussion:$it" }
+        else -> null
+    }
     val title: String get() {
         val who = actor?.name ?: "Alguien"
         return when (type) {
@@ -179,7 +187,7 @@ data class AppNotification(
             "review_like" -> "A $who le gustó tu reseña"
             "comment" -> "$who comentó en tu ${if (p("target_type") == "discussion") "debate" else "reseña"}"
             "reply" -> "$who respondió a tu comentario"
-            "watch_party_invite" -> "$who te invitó a “${p("title") ?: "una sala de cine"}”"
+            "watch_party_invite", "party_invite" -> "$who te invitó a “${p("title") ?: "una sala de cine"}”"
             "achievement" -> "Logro desbloqueado: ${p("name").orEmpty()}"
             else -> p("message") ?: "Actualización"
         }

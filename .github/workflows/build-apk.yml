@@ -1,5 +1,6 @@
 name: Build APK (KAZE)
 
+
 on:
   workflow_dispatch:
     inputs:
@@ -13,17 +14,31 @@ on:
         type: boolean
         default: false
       deploy:
-        description: 'Publicar en las VMs privadas de Azure tras compilar'
+        description: 'Publicar en la VPS tras compilar'
         required: true
         type: boolean
         default: true
+      verify:
+        description: 'Instalar y probar la APK en un emulador'
+        type: boolean
+        default: false
+      reuse_run:
+        description: 'Ejecución anterior de la que tomar la APK para probar o publicar'
+        type: string
+      verify_live:
+        description: 'Probar el navegador y la Ruleta con el catálogo público de AniList'
+        type: boolean
+        default: false
+      verify_update_code:
+        description: 'Versión pública esperada al comprobar el aviso en una APK anterior'
+        type: string
 
 permissions:
-  actions: read
   contents: read
 
 jobs:
   build:
+    if: ${{ inputs.reuse_run == '' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -64,33 +79,219 @@ jobs:
           } > mobile/local.properties
       - name: Compilar APK release
         working-directory: mobile
+        env:
+          VERIFY_CONTRACTS: ${{ inputs.verify && !inputs.deploy }}
         run: |
           chmod +x gradlew
-          ./gradlew --no-daemon testDebugUnitTest assembleRelease
+          if [[ "$VERIFY_CONTRACTS" == true ]]; then
+            ./gradlew --no-daemon testDebugUnitTest --tests '*ReleaseContractsTest' assembleRelease
+          else
+            ./gradlew --no-daemon assembleRelease
+          fi
       - uses: actions/upload-artifact@v4
         with:
           name: kaze-apk
           path: mobile/app/build/outputs/apk/release/app-release.apk
           retention-days: 7
-      - name: Validar script de publicación
-        if: ${{ inputs.deploy }}
-        run: python3 -m py_compile deploy/automation/azure_artifacts.py deploy/automation/publish-apk-azure.py
+
+  deploy:
+    needs: build
+    if: ${{ !cancelled() && inputs.deploy && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.reuse_run != '')) }}
+    concurrency:
+      group: kaze-apk-produccion
+      cancel-in-progress: false
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Comprobar el origen de la APK ya probada
+        if: ${{ inputs.reuse_run != '' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFIED_RUN: ${{ inputs.reuse_run }}
+        run: |
+          [[ "$VERIFIED_RUN" =~ ^[0-9]+$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN" \
+            --jq '[.path, .head_sha, .conclusion] | @tsv' \
+            | grep -Fx "$(printf '.github/workflows/build-apk.yml\t%s\tsuccess' "$GITHUB_SHA")"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$VERIFIED_RUN/jobs" \
+            --jq '.jobs[] | select(.name == "verify" and .conclusion == "success") | .name' | grep -Fx verify
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaze-apk
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run || github.run_id }}
+      - name: Preparar la APK y el manifiesto
+        env:
+          NOTES: ${{ inputs.notes }}
+          REQUIRED: ${{ inputs.required }}
+        run: |
+          set -euo pipefail
+          APK=candidate/app-release.apk
+          TOOLS="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -1)"
+          "$TOOLS/apksigner" verify "$APK"
+          CODE=$(grep -oP 'versionCode\s*=\s*\K[0-9]+' mobile/app/build.gradle.kts)
+          NAME=$(grep -oP 'versionName\s*=\s*"\K[^"]+' mobile/app/build.gradle.kts)
+          "$TOOLS/aapt" dump badging "$APK" > apk-badging.txt
+          grep -F "package: name='com.kaze.mobile' versionCode='$CODE' versionName='$NAME'" apk-badging.txt
+          DIGEST=$(sha256sum "$APK" | cut -d' ' -f1)
+          echo "APP_CODE=$CODE" >> "$GITHUB_ENV"
+          echo "APP_DIGEST=$DIGEST" >> "$GITHUB_ENV"
+          export CODE NAME
+          cp "$APK" candidate/kaze.apk
+          python3 - <<'PY'
+          import json, os
+          code = int(os.environ["CODE"])
+          result = dict(
+              versionCode=code, versionName=os.environ["NAME"],
+              url=f"https://www.orunei.sbs/kaze.apk?v={code}",
+              notes=os.environ["NOTES"],
+              minVersionCode=code if os.environ["REQUIRED"] == "true" else 0,
+          )
+          with open("candidate/app-version.json", "w", encoding="utf-8") as manifest:
+              json.dump(result, manifest, ensure_ascii=False)
+          PY
+          tar -C candidate -czf "$RUNNER_TEMP/kaze-release.tgz" kaze.apk app-version.json
       - name: Iniciar sesión en Azure
-        if: ${{ inputs.deploy }}
         env:
           AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
         run: |
           APP_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.appId')
           APP_SECRET=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.password')
           TENANT_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.tenant')
-          az login --service-principal -u "$APP_ID" -p "$APP_SECRET" --tenant "$TENANT_ID"
-      - name: Publicar APK en Azure y avisar a PanBot
-        if: ${{ inputs.deploy }}
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APP_CODE: ${{ steps.ver.outputs.code }}
-          APP_NAME: ${{ steps.ver.outputs.name }}
-          NOTES: ${{ inputs.notes }}
-          REQUIRED: ${{ inputs.required }}
+          az login --service-principal -u "$APP_ID" -p "$APP_SECRET" --tenant "$TENANT_ID" --output none
+      - name: Publicar la descarga global en la VM privada
         run: |
-          python3 deploy/automation/publish-apk-azure.py
+          set -euo pipefail
+          BLOB="releases/kaze-apk-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}.tgz"
+          az storage blob upload --account-name kzkazedeploy20261214 --container-name deployments \
+            --name "$BLOB" --file "$RUNNER_TEMP/kaze-release.tgz" --auth-mode login --output none
+          SCRIPT=$(cat <<EOF
+          set -eu
+          TOKEN_JSON=\$(curl -fsS -H 'Metadata:true' 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F')
+          TOKEN=\$(printf '%s' "\$TOKEN_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          DOWNLOADS=/opt/orunei-web/shared/downloads
+          mkdir -p "\$DOWNLOADS"
+          STAGE=\$(mktemp -d "\$DOWNLOADS/.apk-${GITHUB_RUN_ID}.XXXXXX")
+          curl -fsS -H "Authorization: Bearer \$TOKEN" -H 'x-ms-version: 2023-11-03' "https://kzkazedeploy20261214.blob.core.windows.net/deployments/$BLOB" -o "\$STAGE/release.tgz"
+          tar -xzf "\$STAGE/release.tgz" -C "\$STAGE" kaze.apk app-version.json
+          printf '%s  %s\n' '$APP_DIGEST' "\$STAGE/kaze.apk" | sha256sum -c
+          PREVIOUS=0
+          if [ -f "\$DOWNLOADS/app-version.json" ]; then
+            PREVIOUS=\$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["versionCode"])' "\$DOWNLOADS/app-version.json")
+          fi
+          if [ "\$PREVIOUS" -eq '$APP_CODE' ] && [ "\$(sha256sum "\$DOWNLOADS/kaze.apk" | cut -d' ' -f1)" = '$APP_DIGEST' ]; then
+            echo "KAZE APK activa: $APP_CODE"
+            exit 0
+          fi
+          test "\$PREVIOUS" -lt '$APP_CODE'
+          chmod 644 "\$STAGE/kaze.apk" "\$STAGE/app-version.json"
+          if [ -f "\$DOWNLOADS/kaze.apk" ] && [ -f "\$DOWNLOADS/app-version.json" ]; then
+            mkdir -p "\$DOWNLOADS/archive/\$PREVIOUS"
+            cp -n "\$DOWNLOADS/kaze.apk" "\$DOWNLOADS/app-version.json" "\$DOWNLOADS/archive/\$PREVIOUS/"
+          fi
+          mv -f "\$STAGE/kaze.apk" "\$DOWNLOADS/kaze.apk"
+          mv -f "\$STAGE/app-version.json" "\$DOWNLOADS/app-version.json"
+          echo "KAZE APK activa: $APP_CODE"
+          EOF
+          )
+          OUTPUT=$(az vm run-command invoke --resource-group rg-kaze-unificado --name kaze-unified-vm \
+            --command-id RunShellScript --scripts "$SCRIPT" --query 'value[].message' -o tsv)
+          printf '%s\n' "$OUTPUT"
+          grep -Fx "KAZE APK activa: $APP_CODE" <<< "$OUTPUT"
+      - name: Verificar el manifiesto y el binario público
+        run: |
+          set -euo pipefail
+          AGENT='Mozilla/5.0 (Linux; Android 15) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36'
+          curl -fsS --retry 3 -A "$AGENT" "https://www.orunei.sbs/app-version.json?t=$(date +%s)" -o global.json
+          URL=$(jq -er --argjson code "$APP_CODE" \
+            'select(.versionCode == $code) | .url | select(. == ("https://www.orunei.sbs/kaze.apk?v=" + ($code|tostring)))' global.json)
+          curl -fsSL --retry 3 -A "$AGENT" "$URL" -o "$RUNNER_TEMP/kaze-public.apk"
+          printf '%s  %s\n' "$APP_DIGEST" "$RUNNER_TEMP/kaze-public.apk" | sha256sum -c
+      - name: Sincronizar la versión con PanBot en Azure
+        run: |
+          set -euo pipefail
+          APP_VERSION_B64=$(base64 -w0 global.json)
+          SCRIPT=$(cat <<EOF
+          set -eu
+          APP_CODE='$APP_CODE' APP_VERSION_B64='$APP_VERSION_B64' python3 - <<'PY'
+          import base64, json, os, pwd, tempfile
+
+          code = int(os.environ['APP_CODE'])
+          data = base64.b64decode(os.environ['APP_VERSION_B64'], validate=True)
+          manifest = json.loads(data)
+          if manifest.get('versionCode') != code:
+              raise SystemExit('El versionCode del manifiesto no coincide')
+          path = '/opt/panbot/app-version.json'
+          fd, temporary = tempfile.mkstemp(prefix='.app-version-', dir='/opt/panbot')
+          with os.fdopen(fd, 'wb') as target:
+              target.write(data)
+              target.flush()
+              os.fsync(target.fileno())
+          owner = pwd.getpwnam('panbot')
+          os.chown(temporary, owner.pw_uid, owner.pw_gid)
+          os.chmod(temporary, 0o600)
+          os.replace(temporary, path)
+          print(f'PanBot app-version actualizado: {code}')
+          PY
+          EOF
+          )
+          OUTPUT=$(az vm run-command invoke --resource-group rg-panbot --name panbot-vm \
+            --command-id RunShellScript --scripts "$SCRIPT" --query 'value[].message' -o tsv)
+          printf '%s\n' "$OUTPUT"
+          grep -F "PanBot app-version actualizado: $APP_CODE" <<< "$OUTPUT"
+
+  verify:
+    if: ${{ !cancelled() && inputs.verify && !inputs.deploy && (needs.build.result == 'success' || (needs.build.result == 'skipped' && inputs.reuse_run != '')) }}
+    needs: build
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: kaze-apk
+          path: candidate
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.reuse_run || github.run_id }}
+      - name: Instalar y recorrer KAZE en Android 15
+        env:
+          SYSTEM_IMAGE: system-images;android-35;google_apis;x86_64
+          VERIFY_LIVE: ${{ inputs.verify_live }}
+          VERIFY_UPDATE_CODE: ${{ inputs.verify_update_code }}
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME ANDROID_EMULATOR_HOME
+          mkdir -p "$RUNNER_TEMP/kaze-verification" "$ANDROID_AVD_HOME"
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          sdkmanager --install "$SYSTEM_IMAGE"
+          avdmanager create avd --name Kaze --package "$SYSTEM_IMAGE" --device pixel_6 --path "$ANDROID_AVD_HOME/Kaze.avd" <<< 'no'
+          emulator -list-avds | grep -Fx Kaze
+          emulator_log="$RUNNER_TEMP/kaze-verification/emulator.log"
+          emulator -avd Kaze -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader > "$emulator_log" 2>&1 &
+          emulator_pid=$!
+          if ! timeout 210 bash -c 'while kill -0 "$1" 2>/dev/null; do [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]] && exit 0; sleep 3; done; exit 1' _ "$emulator_pid"; then
+            tail -80 "$emulator_log"
+            exit 1
+          fi
+          adb shell input keyevent 82
+          sha256sum candidate/app-release.apk
+          adb install candidate/app-release.apk
+          python3 mobile/tools/verify-android.py "$RUNNER_TEMP/kaze-verification"
+      - uses: actions/upload-artifact@v4
+        if: ${{ always() }}
+        with:
+          name: kaze-verification
+          path: ${{ runner.temp }}/kaze-verification
+          retention-days: 7

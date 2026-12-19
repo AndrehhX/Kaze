@@ -1,6 +1,5 @@
 package com.kaze.mobile.data.backend
 
-import android.util.Base64
 import com.kaze.mobile.BuildConfig
 import com.kaze.mobile.core.common.KazeError
 import com.kaze.mobile.core.common.KazeException
@@ -28,6 +27,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.util.Base64
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -76,12 +76,14 @@ sealed interface AuthState {
  * The session is persisted only through [TokenStore] (Android Keystore encryption).
  */
 @Singleton
-class SupabaseClient @Inject constructor(
+class SupabaseClient internal constructor(
     private val http: OkHttpClient,
     private val json: Json,
     private val store: TokenStore,
+    val config: SupabaseConfig,
 ) {
-    val config: SupabaseConfig = SupabaseConfig.fromBuildConfig()
+    @Inject constructor(http: OkHttpClient, json: Json, store: TokenStore) :
+        this(http, json, store, SupabaseConfig.fromBuildConfig())
     private val mutex = Mutex()
     private var stored: StoredSession? = null
 
@@ -118,6 +120,22 @@ class SupabaseClient @Inject constructor(
         requireConfigured()
         val res = authCall("token?grant_type=password", """{"email":${q(email)},"password":${q(password)}}""")
         saveSession(json.decodeFromString(Session.serializer(), res))
+    }
+
+    fun googleSignInUrl(): String {
+        requireConfigured()
+        val (verifier, challenge) = newPkce()
+        store.put(KEY_PKCE, verifier)
+        if (store.get(KEY_PKCE) != verifier) {
+            throw KazeException(KazeError.Validation("El almacenamiento seguro de Android no está disponible."))
+        }
+        store.put(KEY_PKCE_PURPOSE, "google")
+        return "${config.url}/auth/v1/authorize".toHttpUrl().newBuilder()
+            .addQueryParameter("provider", "google")
+            .addQueryParameter("redirect_to", REDIRECT)
+            .addQueryParameter("code_challenge", challenge)
+            .addQueryParameter("code_challenge_method", "s256")
+            .build().toString()
     }
 
     suspend fun sendPasswordReset(email: String) {
@@ -171,7 +189,7 @@ class SupabaseClient @Inject constructor(
 
     fun clearSession() {
         stored = null
-        store.clear(KEY_SESSION, KEY_PKCE)
+        store.clear(KEY_SESSION, KEY_PKCE, KEY_PKCE_PURPOSE)
         _auth.value = if (config.isConfigured) AuthState.SignedOut else AuthState.NotConfigured
     }
 
@@ -283,9 +301,10 @@ class SupabaseClient @Inject constructor(
 
         fun newPkce(): Pair<String, String> {
             val bytes = ByteArray(48).also { SecureRandom().nextBytes(it) }
-            val verifier = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            val encoder = Base64.getUrlEncoder().withoutPadding()
+            val verifier = encoder.encodeToString(bytes)
             val digest = MessageDigest.getInstance("SHA-256").digest(verifier.toByteArray(Charsets.US_ASCII))
-            val challenge = Base64.encodeToString(digest, Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP)
+            val challenge = encoder.encodeToString(digest)
             return verifier to challenge
         }
     }

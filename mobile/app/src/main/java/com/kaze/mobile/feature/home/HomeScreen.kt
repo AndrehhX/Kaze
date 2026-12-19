@@ -1,5 +1,7 @@
 package com.kaze.mobile.feature.home
 
+import com.kaze.mobile.data.backend.AuthState
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
@@ -7,7 +9,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
@@ -55,10 +57,14 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
@@ -74,13 +80,18 @@ import com.kaze.mobile.core.designsystem.components.KazeButton
 import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
+import com.kaze.mobile.core.designsystem.components.KazeWindMark
 import com.kaze.mobile.core.designsystem.components.OfflineBanner
+import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.components.ScoreBadge
 import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
 import com.kaze.mobile.core.designsystem.components.parseHexColor
+import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
+import com.kaze.mobile.core.designsystem.components.artworkLight
+import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.theme.Kaze
-import com.kaze.mobile.core.designsystem.theme.MotionPersonality
+import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.core.designsystem.theme.Ornament
 import com.kaze.mobile.core.text.SafeRichText
 import com.kaze.mobile.domain.model.Anime
@@ -102,8 +113,12 @@ fun HomeScreen(
     onSeeAll: (genre: String?) -> Unit,
     friendsSection: @Composable () -> Unit = {},
     vm: HomeViewModel = hiltViewModel(),
+    hideBrandMark: Boolean = false,
+    onBrandPositioned: ((Rect) -> Unit)? = null,
 ) {
     val catalog by vm.catalog.collectAsStateWithLifecycle()
+    val auth by vm.authState.collectAsStateWithLifecycle()
+    val signedIn = auth is AuthState.SignedIn
     val cont by vm.continueWatching.collectAsStateWithLifecycle()
     val library by vm.libraryIds.collectAsStateWithLifecycle()
     val recommended by vm.recommended.collectAsStateWithLifecycle()
@@ -111,10 +126,14 @@ fun HomeScreen(
     val because by vm.becauseYouLiked.collectAsStateWithLifecycle()
     val online by vm.isOnline.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    val data = catalog.data
+    val data = catalog.data?.takeUnless { !signedIn && it.fromCache }
+    val error = catalog.error
+    val showCatalog = data != null || error == null
     val listState = rememberLazyListState()
+    val heroHeight = (560f + (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1.4f) * 172f).dp
 
-    PullToRefreshBox(isRefreshing = catalog.loading && data != null, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize()) {
+    val c = Kaze.colors
+    PullToRefreshBox(isRefreshing = catalog.loading && data != null, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize().background(c.background)) {
         LazyColumn(
             state = listState,
             modifier = Modifier.fillMaxSize(),
@@ -125,30 +144,28 @@ fun HomeScreen(
                 if (data != null && data.trending.isNotEmpty()) {
                     HeroCarousel(
                         items = data.trending.take(6),
-                        inLibrary = { library.containsKey(it) },
+                        inLibrary = { signedIn && library.containsKey(it) },
                         onOpen = { onOpenAnime(it, "hero-${it.id}") },
-                        onWatch = { a ->
-                            val resume = cont.firstOrNull { it.animeId == a.id }
-                            PlayerLauncher.launch(context, PlaybackRequest(a.id, resume?.episode ?: 1, a.displayTitle, a.coverUrl, a.bannerUrl, a.episodes))
-                        },
-                        onToggleList = vm::toggleInList,
+                        onToggleList = if (signedIn) vm::toggleInList else null,
                         onTrailer = { a -> a.trailer?.url?.let(context::openExternalUrl) },
                         scrollOffset = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 2000 },
+                        modifier = Modifier.fillMaxWidth().height(heroHeight),
                     )
-                } else if (catalog.error == null || data != null) {
-                    SkeletonBlock(Modifier.fillMaxWidth().height(540.dp), shape = androidx.compose.ui.graphics.RectangleShape)
+                } else if (catalog.loading) {
+                    SkeletonBlock(Modifier.fillMaxWidth().height(heroHeight), shape = androidx.compose.ui.graphics.RectangleShape)
                 }
             }
-            if (!online || (data?.fromCache == true && catalog.error != null)) item(key = "offline") { OfflineBanner() }
-            if (data == null && catalog.error != null) {
+            if (data != null && (!online || (data.fromCache && error != null))) item(key = "offline") { OfflineBanner() }
+            if (data == null && error != null) {
                 item(key = "error") {
-                    Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 80.dp)) {
-                        ErrorState(catalog.error!!.userMessage, onRetry = vm::refresh, offline = catalog.error is KazeError.Offline)
+                    Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 20.dp, top = 80.dp)) {
+                        val message = if (error is KazeError.Offline) "Conéctate a internet para cargar el catálogo de anime." else error.userMessage
+                        ErrorState(message, Modifier.kazeGlass(Kaze.style.cardShape), onRetry = vm::refresh, offline = error is KazeError.Offline)
                     }
                 }
             }
 
-            if (cont.isNotEmpty()) {
+            if (signedIn && cont.isNotEmpty()) {
                 item(key = "continue-h") { SectionHeader("Continuar viendo", subtitle = "Sigue donde lo dejaste", index = 1) }
                 item(key = "continue") {
                     LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -166,9 +183,9 @@ fun HomeScreen(
 
             animeRail("trending", "Tendencias del momento", data?.trending?.drop(6)?.ifEmpty { data.trending } ?: if (catalog.error == null) null else emptyList(),
                 onOpenAnime, subtitle = "Lo más visto de la semana", index = 2, onSeeAll = { onSeeAll(null) })
-            animeRail("season", "Populares de la temporada", data?.popularSeason, onOpenAnime, index = 3, onSeeAll = onSeasonal)
+            if (showCatalog) animeRail("season", "Populares de la temporada", data?.popularSeason, onOpenAnime, index = 3, onSeeAll = onSeasonal)
 
-            recommended?.let { recs ->
+            recommended?.takeIf { signedIn }?.let { recs ->
                 if (recs.isNotEmpty()) animeRail(
                     "foryou", "Recomendado para ti", recs.map { it.anime }, onOpenAnime,
                     subtitle = recs.first().reason, index = 4,
@@ -186,14 +203,16 @@ fun HomeScreen(
                     }
                 }
             }
-            animeRail("top", "Mejor valorados", data?.highestRated?.take(10), onOpenAnime, index = 6, ranked = true)
-            animeRail("gems", "Joyas ocultas", data?.hiddenGems, onOpenAnime, subtitle = "Amados por quienes los descubrieron", index = 7)
-            animeRail("upcoming", "Próximos estrenos", data?.upcoming, onOpenAnime, subtitle = "Próxima temporada", index = 8,
-                captionFor = { it.seasonLabel ?: "Próximamente" })
-            favGenre?.let { animeRail("genre", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 9, onSeeAll = { onSeeAll(it.title.removePrefix("Because you love ")) }) }
-            item(key = "friends") { friendsSection() }
-            because?.let { animeRail("because", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 11) }
-            animeRail("favs", "Favoritos de la comunidad", data?.communityFavorites, onOpenAnime, subtitle = "Los más favoritos de todos los tiempos", index = 12)
+            if (showCatalog) {
+                animeRail("top", "Mejor valorados", data?.highestRated?.take(10), onOpenAnime, index = 6, ranked = true)
+                animeRail("gems", "Joyas ocultas", data?.hiddenGems, onOpenAnime, subtitle = "Amados por quienes los descubrieron", index = 7)
+                animeRail("upcoming", "Próximos estrenos", data?.upcoming, onOpenAnime, subtitle = "Próxima temporada", index = 8,
+                    captionFor = { it.seasonLabel ?: "Próximamente" })
+            }
+            favGenre?.takeIf { signedIn }?.let { animeRail("genre", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 9, onSeeAll = { onSeeAll(it.title.removePrefix("Because you love ")) }) }
+            if (signedIn) item(key = "friends") { friendsSection() }
+            because?.takeIf { signedIn }?.let { animeRail("because", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 11) }
+            if (showCatalog) animeRail("favs", "Favoritos de la comunidad", data?.communityFavorites, onOpenAnime, subtitle = "Los más favoritos de todos los tiempos", index = 12)
             if (data != null) item(key = "attribution") {
                 Text(
                     "Datos del catálogo de AniList · " + if (data.fromCache) "copia guardada" else "en vivo",
@@ -203,7 +222,12 @@ fun HomeScreen(
             }
         }
 
-        HomeTopBar(onSearch, onNotifications, solid = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 600 })
+        HomeTopBar(
+            onSearch, onNotifications,
+            solid = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 600 },
+            hideBrandMark = hideBrandMark,
+            onBrandPositioned = onBrandPositioned,
+        )
     }
 }
 
@@ -219,9 +243,16 @@ private fun PersonalizeHint() {
 }
 
 @Composable
-private fun HomeTopBar(onSearch: () -> Unit, onNotifications: () -> Unit, solid: () -> Boolean) {
+private fun HomeTopBar(
+    onSearch: () -> Unit,
+    onNotifications: () -> Unit,
+    solid: () -> Boolean,
+    hideBrandMark: Boolean,
+    onBrandPositioned: ((Rect) -> Unit)?,
+) {
     val c = Kaze.colors
     val isSolid by remember { derivedStateOf(solid) }
+    val actionSurface = if (c.isLight) c.surface.copy(alpha = 0.88f) else c.scrim.copy(alpha = 0.60f)
     Row(
         Modifier
             .fillMaxWidth()
@@ -230,6 +261,12 @@ private fun HomeTopBar(onSearch: () -> Unit, onNotifications: () -> Unit, solid:
             .padding(horizontal = 16.dp, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        KazeWindMark(
+            Modifier.size(28.dp)
+                .graphicsLayer { alpha = if (hideBrandMark) 0f else 1f }
+                .then(if (onBrandPositioned == null) Modifier else Modifier.onGloballyPositioned { onBrandPositioned(it.boundsInRoot()) }),
+        )
+        Spacer(Modifier.width(6.dp))
         Text(
             "KAZE",
             style = Kaze.type.headline.copy(fontWeight = FontWeight.Black),
@@ -238,9 +275,9 @@ private fun HomeTopBar(onSearch: () -> Unit, onNotifications: () -> Unit, solid:
         )
         Text(" 風", style = Kaze.type.title, color = c.accent)
         Spacer(Modifier.weight(1f))
-        KazeIconButton(Icons.Filled.Search, "Buscar anime", onSearch, background = c.scrim.copy(alpha = 0.4f))
+        KazeIconButton(Icons.Filled.Search, "Buscar anime", onSearch, background = actionSurface)
         Spacer(Modifier.width(6.dp))
-        KazeIconButton(Icons.Filled.Notifications, "Notifications", onNotifications, background = c.scrim.copy(alpha = 0.4f))
+        KazeIconButton(Icons.Filled.Notifications, "Notificaciones", onNotifications, background = actionSurface)
     }
 }
 
@@ -250,65 +287,76 @@ private fun HeroCarousel(
     items: List<Anime>,
     inLibrary: (Int) -> Boolean,
     onOpen: (Anime) -> Unit,
-    onWatch: (Anime) -> Unit,
-    onToggleList: (Anime) -> Unit,
+    onToggleList: ((Anime) -> Unit)?,
     onTrailer: (Anime) -> Unit,
     scrollOffset: () -> Int,
+    modifier: Modifier = Modifier,
 ) {
     val pager = rememberPagerState { items.size }
     val reduced = Kaze.reducedMotion
-    val motion = Kaze.style.motion
-    LaunchedEffect(pager, reduced) {
-        if (reduced) return@LaunchedEffect
+    LaunchedEffect(pager, reduced, items.size) {
+        if (reduced || items.size < 2) return@LaunchedEffect
         while (true) {
             delay(7_000)
-            if (!pager.isScrollInProgress) pager.animateScrollToPage((pager.currentPage + 1) % items.size)
+            if (!pager.isScrollInProgress) {
+                pager.animateScrollToPage((pager.currentPage + 1) % items.size, animationSpec = tween(KazeMotion.Ambient))
+            }
         }
     }
     val c = Kaze.colors
-    Box(Modifier.fillMaxWidth().height(560.dp).clipToBounds()) {
+    val current = items.getOrNull(pager.currentPage) ?: return
+    val artColor = remember(current.color) { parseHexColor(current.color) }
+    val ambient = LocalAmbientEffects.current
+    val glow by artworkLight(current.bannerUrl?.takeIf { it.isNotBlank() } ?: current.coverUrl, artColor, c.secondary)
+    Box(modifier.clipToBounds().background(c.background)) {
         HorizontalPager(pager, Modifier.fillMaxSize(), key = { items[it].id }) { page ->
             val a = items[page]
             Box(
-                Modifier.fillMaxSize().clickable(onClickLabel = "Open ${a.displayTitle}") { onOpen(a) }
+                Modifier.fillMaxSize().clickable(onClickLabel = "Abrir ${a.displayTitle}") { onOpen(a) }
             ) {
                 AnimeImage(
-                    a.coverUrl, null,
-                    Modifier.fillMaxSize().graphicsLayer {
-                        val offset = pager.pageOffset(page)
-                        translationX = offset * size.width * 0.35f
-                        translationY = scrollOffset() * 0.4f
-                        val s = 1.08f - (offset.absoluteValue * 0.04f)
-                        scaleX = s; scaleY = s
+                    a.bannerUrl?.takeIf { it.isNotBlank() } ?: a.coverUrl, null,
+                    Modifier.fillMaxWidth().fillMaxHeight(0.88f).graphicsLayer {
+                        if (!reduced) {
+                            val offset = pager.pageOffset(page)
+                            translationX = offset * size.width * 0.16f
+                            translationY = scrollOffset().coerceAtMost(520) * 0.16f
+                            val scale = 1.045f - (offset.absoluteValue.coerceAtMost(1f) * 0.025f)
+                            scaleX = scale
+                            scaleY = scale
+                        }
                     },
                     placeholderColor = parseHexColor(a.color),
                 )
             }
         }
-        // Atmospheric overlays: a theme-coloured haze plus a strong bottom fade for legible text.
-        // Light themes put dark text on pale haze, which busy artwork overwhelms sooner, so their scrims are denser.
-        val haze = if (c.isLight) 0.8f else 0.55f
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(c.background.copy(alpha = haze), Color.Transparent, Color.Transparent))))
-        Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.25f to Color.Transparent, 0.5f to c.background.copy(alpha = if (c.isLight) 0.82f else 0.6f), 0.75f to c.background.copy(alpha = 0.94f), 1f to c.background)))
-        if (Kaze.style.ornament == Ornament.GLOW) Box(Modifier.fillMaxSize().background(Brush.radialGradient(listOf(c.primary.copy(alpha = 0.25f), Color.Transparent), radius = 900f)))
-
-        val current = items.getOrNull(pager.currentPage) ?: return@Box
+        if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(glow, if (c.isLight) 0.15f else 0.28f, centerX = 0.91f, centerY = 0.61f))
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(
+                    0f to c.background.copy(alpha = if (c.isLight) 0.84f else 0.61f),
+                    0.15f to c.background.copy(alpha = if (c.isLight) 0.47f else 0.41f),
+                    0.27f to Color.Transparent,
+                    0.39f to c.background.copy(alpha = if (c.isLight) 0.66f else 0.33f),
+                    0.56f to c.background.copy(alpha = if (c.isLight) 0.96f else 0.88f),
+                    0.82f to c.background,
+                    1f to c.background,
+                ),
+            ),
+        )
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp)) {
             AnimatedContent(
                 targetState = current,
                 transitionSpec = {
                     if (reduced) fadeIn(tween(0)) togetherWith fadeOut(tween(0))
-                    else when (motion) {
-                        MotionPersonality.DIRECTIONAL -> (slideInHorizontally(tween(260)) { it / 3 } + fadeIn(tween(200))) togetherWith fadeOut(tween(120))
-                        MotionPersonality.MINIMAL -> fadeIn(tween(420)) togetherWith fadeOut(tween(200))
-                        else -> (slideInVertically(spring(0.8f, Spring.StiffnessLow)) { it / 2 } + fadeIn(tween(260))) togetherWith fadeOut(tween(160))
-                    }
+                    else (slideInVertically(tween(KazeMotion.Controls)) { it / 16 } + fadeIn(tween(KazeMotion.Controls))) togetherWith
+                        fadeOut(tween(KazeMotion.Micro))
                 },
                 label = "hero-title",
             ) { a ->
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        "#${items.indexOf(a) + 1} TRENDING" + (a.seasonLabel?.let { "  ·  $it" } ?: ""),
+                        "En tendencia" + (a.seasonLabel?.let { " · $it" } ?: ""),
                         style = Kaze.type.overline, color = c.accentText,
                     )
                     Text(
@@ -321,7 +369,7 @@ private fun HeroCarousel(
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         ScoreBadge(a.score)
-                        Text(listOfNotNull(a.formatLabel, a.episodes?.let { "$it episodes" }, a.studios.firstOrNull()).joinToString("  ·  "), style = Kaze.type.bodySmall, color = c.textMuted, maxLines = 1)
+                        Text(listOfNotNull(a.formatLabel, a.episodes?.let { if (it == 1) "1 episodio" else "$it episodios" }, a.studios.firstOrNull()).joinToString(" · "), style = Kaze.type.bodySmall, color = c.textMuted, maxLines = 1)
                     }
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp), maxLines = 1) {
                         a.genres.take(3).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) }
@@ -332,9 +380,11 @@ private fun HeroCarousel(
             }
             Spacer(Modifier.height(14.dp))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                KazeButton("Ver", { onWatch(current) }, icon = Icons.Filled.PlayArrow, modifier = Modifier.weight(1f))
-                val listed = inLibrary(current.id)
-                KazeButton(if (listed) "En mi lista" else "Mi lista", { onToggleList(current) }, icon = if (listed) Icons.Filled.Check else Icons.Filled.Add, kind = KazeButtonKind.Secondary)
+                KazeButton("Ver ficha", { onOpen(current) }, icon = Icons.Filled.PlayArrow, modifier = Modifier.weight(1f))
+                if (onToggleList != null) {
+                    val listed = inLibrary(current.id)
+                    KazeButton(if (listed) "En mi lista" else "Mi lista", { onToggleList(current) }, icon = if (listed) Icons.Filled.Check else Icons.Filled.Add, kind = KazeButtonKind.Secondary)
+                }
                 if (current.trailer?.url != null) KazeIconButton(Icons.Filled.Theaters, "Ver tráiler", { onTrailer(current) }, background = c.surfaceHigh)
             }
             Spacer(Modifier.height(14.dp))
@@ -346,13 +396,14 @@ private fun HeroCarousel(
 @Composable
 private fun PagerDots(pager: PagerState, count: Int) {
     val c = Kaze.colors
+    val reduced = Kaze.reducedMotion
     Row(
-        Modifier.fillMaxWidth().semantics { contentDescription = "Featured ${pager.currentPage + 1} of $count" },
+        Modifier.fillMaxWidth().semantics { contentDescription = "Destacado ${pager.currentPage + 1} de $count" },
         horizontalArrangement = Arrangement.Center,
     ) {
         repeat(count) { i ->
             val selected = pager.currentPage == i
-            val w by animateDpAsState(if (selected) 22.dp else 6.dp, spring(0.7f, Spring.StiffnessMediumLow), label = "dot")
+            val w by animateDpAsState(if (selected) 22.dp else 6.dp, if (reduced) tween(0) else spring(0.9f, Spring.StiffnessMediumLow), label = "dot")
             Box(
                 Modifier.padding(horizontal = 3.dp).height(6.dp).width(w).clip(CircleShape)
                     .background(if (selected) c.primary else c.text.copy(alpha = 0.3f))
@@ -371,8 +422,8 @@ private fun remaining(ms: Long): String {
 private fun ago(epochSec: Long): String {
     val diff = System.currentTimeMillis() / 1000 - epochSec
     return when {
-        diff < 3600 -> "${(diff / 60).coerceAtLeast(1)}m ago"
-        diff < 86_400 -> "${diff / 3600}h ago"
-        else -> "${diff / 86_400}d ago"
+        diff < 3600 -> "Hace ${(diff / 60).coerceAtLeast(1)} min"
+        diff < 86_400 -> "Hace ${diff / 3600} h"
+        else -> "Hace ${diff / 86_400} d"
     }
 }

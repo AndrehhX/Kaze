@@ -2,19 +2,29 @@ package com.kaze.mobile.navigation
 
 import androidx.compose.animation.ExperimentalSharedTransitionApi
 import androidx.compose.animation.SharedTransitionLayout
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.windowsizeclass.WindowWidthSizeClass
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -72,9 +82,15 @@ fun KazeAppShell(
     nav: NavHostController,
     widthClass: WindowWidthSizeClass,
     startOnboarding: Boolean,
+    signedIn: Boolean,
     social: SocialShell,
     analytics: com.kaze.mobile.core.analytics.KazeAnalytics? = null,
+    hideHomeBrandMark: Boolean = false,
+    onHomeBrandPositioned: ((Rect) -> Unit)? = null,
 ) {
+    val sessionSignedIn by rememberUpdatedState(signedIn)
+    val homeMarkHidden by rememberUpdatedState(hideHomeBrandMark)
+    val homeMarkPositioned by rememberUpdatedState(onHomeBrandPositioned)
     val backStack by nav.currentBackStackEntryAsState()
     // Estadísticas: cada pantalla cuenta como una visita en Umami ("/anime/154587", "/mis-listas"…).
     androidx.compose.runtime.LaunchedEffect(backStack) {
@@ -92,6 +108,9 @@ fun KazeAppShell(
     val useRail = widthClass != WindowWidthSizeClass.Compact
     val motion = Kaze.style.motion
     val reduced = Kaze.reducedMotion
+    val density = LocalDensity.current
+    val imeInsets = WindowInsets.ime
+    val keyboardVisible by remember(imeInsets, density) { derivedStateOf { imeInsets.getBottom(density) > 0 } }
 
     fun goTop(t: TopLevel) = nav.navigate(t.route) {
         popUpTo(nav.graph.findStartDestination().id) { saveState = true }
@@ -131,6 +150,8 @@ fun KazeAppShell(
                                 onSeasonal = { nav.navigate(SeasonalRoute()) },
                                 onSeeAll = { genre -> nav.navigate(SearchRoute(genre = genre)) },
                                 friendsSection = { social.HomeFriendsRail(openId) { nav.navigate(FriendsRoute) } },
+                                hideBrandMark = homeMarkHidden,
+                                onBrandPositioned = homeMarkPositioned,
                             )
                         }
                         screen<DiscoverRoute> {
@@ -142,12 +163,14 @@ fun KazeAppShell(
                                 onRoulette = { nav.navigate(RouletteRoute) },
                                 onSeasonal = { nav.navigate(SeasonalRoute()) },
                                 onSimilarity = { nav.navigate(SimilarityRoute(LIBRARY_SEED_FALLBACK)) },
-                                onDna = { nav.navigate(DnaRoute) },
+                                onDna = { if (sessionSignedIn) nav.navigate(DnaRoute) else nav.navigate(LoginRoute) },
                             )
                         }
                         screen<LibraryRoute>(deepLinks = listOf(navDeepLink<LibraryRoute>(basePath = "kaze://lists"))) { entry ->
                             LibraryScreen(
                                 initialTab = entry.toRoute<LibraryRoute>().tab,
+                                signedIn = sessionSignedIn,
+                                onLogin = { nav.navigate(LoginRoute) },
                                 columns = columns, onOpen = openId,
                                 onOpenCollection = { nav.navigate(CollectionRoute(it)) }, onDna = { nav.navigate(DnaRoute) },
                                 onSync = { nav.navigate(ConnectedAccountsRoute) },
@@ -163,7 +186,7 @@ fun KazeAppShell(
                                 onAchievements = { nav.navigate(AchievementsRoute) },
                                 onStats = { nav.navigate(ProfileStatsRoute) },
                                 onFriends = { nav.navigate(FriendsRoute) },
-                                onOpenAnime = openId,
+                                onOpenAnime = openAnime,
                                 accountCard = { social.ProfileAccountCard(nav) },
                             )
                         }
@@ -215,10 +238,12 @@ fun KazeAppShell(
             social.GlobalEffects(nav)
             if (!useRail) {
                 androidx.compose.animation.AnimatedVisibility(
-                    visible = isTopLevel,
+                    visible = isTopLevel && !keyboardVisible,
                     modifier = Modifier.align(Alignment.BottomCenter),
-                    enter = slideInVertically { it } + fadeIn(),
-                    exit = slideOutVertically { it } + fadeOut(),
+                    enter = if (reduced || keyboardVisible) EnterTransition.None else
+                        slideInVertically(tween(KazeMotion.Controls)) { it / 2 } + fadeIn(tween(KazeMotion.Controls)),
+                    exit = if (reduced || keyboardVisible) ExitTransition.None else
+                        slideOutVertically(tween(KazeMotion.Micro)) { it / 2 } + fadeOut(tween(KazeMotion.Micro)),
                 ) { KazeBottomBar(selected.coerceAtLeast(0), ::goTop) }
             }
         }

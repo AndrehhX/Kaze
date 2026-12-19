@@ -36,6 +36,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -54,6 +55,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import coil3.compose.AsyncImage
 import com.kaze.mobile.core.common.KazeError
 import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.EmptyState
@@ -63,9 +65,15 @@ import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeCard
 import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
+import com.kaze.mobile.core.designsystem.components.KazeMascot
+import com.kaze.mobile.core.designsystem.components.MascotEmptyState
+import com.kaze.mobile.core.designsystem.components.MascotPose
 import com.kaze.mobile.core.designsystem.components.KazeSpinner
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
 import com.kaze.mobile.core.designsystem.components.SectionHeader
+import com.kaze.mobile.core.designsystem.components.SkeletonBlock
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
+import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.KazePalettes
 import com.kaze.mobile.core.designsystem.theme.KazeThemeId
@@ -80,6 +88,7 @@ import com.kaze.mobile.feature.auth.AuthField
 import com.kaze.mobile.feature.auth.BackendNotConfiguredCard
 import com.kaze.mobile.feature.library.Field
 import com.kaze.mobile.feature.settings.ToggleRow
+import com.kaze.mobile.notifications.NotificationAccessCard
 import java.text.DateFormat
 import java.util.Date
 
@@ -258,15 +267,22 @@ fun UserProfileScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onOpenUser
                 item { if (profile.error != null) ErrorState(profile.error!!.userMessage) else Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { KazeSpinner() } }
                 return@LazyColumn
             }
-            item {
-                Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Avatar(p, 96)
-                    Text(p.name, style = Kaze.type.headline, color = c.text)
-                    Text("@${p.username}", style = Kaze.type.bodySmall, color = c.textMuted)
-                    if (p.bio.isNotBlank()) Text(p.bio, style = Kaze.type.body, color = c.text)
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) { p.favoriteGenres.take(6).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) } }
+            item(key = "identity") {
+                val profileTheme = p.profileTheme?.let(com.kaze.mobile.core.designsystem.theme.KazeThemeId::fromKey)
+                val tint = profileTheme?.let { com.kaze.mobile.core.designsystem.theme.KazePalettes.of(it).primary } ?: c.primary
+                com.kaze.mobile.feature.profile.EditorialProfileHero(
+                    id = com.kaze.mobile.feature.profile.ProfileIdentity(p.name, p.username, p.bio, p.avatarUrl, p.bannerUrl, profileTheme, false),
+                    art = p.bannerUrl,
+                    tint = tint,
+                )
+            }
+            item(key = "relationship") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        p.favoriteGenres.take(6).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) }
+                    }
                     val r = rel.data
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         when {
                             r == null -> Unit
                             r.blockedByMe -> KazeButton("Desbloquear", vm::unblock, kind = KazeButtonKind.Secondary)
@@ -338,33 +354,49 @@ fun ReportDialog(title: String, onSend: (String) -> Unit, onDismiss: () -> Unit)
 fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: Boolean, onLogin: () -> Unit, configured: Boolean, vm: NotificationsViewModel = hiltViewModel()) {
     val items by vm.items.collectAsStateWithLifecycle()
     val c = Kaze.colors
-    Column(Modifier.fillMaxSize()) {
-        KazeTopBar("Notificaciones", onBack, actions = { if (signedIn) KazeIconButton(Icons.Filled.DoneAll, "Marcar todo como leído", { vm.markRead(null) }) })
+    Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary)) {
+        KazeTopBar("Notificaciones", onBack, actions = {
+            if (signedIn && items.data.orEmpty().any { it.readAt == null }) {
+                KazeIconButton(Icons.Filled.DoneAll, "Marcar todo como leído", { vm.markRead(null) })
+            }
+        })
+        NotificationAccessCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
         if (!signedIn) {
-            Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                if (!configured) BackendNotConfiguredCard()
-                Text("Los avisos de episodios nuevos de los animes que sigues funcionan sin cuenta (Ajustes → Notificaciones). Las notificaciones sociales necesitan iniciar sesión.", style = Kaze.type.body, color = c.textMuted)
-                if (configured) KazeButton("Iniciar sesión", onLogin)
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (!configured) Box(Modifier.padding(16.dp)) { BackendNotConfiguredCard() }
+                MascotEmptyState("Tu bandeja de KAZE", "Inicia sesión para recibir avisos de episodios, respuestas e invitaciones a salas.",
+                    action = "Iniciar sesión".takeIf { configured }, onAction = onLogin, pose = MascotPose.Phone)
             }
             return@Column
         }
-        when {
-            items.loading && items.data == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { KazeSpinner() }
-            items.error != null -> ErrorState(items.error!!.userMessage, onRetry = { vm.refresh() })
-            items.data.orEmpty().isEmpty() -> EmptyState("Estás al día", "Solicitudes de amistad, respuestas, reacciones e invitaciones a salas aparecen aquí — en vivo.", icon = Icons.Filled.Notifications)
-            else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
+        PullToRefreshBox(isRefreshing = items.loading && items.data != null, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
+            LazyColumn(contentPadding = PaddingValues(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (items.loading && items.data == null) items(3) {
+                    SkeletonBlock(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(76.dp))
+                }
+                items.error?.let { error -> item { ErrorState(error.userMessage, onRetry = { vm.refresh() }) } }
+                if (!items.loading && items.error == null && items.data.orEmpty().isEmpty()) item {
+                    MascotEmptyState("Estás al día", "Aquí verás solicitudes, respuestas e invitaciones a salas.", pose = MascotPose.Phone)
+                }
                 items(items.data.orEmpty(), key = { it.id }) { n ->
                     Row(
-                        Modifier.fillMaxWidth()
-                            .background(if (n.readAt == null) c.primary.copy(alpha = 0.08f) else androidx.compose.ui.graphics.Color.Transparent)
+                        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                            .kazeGlass(Kaze.style.cardShape, if (n.readAt == null) c.accent else c.secondary)
                             .clickable(role = Role.Button) {
                                 vm.markRead(n)
-                                onOpen(when (n.type) { "party_invite" -> "party:${n.entityId}"; "friend_request", "friend_accepted" -> "user:${n.actor?.id ?: ""}"; "reply", "reaction" -> "discussion:${n.entityId}"; else -> "" })
+                                n.destination?.let(onOpen)
                             }
                             .padding(horizontal = 16.dp, vertical = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Avatar(n.actor, 40)
+                        val avatar = n.actor?.avatarUrl?.takeIf { it.isNotBlank() }
+                        if (avatar == null) {
+                            KazeMascot(size = 44.dp, pose = MascotPose.Phone)
+                        } else {
+                            val fallback = androidx.compose.ui.res.painterResource(MascotPose.Phone.drawable)
+                            AsyncImage(avatar, null, Modifier.size(44.dp).clip(CircleShape),
+                                placeholder = fallback, error = fallback, contentScale = androidx.compose.ui.layout.ContentScale.Crop)
+                        }
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(n.title, style = Kaze.type.body, color = c.text)

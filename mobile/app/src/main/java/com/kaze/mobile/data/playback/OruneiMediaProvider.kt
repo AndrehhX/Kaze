@@ -225,7 +225,7 @@ class OruneiMediaProvider @Inject constructor(
                     )
                 )
             }
-        } catch (e: CancellationException) {
+        } catch (e: kotlinx.coroutines.CancellationException) {
             throw e
         } catch (e: Exception) {
             Log.w("OruneiMediaProvider", "Error resolving anime $animeId episode $episode", e)

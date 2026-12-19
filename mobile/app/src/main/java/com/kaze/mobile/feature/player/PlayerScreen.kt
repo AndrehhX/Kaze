@@ -3,18 +3,12 @@ package com.kaze.mobile.feature.player
 import android.content.Intent
 import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.spring
-import androidx.compose.foundation.interaction.collectIsPressedAsState
-import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -94,6 +88,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -122,7 +117,12 @@ import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeCard
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.KazeSpinner
+import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
+import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.motion.KazeMotion
+import com.kaze.mobile.core.designsystem.motion.pressScale
 import com.kaze.mobile.core.designsystem.theme.Kaze
+import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.data.playback.DownloadStatus
 import com.kaze.mobile.domain.playback.SkipKind
 import kotlinx.coroutines.delay
@@ -144,6 +144,7 @@ data class PlayerChrome(
 fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
     val ui by vm.ui.collectAsStateWithLifecycle()
     val prefs by vm.prefs.collectAsStateWithLifecycle()
+    val reduced = Kaze.reducedMotion
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
     var showStats by rememberSaveable { mutableStateOf(false) }
@@ -210,7 +211,10 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
                 onTextureView = { textureView = it },
             )
             if (!chrome.isInPip) {
-                if (ui.buffering && ui.error == null) KazeSpinner(Modifier.align(Alignment.Center).size(44.dp), color = Kaze.colors.primary)
+                val showControls = controlsVisible || !ui.isPlaying
+                if (!showControls && ui.buffering && ui.error == null) {
+                    KazeSpinner(Modifier.align(Alignment.Center).size(36.dp), color = Color.White)
+                }
                 doubleTapFlash?.let { side ->
                     Box(Modifier.align(if (side == TapSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd).padding(32.dp).size(76.dp).clip(CircleShape).background(Kaze.colors.primary.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
                         Text(if (side == TapSide.LEFT) "−10 s" else "+10 s", color = Color.White, style = Kaze.type.titleSmall)
@@ -219,7 +223,12 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
                 (seekPreview?.let { "${formatTime(it)} / ${formatTime(ui.durationMs)}" } ?: hud ?: if (ui.speedBoost) "Velocidad 2× · suelta para volver" else null)?.let { msg ->
                     Text(msg, color = Color.White, style = Kaze.type.titleSmall, modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite })
                 }
-                AnimatedVisibility(controlsVisible || !ui.isPlaying, Modifier.fillMaxSize(), enter = fadeIn(tween(160)), exit = fadeOut(tween(220))) {
+                AnimatedVisibility(
+                    showControls,
+                    Modifier.fillMaxSize(),
+                    enter = if (reduced) EnterTransition.None else fadeIn(tween(KazeMotion.Micro)),
+                    exit = if (reduced) ExitTransition.None else fadeOut(tween(KazeMotion.Controls)),
+                ) {
                     Controls(ui, vm, chrome, immersive, onSettings = { showSettings = true }, theater = theater, onTheater = { theater = !theater })
                 }
                 if (ui.nextCountdown == null) ui.activeSkip?.let { marker ->
@@ -228,7 +237,13 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
                         Modifier.align(Alignment.BottomEnd).padding(end = 16.dp, bottom = if (immersive) 72.dp else 52.dp),
                     )
                 }
-                ui.nextCountdown?.let { s -> NextEpisodeCard(s, ui.request?.episode?.plus(1) ?: 0, ui.request?.coverUrl, onPlay = { vm.cancelAutoNext(); vm.next() }, onCancel = vm::cancelAutoNext, modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp)) }
+                ui.nextCountdown?.let { s ->
+                    NextEpisodeCard(
+                        s, ui.request?.episode?.plus(1) ?: 0, ui.request?.bannerUrl ?: ui.request?.coverUrl,
+                        onPlay = { vm.cancelAutoNext(); vm.next() }, onCancel = vm::cancelAutoNext,
+                        modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                    )
+                }
                 if (showStats) StatsOverlay(ui, Modifier.align(Alignment.TopStart).padding(top = 56.dp, start = 16.dp))
                 ui.error?.let { err ->
                     Column(Modifier.align(Alignment.Center).padding(32.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -260,48 +275,30 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
     if (showSettings) PlayerSettingsSheet(ui, vm, showStats, { showStats = it }, onDismiss = { showSettings = false })
 }
 
-/**
- * Botones centrales con el diseño de KAZE: toman el color del tema (morado, rosa, celeste o beige),
- * brillan suave y al tocarlos se encogen y sueltan un destello del color del tema.
- * En Zen Studio (editorial) van planos, sin brillo, como el resto de ese tema.
- */
 @Composable
-private fun ThemedControl(icon: ImageVector, label: String, onClick: () -> Unit, main: Boolean, size: Dp) {
+private fun ThemedControl(icon: ImageVector, label: String, onClick: () -> Unit, main: Boolean, size: Dp, buffering: Boolean = false) {
     val c = Kaze.colors
-    val flat = Kaze.style.ornament == com.kaze.mobile.core.designsystem.theme.Ornament.EDITORIAL
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
-    val scale by animateFloatAsState(if (pressed && !Kaze.reducedMotion) 0.88f else 1f, spring(dampingRatio = 0.5f, stiffness = 600f), label = "press")
-    val glow by animateFloatAsState(if (pressed) 1f else 0f, tween(if (pressed) 90 else 420), label = "glow")
+    val background = if (main) lerp(c.primary, Color.White, 0.81f) else Color(0xFF11151C).copy(alpha = 0.74f)
+    val foreground = if (main) Color(0xFF12111B) else Color.White
     Box(
-        Modifier.size(size + 16.dp).graphicsLayer { scaleX = scale; scaleY = scale },
+        Modifier.size(size)
+            .pressScale(interaction, 0.96f)
+            .clip(CircleShape)
+            .background(background)
+            .then(if (main) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape))
+            .clickable(interaction, ripple(color = foreground), role = Role.Button, onClickLabel = label, onClick = onClick)
+            .semantics { if (buffering) stateDescription = "Cargando video" },
         contentAlignment = Alignment.Center,
     ) {
-        // Destello al tocar
-        if (!flat) Box(Modifier.size(size + 16.dp * glow).clip(CircleShape).background(c.primary.copy(alpha = 0.35f * glow)))
-        Box(
-            Modifier.size(size)
-                .then(if (main && !flat) Modifier.shadow(16.dp, CircleShape, ambientColor = c.primary, spotColor = c.accent) else Modifier)
-                .clip(CircleShape)
-                .background(
-                    when {
-                        main && flat -> SolidColor(c.primary)
-                        main -> Brush.linearGradient(listOf(c.primary, c.accent))
-                        else -> SolidColor(Color.Black.copy(alpha = 0.35f))
-                    },
-                )
-                .then(if (!main) Modifier.border(1.5.dp, c.primary.copy(alpha = 0.75f), CircleShape) else Modifier)
-                .clickable(interaction, ripple(color = if (main) c.onPrimary else c.primary), role = Role.Button, onClickLabel = label, onClick = onClick),
-            contentAlignment = Alignment.Center,
-        ) {
-            Icon(icon, contentDescription = label, tint = if (main) c.onPrimary else Color.White, modifier = Modifier.size(size * 0.56f))
-        }
+        Icon(icon, contentDescription = label, tint = foreground, modifier = Modifier.size(if (buffering) size * 0.35f else size * 0.55f))
+        if (buffering) KazeSpinner(Modifier.size(size * 0.77f), color = foreground)
     }
 }
 
 /** Icono del reproductor: blanco, sin fondo, con área táctil de 44 dp (como Crunchyroll). */
 @Composable
-private fun PlayerIcon(icon: ImageVector, label: String, onClick: () -> Unit, iconSize: Dp = 24.dp, touch: Dp = 44.dp, enabled: Boolean = true) {
+private fun PlayerIcon(icon: ImageVector, label: String, onClick: () -> Unit, iconSize: Dp = 24.dp, touch: Dp = 48.dp, enabled: Boolean = true) {
     Box(
         Modifier.size(touch).clip(CircleShape)
             .clickable(remember { MutableInteractionSource() }, ripple(bounded = false, radius = touch / 2, color = Kaze.colors.primary), enabled = enabled, role = Role.Button, onClickLabel = label, onClick = onClick),
@@ -315,7 +312,12 @@ private fun PlayerIcon(icon: ImageVector, label: String, onClick: () -> Unit, ic
 private fun Controls(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, immersive: Boolean, onSettings: () -> Unit, theater: Boolean, onTheater: () -> Unit) {
     var scrub by remember { mutableStateOf<Float?>(null) }
     val dur = ui.durationMs.coerceAtLeast(1)
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.4f))) {
+    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
+        0f to Color(0xEB080C13),
+        0.35f to Color.Transparent,
+        0.67f to Color.Transparent,
+        1f to Color(0xF5090D14),
+    ))) {
         // Arriba: cerrar, (título en pantalla completa) y pocas acciones.
         Row(
             Modifier.fillMaxWidth().align(Alignment.TopStart).padding(horizontal = if (immersive) 16.dp else 4.dp, vertical = if (immersive) 10.dp else 0.dp),
@@ -336,9 +338,13 @@ private fun Controls(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, im
         }
         // Centro: solo -10 / reproducir / +10, sin círculos de color.
         Row(Modifier.align(Alignment.Center), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (immersive) 48.dp else 22.dp)) {
-            ThemedControl(Icons.Filled.Replay10, "Retroceder 10 segundos", { vm.seekBy(-10_000) }, main = false, size = 46.dp)
-            ThemedControl(if (ui.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow, if (ui.isPlaying) "Pausar" else "Reproducir", vm::togglePlay, main = true, size = if (immersive) 66.dp else 58.dp)
-            ThemedControl(Icons.Filled.Forward10, "Adelantar 10 segundos", { vm.seekBy(10_000) }, main = false, size = 46.dp)
+            ThemedControl(Icons.Filled.Replay10, "Retroceder 10 segundos", { vm.seekBy(-10_000) }, main = false, size = 48.dp)
+            ThemedControl(
+                if (ui.isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                if (ui.isPlaying) "Pausar" else "Reproducir", vm::togglePlay, main = true,
+                size = if (immersive) 66.dp else 58.dp, buffering = ui.buffering && ui.error == null,
+            )
+            ThemedControl(Icons.Filled.Forward10, "Adelantar 10 segundos", { vm.seekBy(10_000) }, main = false, size = 48.dp)
         }
         // Abajo: tiempo a los lados y una barra fina.
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = if (immersive) 24.dp else 0.dp).padding(bottom = if (immersive) 14.dp else 0.dp)) {
@@ -363,7 +369,7 @@ private fun SeekBar(ui: PlayerUi, scrub: Float?, onScrub: (Float?) -> Unit, onSe
     val buffered = (ui.bufferedMs.toFloat() / dur).coerceIn(0f, 1f)
     val dragging = scrub != null
     Box(
-        Modifier.fillMaxWidth().height(22.dp)
+        Modifier.fillMaxWidth().height(36.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
             .pointerInput(dur) { detectTapGestures { o -> onSeek(((o.x / widthPx).coerceIn(0f, 1f) * dur).toLong()) } }
             .pointerInput(dur) {
@@ -405,29 +411,29 @@ private fun SkipButton(text: String, onClick: () -> Unit, modifier: Modifier) {
 
 @Composable
 private fun NextEpisodeCard(seconds: Int, episode: Int, coverUrl: String?, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
-    AnimatedVisibility(true, modifier, enter = scaleIn() + fadeIn(), exit = scaleOut() + fadeOut()) {
-        Column(
-            Modifier.width(284.dp).clip(RoundedCornerShape(16.dp)).background(Color.Black.copy(alpha = 0.82f)).padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.width(96.dp).height(64.dp).clip(RoundedCornerShape(10.dp)).background(Color.DarkGray)) {
-                    if (!coverUrl.isNullOrBlank()) AnimeImage(coverUrl, null, Modifier.fillMaxSize())
-                }
-                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text("Siguiente episodio", style = Kaze.type.label, color = Color.White.copy(alpha = 0.7f))
-                    Text("EP $episode en $seconds s", style = Kaze.type.titleSmall, color = Color.White, maxLines = 1, modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite })
-                }
+    val c = Kaze.colors
+    Column(
+        modifier.width(220.dp).kazeGlass(RoundedCornerShape(16.dp)).padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Box(Modifier.width(64.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(c.surfaceHigh)) {
+                if (!coverUrl.isNullOrBlank()) AnimeImage(coverUrl, null, Modifier.fillMaxSize())
             }
-            Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(Color.White.copy(alpha = 0.2f))) {
-                Box(Modifier.fillMaxWidth((seconds.coerceIn(0, 8)) / 8f).fillMaxHeight().background(Kaze.colors.primary))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KazeButton("Ver ahora", onPlay, modifier = Modifier.weight(1f), minHeight = 40.dp)
-                KazeButton("Cancelar", onCancel, kind = KazeButtonKind.Ghost, minHeight = 40.dp)
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("Siguiente episodio", style = Kaze.type.label, color = c.textMuted)
+                Text("Episodio $episode en $seconds s", style = Kaze.type.titleSmall, color = c.text)
             }
         }
+        Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(c.outline)) {
+            Box(Modifier.fillMaxWidth((seconds.coerceIn(0, 8)) / 8f).fillMaxHeight().background(Kaze.colors.primary))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            KazeButton("Ver ahora", onPlay, modifier = Modifier.weight(1f), minHeight = 40.dp)
+            KazeButton("Cancelar", onCancel, kind = KazeButtonKind.Ghost, minHeight = 40.dp)
+        }
     }
+
 }
 
 @Composable
@@ -515,17 +521,21 @@ private fun InfoPanel(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, m
             Spacer(Modifier.height(8.dp))
             Text("Próximo episodio", style = Kaze.type.title, color = c.text)
             Row(
-                Modifier.fillMaxWidth().clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Ver el episodio ${r.episode + 1}", onClick = vm::next).padding(vertical = 4.dp),
+                Modifier.fillMaxWidth().clip(Kaze.style.cardShape).background(c.surface)
+                    .clickable(role = Role.Button, onClickLabel = "Ver el episodio ${r.episode + 1}", onClick = vm::next).padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Box(Modifier.width(150.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(c.surfaceHigh)) {
+                Box(Modifier.fillMaxWidth(0.43f).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surfaceHigh)) {
                     AnimeImage(r.bannerUrl ?: r.coverUrl, null, Modifier.fillMaxSize())
                     Box(Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                         Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
                     }
                 }
                 Spacer(Modifier.width(12.dp))
-                Text("${r.episode + 1}. Episodio ${r.episode + 1}", style = Kaze.type.body, color = c.text, modifier = Modifier.weight(1f))
+                Column(Modifier.weight(1f)) {
+                    Text("Episodio ${r.episode + 1}", style = Kaze.type.titleSmall, color = c.text)
+                    Text(r.title, style = Kaze.type.bodySmall, color = c.textMuted, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
             }
         }
         Text(
@@ -565,14 +575,20 @@ private enum class SettingsPage(val title: String) {
 private fun PlayerSettingsSheet(ui: PlayerUi, vm: PlayerViewModel, showStats: Boolean, onStats: (Boolean) -> Unit, onDismiss: () -> Unit) {
     val c = Kaze.colors
     val prefs by vm.prefs.collectAsStateWithLifecycle()
-    var page by remember { mutableStateOf(SettingsPage.MAIN) }
+    var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
     val dubbed = ui.isDubbedAvailable || ui.source?.isDubbedAvailable == true
     val audioLabel = if (ui.currentAudioOption == "latino") "Español latino" else "Japonés"
     val subsLabel = if (ui.subtitlesOff || ui.textTracks.none { it.selected }) "Desactivados" else ui.textTracks.first { it.selected }.label
     val qualityLabel = if (ui.autoQuality) "Automática" else ui.qualities.firstOrNull { it.selected }?.label ?: "Automática"
     ModalBottomSheet(onDismiss, containerColor = c.surface, shape = Kaze.style.sheetShape) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 28.dp)) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+            val ambient = LocalAmbientEffects.current
+            Row(
+                Modifier.fillMaxWidth()
+                    .then(if (ambient) Modifier.kazeAmbientLight(c.secondary, if (c.isLight) 0.09f else 0.22f, centerX = 0.95f) else Modifier)
+                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 if (page != SettingsPage.MAIN) KazeIconButton(Icons.AutoMirrored.Filled.KeyboardArrowLeft, "Volver", { page = SettingsPage.MAIN })
                 else Spacer(Modifier.width(12.dp))
                 Text(page.title, style = Kaze.type.title, color = c.text)

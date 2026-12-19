@@ -10,12 +10,14 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.State
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -61,19 +63,22 @@ private fun phase(periodMs: Int): State<Float> {
 private fun NeonBackdrop() {
     val c = Kaze.colors
     val phase = phase(14_000)
-    Canvas(Modifier.fillMaxSize()) {
-        val p = phase.value
-        val pulse = 0.85f + 0.15f * sin(p * 2 * PI).toFloat()
-        drawCircle(
-            Brush.radialGradient(listOf(c.primary.copy(alpha = 0.28f * pulse), Color.Transparent), center = Offset(size.width * 0.1f, size.height * 0.08f), radius = size.width * 0.9f),
-            radius = size.width * 0.9f, center = Offset(size.width * 0.1f, size.height * 0.08f),
-        )
-        drawCircle(
-            Brush.radialGradient(listOf(c.accent.copy(alpha = 0.16f), Color.Transparent), center = Offset(size.width * 1.0f, size.height * 0.55f), radius = size.width * 0.8f),
-            radius = size.width * 0.8f, center = Offset(size.width, size.height * 0.55f),
-        )
-        neonGrid(c.secondary.copy(alpha = 0.10f), p)
-    }
+    Spacer(Modifier.fillMaxSize().drawWithCache {
+        val primaryCenter = Offset(size.width * 0.1f, size.height * 0.08f)
+        val accentCenter = Offset(size.width, size.height * 0.55f)
+        val primaryRadius = (size.width * 0.9f).coerceAtLeast(1f)
+        val accentRadius = (size.width * 0.8f).coerceAtLeast(1f)
+        val primaryLight = Brush.radialGradient(listOf(c.primary.copy(alpha = 0.18f), Color.Transparent), primaryCenter, primaryRadius)
+        val accentLight = Brush.radialGradient(listOf(c.accent.copy(alpha = 0.085f), Color.Transparent), accentCenter, accentRadius)
+        val gridColor = c.secondary.copy(alpha = 0.065f)
+        onDrawBehind {
+            val p = phase.value
+            val pulse = 0.91f + 0.09f * sin(p * 2 * PI).toFloat()
+            drawCircle(primaryLight, radius = primaryRadius, center = primaryCenter, alpha = pulse)
+            drawCircle(accentLight, radius = accentRadius, center = accentCenter)
+            neonGrid(gridColor, p)
+        }
+    })
 }
 
 private fun DrawScope.neonGrid(color: Color, p: Float) {

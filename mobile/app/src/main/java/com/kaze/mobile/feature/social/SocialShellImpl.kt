@@ -3,6 +3,7 @@ package com.kaze.mobile.feature.social
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -21,6 +22,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -91,12 +93,19 @@ class SocialShellImpl @Inject constructor() : SocialShell {
     @Composable
     override fun GlobalEffects(nav: NavHostController) {
         val vm = session()
+        val context = LocalContext.current
+        val state by vm.auth.collectAsStateWithLifecycle()
+        val user = (state as? AuthState.SignedIn)?.user?.id
+        LaunchedEffect(user) {
+            if (user != null) com.kaze.mobile.notifications.KazeRefreshWorker.requestRefresh(context, force = true)
+        }
         val snackbar = remember { SnackbarHostState() }
         LaunchedEffect(Unit) {
             vm.authEvents.collect { e ->
                 when (e) {
                     AuthEvent.PasswordRecovery -> nav.navigate(NewPasswordRoute)
-                    AuthEvent.EmailVerified -> snackbar.showSnackbar("Email confirmed — you're signed in.")
+                    AuthEvent.EmailVerified -> snackbar.showSnackbar("Correo confirmado. Ya iniciaste sesión.")
+                    AuthEvent.GoogleSignedIn -> snackbar.showSnackbar("Sesión iniciada con Google.")
                     is AuthEvent.Failed -> snackbar.showSnackbar(e.message)
                 }
             }
@@ -134,22 +143,22 @@ class SocialShellImpl @Inject constructor() : SocialShell {
         val incoming by vm.incomingRequests.collectAsStateWithLifecycle()
         val c = Kaze.colors
         when (val s = auth) {
-            is AuthState.SignedIn -> Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                KazeChip("Amigos", icon = Icons.Filled.Group, onClick = { nav.navigate(FriendsRoute) })
+            is AuthState.SignedIn -> FlowRow(Modifier.padding(horizontal = 20.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 KazeChip("Solicitudes $incoming", icon = Icons.Filled.PersonAdd, selected = incoming > 0, onClick = { nav.navigate(FriendRequestsRoute) })
                 KazeChip("Bandeja", icon = Icons.Filled.Notifications, onClick = { nav.navigate(NotificationsRoute) })
                 KazeChip("Salas", icon = Icons.Filled.Theaters, onClick = { nav.navigate(PartiesRoute()) })
                 if (!s.emailVerified) Text("Verifica tu correo", style = Kaze.type.label, color = c.warning)
             }
-            else -> KazeCard(Modifier.fillMaxWidth().padding(16.dp)) {
+            else -> KazeCard(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp)) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Haz KAZE social", style = Kaze.type.title, color = c.text)
+                    Text("Tu cuenta", style = Kaze.type.title, color = c.text)
                     Text(
                         if (configured) "Crea una cuenta para sincronizar tu biblioteca, añadir amigos, reseñar animes y crear salas compartidas."
                         else "Esta versión no tiene backend de KAZE configurado, así que estás en modo invitado: todo lo local funciona sin conexión.",
                         style = Kaze.type.bodySmall, color = c.textMuted,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         if (configured) KazeButton("Iniciar sesión", { nav.navigate(LoginRoute) })
                         KazeButton("Sala compartida de prueba", { nav.navigate(PartiesRoute()) }, kind = com.kaze.mobile.core.designsystem.components.KazeButtonKind.Secondary)
                     }
@@ -209,6 +218,7 @@ class SocialShellImpl @Inject constructor() : SocialShell {
             NotificationsScreen(back, { target ->
                 val (kind, id) = target.split(":", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                 when {
+                    kind == "requests" -> nav.navigate(FriendRequestsRoute)
                     id.isBlank() -> Unit
                     kind == "party" -> nav.navigate(PartyRoomRoute(id))
                     kind == "user" -> nav.navigate(UserProfileRoute(id))

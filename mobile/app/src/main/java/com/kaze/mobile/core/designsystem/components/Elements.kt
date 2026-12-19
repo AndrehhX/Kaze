@@ -26,7 +26,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.CloudOff
-import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -147,7 +146,7 @@ fun ScoreBadge(score: Int?, modifier: Modifier = Modifier, compact: Boolean = fa
             .clip(Kaze.style.chipShape)
             .background(c.scrim)
             .padding(horizontal = if (compact) 6.dp else 8.dp, vertical = 3.dp)
-            .semantics(mergeDescendants = true) { contentDescription = "Community score $score percent" },
+            .semantics(mergeDescendants = true) { contentDescription = "Puntuación de la comunidad, $score por ciento" },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Filled.Star, null, tint = tone, modifier = Modifier.size(if (compact) 12.dp else 14.dp))
@@ -163,7 +162,7 @@ fun KazeSpinner(modifier: Modifier = Modifier.size(32.dp), color: Color = Kaze.c
     val reduced = LocalReducedMotion.current
     val t = rememberInfiniteTransition(label = "spin")
     val angle = t.animateFloat(0f, 360f, infiniteRepeatable(tween(900, easing = LinearEasing)), label = "a")
-    Canvas(modifier.semantics { contentDescription = "Loading" }) {
+    Canvas(modifier.semantics { contentDescription = "Cargando" }) {
         val stroke = size.minDimension / 9f
         drawArc(color.copy(alpha = 0.18f), 0f, 360f, false, style = Stroke(stroke))
         drawArc(color, if (reduced) 0f else angle.value, 100f, false, style = Stroke(stroke, cap = StrokeCap.Round))
@@ -194,7 +193,7 @@ fun SkeletonBlock(modifier: Modifier = Modifier, shape: androidx.compose.ui.grap
                     )
                 }
             }
-            .semantics { contentDescription = "Loading" }
+            .semantics { contentDescription = "Cargando" }
     )
 }
 
@@ -204,7 +203,7 @@ fun SkeletonBlock(modifier: Modifier = Modifier, shape: androidx.compose.ui.grap
 fun ErrorState(
     message: String,
     modifier: Modifier = Modifier,
-    title: String = "Something went wrong",
+    title: String = "No se pudo cargar",
     onRetry: (() -> Unit)? = null,
     offline: Boolean = false,
 ) {
@@ -214,10 +213,10 @@ fun ErrorState(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Icon(if (offline) Icons.Filled.CloudOff else Icons.Filled.ErrorOutline, null, tint = c.primary, modifier = Modifier.size(44.dp))
-        Text(if (offline) "You're offline" else title, style = Kaze.type.title, color = c.text, textAlign = TextAlign.Center)
+        KazeMascot(size = 96.dp, pose = MascotPose.Error)
+        Text(if (offline) "Sin conexión" else title, style = Kaze.type.title, color = c.text, textAlign = TextAlign.Center)
         Text(message, style = Kaze.type.body, color = c.textMuted, textAlign = TextAlign.Center)
-        if (onRetry != null) KazeButton("Try again", onRetry, kind = KazeButtonKind.Secondary)
+        if (onRetry != null) KazeButton("Reintentar", onRetry, kind = KazeButtonKind.Secondary)
     }
 }
 
@@ -260,7 +259,7 @@ fun OfflineBanner(modifier: Modifier = Modifier) {
     ) {
         Icon(Icons.Filled.CloudOff, null, tint = c.warning, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(8.dp))
-        Text("Offline — showing saved data. We'll refresh when you're back.", style = Kaze.type.bodySmall, color = c.text)
+        Text("Sin conexión · mostrándote el catálogo guardado", style = Kaze.type.bodySmall, color = c.text)
     }
 }
 

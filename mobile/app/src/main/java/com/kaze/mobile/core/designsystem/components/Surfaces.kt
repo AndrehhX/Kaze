@@ -1,6 +1,5 @@
 package com.kaze.mobile.core.designsystem.components
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -26,9 +25,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
@@ -57,10 +56,9 @@ fun KazeCard(
     val interaction = remember { MutableInteractionSource() }
     val base = when (style.ornament) {
         Ornament.GLOW -> modifier
-            .shadow(if (highlighted) 18.dp else 8.dp, shape, ambientColor = c.primary, spotColor = c.primary)
             .clip(shape)
-            .background(Brush.linearGradient(listOf(c.surfaceHigh, c.surface)))
-            .border(BorderStroke(1.dp, Brush.linearGradient(listOf(c.primary.copy(alpha = if (highlighted) 0.8f else 0.35f), c.accent.copy(alpha = 0.12f)))), shape)
+            .background(if (highlighted) c.surfaceHigh else c.surface)
+            .then(if (highlighted) Modifier.border(1.dp, c.primary.copy(alpha = 0.43f), shape) else Modifier)
         Ornament.PETAL -> modifier
             .shadow(if (highlighted) 14.dp else 6.dp, shape, ambientColor = c.primary.copy(alpha = 0.4f), spotColor = c.primary.copy(alpha = 0.35f))
             .clip(shape)
@@ -114,15 +112,13 @@ fun KazeButton(
     val alpha = if (enabled) 1f else 0.45f
     val bg: Modifier = when (kind) {
         KazeButtonKind.Primary -> when (style.ornament) {
-            Ornament.GLOW -> Modifier
-                .shadow(14.dp, shape, ambientColor = c.primary, spotColor = c.accent)
-                .background(Brush.horizontalGradient(listOf(c.primary.copy(alpha = alpha), c.accent.copy(alpha = alpha))), shape)
+            Ornament.GLOW -> Modifier.background(lerp(c.primary, c.text, 0.52f).copy(alpha = alpha), shape)
             Ornament.CIRCUIT -> Modifier.background(c.primary.copy(alpha = alpha), shape)
             else -> Modifier.background(c.primary.copy(alpha = alpha), shape)
         }
         KazeButtonKind.Secondary -> Modifier
             .background(c.surfaceHigh.copy(alpha = 0.9f * alpha), shape)
-            .border(1.dp, c.primary.copy(alpha = 0.4f * alpha), shape)
+            .border(1.dp, c.outline.copy(alpha = c.outline.alpha * alpha), shape)
         KazeButtonKind.Ghost -> Modifier
     }
     val content = when (kind) {
@@ -151,7 +147,7 @@ fun KazeButton(
             if (style.uppercaseLabels) text.uppercase() else text,
             style = Kaze.type.label,
             color = content,
-            maxLines = 1,
+            maxLines = 2,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -170,7 +166,7 @@ fun KazeIconButton(
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
-            .pressScale(interaction, 0.88f)
+            .pressScale(interaction, 0.95f)
             .size(48.dp)
             .clip(androidx.compose.foundation.shape.CircleShape)
             .background(background)

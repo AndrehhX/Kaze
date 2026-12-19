@@ -1,0 +1,104 @@
+name: Project Fluid · referencia visual Android
+
+on:
+  push:
+    branches: [codex/project-fluid-rc]
+    paths: [.github/workflows/project-fluid-research.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  visual-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    permissions:
+      actions: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: fluid-visual
+          run-id: 50243307187
+          github-token: ${{ github.token }}
+          path: evidence
+      - name: Crear hojas de contacto de la candidata verificada
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg
+          mkdir -p contact
+          ffmpeg -v error -i evidence/01-arranque.mp4 -vf 'fps=5,scale=180:-2,tile=6x5' -frames:v 1 -y contact/01-arranque.jpg
+          for f in 02-inicio 04-ficha 06-biblioteca 07-explorar 07b-comunidad 08-perfil 09-perfil-desplazado 10-ajustes 11-categoria 11b-busqueda-ajustes 13-ruleta 14-sala-de-prueba; do
+            if [[ -f "evidence/$f.png" ]]; then
+              ffmpeg -v error -i "evidence/$f.png" -vf 'scale=380:-2' -frames:v 1 -y "contact/$f.jpg"
+            fi
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fluid-preview
+          path: contact
+          if-no-files-found: error
+          retention-days: 4
+
+  visual-metadata:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22.24.0
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Verificar el paquete y las herramientas oficiales
+        working-directory: ${{ runner.temp }}
+        run: |
+          mkdir -p fluid-research/rea fluid-research/report
+          cd fluid-research
+          curl -fsSL --retry 2 --max-time 90 -o mochy.apk https://github.com/realidkroo/Mochy-Music/releases/download/mochy-10.3.2/app-universal-foss-release.apk
+          curl -fsSL --retry 2 --max-time 90 -o jadx.jar https://github.com/1013503897/jadx-headless-mcp/releases/download/v0.8.0/jadx-headless-mcp-0.8.0-all.jar
+          curl -fsSL --retry 2 --max-time 90 -o apktool.jar https://github.com/iBotPeaches/Apktool/releases/download/v3.0.3/apktool_3.0.3.jar
+          curl -fsSL --retry 2 --max-time 90 -o rea.tgz https://registry.npmjs.org/rea-agents/-/rea-agents-7.2.0.tgz
+          sha256sum -c <<'SHA256'
+          d30607ac4c9a5f9932ee0401601d61380e66283e4e0a1682a41a5985f688a8ea  mochy.apk
+          4b9a01c23845c123c217840182d2b5f2c26a7ca20dec3d08810b310fc80a2372  jadx.jar
+          dbf930b076c6b9be08d57c449cacefc3bdd6b71ebd59b3066fc0e1f5b14f9423  apktool.jar
+          SHA256
+          test "$(openssl dgst -sha512 -binary rea.tgz | openssl base64 -A)" = 'cI5q3PhNHIhvpKtY3tqkIDcdfo79S2gcM3xtzzkkz1YYqEyfk7uvu20niLCqvMqyS4Eel03cEfxzg3xj8Ku4pg=='
+          tar -xzf rea.tgz -C rea
+      - name: Inspeccionar solo el manifiesto y los nombres de interfaz
+        working-directory: ${{ runner.temp }}/fluid-research
+        env:
+          REA_JADX_HEAP_MIB: "1024"
+          REA_JADX_ACTIVE_PROCESSOR_COUNT: "2"
+        run: |
+          export REA_JADX_MCP_JAR="$PWD/jadx.jar"
+          rea() { node rea/package/scripts/rea.mjs "$@"; }
+          rea --version | tee report/rea-version.txt
+          rea doctor --provider jadx --json > doctor.json
+          jq -e '[.scope_checks[] | select(.name == "jadx") | {name, ok, classification}] | select(length == 1 and .[0].ok)' doctor.json | tee report/rea-jadx.json
+          rea inspect-android-package "$PWD/mochy.apk" --detail summary --evidence_output "$PWD/manifest-evidence.json" --json --no-retain > manifest-summary.json
+          rea search-android-classes "$PWD/mochy.apk" 'com.mochyy.mochymusic.ui' --limit 24 --json --no-retain > visual-classes.json
+          jq '[.. | strings | select(startswith("com.mochyy.mochymusic.ui") and test("^[A-Za-z0-9_.$]+$"))] | unique' visual-classes.json | tee report/visual-class-names.json
+          java -Xmx512m -jar apktool.jar decode mochy.apk --only-manifest --no-src --no-assets --jobs 1 --frame-path "$PWD/framework" --output manifest
+          python3 - <<'PY'
+          import json
+          import xml.etree.ElementTree as ET
+
+          manifest = ET.parse("manifest/AndroidManifest.xml").getroot()
+          android = "{http://schemas.android.com/apk/res/android}"
+          version = {field: manifest.get(android + field) for field in ("versionCode", "versionName")}
+          sdk = manifest.find("uses-sdk")
+          if sdk is not None:
+              version.update({field: sdk.get(android + field) for field in ("minSdkVersion", "targetSdkVersion")})
+          with open("report/mochy-apk.json", "w", encoding="utf-8") as file:
+              json.dump({"package": manifest.get("package"), **version}, file, indent=2)
+          PY
+      - name: Guardar únicamente datos públicos de identificación y de interfaz
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fluid-research
+          path: ${{ runner.temp }}/fluid-research/report
+          if-no-files-found: ignore
+          retention-days: 4

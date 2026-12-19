@@ -1,0 +1,102 @@
+name: Project Fluid Android
+
+on:
+  push:
+    branches: [codex/project-fluid-rc]
+    paths: [mobile/**, .github/workflows/project-fluid.yml]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 24
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+          cache: gradle
+      - name: Configurar la firma existente
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KAZE_KEYSTORE_PASSWORD: ${{ secrets.KAZE_KEYSTORE_PASSWORD }}
+          KAZE_KEY_ALIAS: ${{ secrets.KAZE_KEY_ALIAS }}
+          KAZE_KEY_PASSWORD: ${{ secrets.KAZE_KEY_PASSWORD }}
+          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          ANILIST_CLIENT_ID: ${{ vars.NEXT_PUBLIC_ANILIST_CLIENT_ID }}
+        run: |
+          umask 077
+          test -n "$KEYSTORE_BASE64"
+          printf '%s' "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/fluid.keystore"
+          {
+            printf 'sdk.dir=%s\n' "$ANDROID_HOME"
+            printf 'SUPABASE_URL=%s\n' "$SUPABASE_URL"
+            printf 'SUPABASE_ANON_KEY=%s\n' "$SUPABASE_ANON_KEY"
+            printf 'ANILIST_CLIENT_ID=%s\n' "$ANILIST_CLIENT_ID"
+            printf 'KAZE_KEYSTORE=%s\n' "$RUNNER_TEMP/fluid.keystore"
+            printf 'KAZE_KEYSTORE_PASSWORD=%s\n' "$KAZE_KEYSTORE_PASSWORD"
+            printf 'KAZE_KEY_ALIAS=%s\n' "$KAZE_KEY_ALIAS"
+            printf 'KAZE_KEY_PASSWORD=%s\n' "$KAZE_KEY_PASSWORD"
+          } > mobile/local.properties
+      - name: Compilar Release y comprobar contratos de Android
+        working-directory: mobile
+        run: bash gradlew --no-daemon testDebugUnitTest --tests '*ReleaseContractsTest' assembleRelease
+      - name: Comprobar el paquete y la firma
+        run: |
+          APK=mobile/app/build/outputs/apk/release/app-release.apk
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/aapt" dump badging "$APK" | sed -n '1p'
+          "$TOOLS/apksigner" verify --print-certs "$APK" | tee "$RUNNER_TEMP/fluid-signature.txt"
+          grep -i 'ce2850c422ae2657190aaa6357d18ed0655ef141c4f35830d4bed84d725ddfbf' "$RUNNER_TEMP/fluid-signature.txt"
+          sha256sum "$APK"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: fluid-apk
+          path: mobile/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+          retention-days: 7
+
+  recorrer:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: fluid-apk
+          path: candidate
+      - name: Arrancar el emulador y grabar recorridos
+        run: |
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
+          export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
+          export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+          unset ANDROID_SDK_HOME ANDROID_EMULATOR_HOME
+          EVIDENCE="$RUNNER_TEMP/fluid-visual"
+          mkdir -p "$EVIDENCE" "$ANDROID_AVD_HOME"
+          sudo chgrp "$(id -gn)" /dev/kvm
+          sudo chmod g+rw /dev/kvm
+          IMAGE='system-images;android-35;google_apis;x86_64'
+          sdkmanager --install "$IMAGE"
+          avdmanager create avd --name Kaze --package "$IMAGE" --device pixel_6 --path "$ANDROID_AVD_HOME/Kaze.avd" <<< 'no'
+          emulator -avd Kaze -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader > "$EVIDENCE/emulator.log" 2>&1 &
+          PID=$!
+          trap 'adb logcat -d -b crash > "$EVIDENCE/crash.log" || true; adb emu kill || true' EXIT
+          timeout 210 bash -c 'while kill -0 "$1" 2>/dev/null; do [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]] && exit 0; sleep 3; done; exit 1' _ "$PID"
+          adb shell input keyevent 82
+          adb shell wm size 1080x2400
+          adb shell wm density 420
+          adb install candidate/app-release.apk
+          adb shell dumpsys package com.kaze.mobile | grep -m1 -E 'versionName='
+          python3 mobile/tools/verify-fluid.py "$EVIDENCE"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: fluid-visual
+          path: ${{ runner.temp }}/fluid-visual
+          if-no-files-found: error
+          retention-days: 4

@@ -95,8 +95,8 @@ class ComponentUiTest {
     @Test fun errorState_offersRetry() {
         var retried = false
         rule.setContent { KazeTheme(KazeThemeId.SAKURA_DREAM) { ErrorState("No connection", offline = true, onRetry = { retried = true }) } }
-        rule.onNodeWithText("You're offline").assertExists()
-        rule.onNodeWithText("Try again").performClick()
+        rule.onNodeWithText("Sin conexión").assertExists()
+        rule.onNodeWithText("Reintentar").performClick()
         assertTrue(retried)
         assertTrue(rule.onAllNodesWithText("No connection").fetchSemanticsNodes().isNotEmpty())
     }

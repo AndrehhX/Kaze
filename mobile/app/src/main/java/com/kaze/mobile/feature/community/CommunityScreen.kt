@@ -1,11 +1,16 @@
 package com.kaze.mobile.feature.community
 
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -23,6 +28,8 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.kaze.mobile.core.designsystem.components.KazeChip
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
+import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.theme.Kaze
 
 data class CommunityTab(val title: String, val content: @Composable () -> Unit)
@@ -34,14 +41,21 @@ fun CommunityScreen(onOpenAnime: (Int) -> Unit, extraTabs: List<CommunityTab>) {
     val reviewsVm: AniListReviewsViewModel = hiltViewModel()
     val tabs = extraTabs + CommunityTab("Reseñas de AniList") { AniListReviewsList(reviewsVm, onOpenAnime) }
     val c = Kaze.colors
-    Column(Modifier.fillMaxSize()) {
-        Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, top = 12.dp)) {
+    val reduced = Kaze.reducedMotion
+    Column(Modifier.fillMaxSize().kazeAtmosphere(c.accent, focus = 0.95f)) {
+        Column(Modifier.fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, top = 16.dp)) {
             Text(if (Kaze.style.uppercaseLabels) "COMUNIDAD" else "Comunidad", style = Kaze.type.display, color = c.text, modifier = Modifier.semantics { heading() })
-            Text("Comenta anime. Oculta spoilers. Miren juntos.", style = Kaze.type.body, color = c.textMuted)
         }
         LazyRow(contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             itemsIndexed(tabs) { i, t -> KazeChip(t.title, selected = i == tab.coerceAtMost(tabs.lastIndex), onClick = { tab = i }) }
         }
-        AnimatedContent(tab.coerceAtMost(tabs.lastIndex), label = "community-tab") { i -> tabs[i].content() }
+        AnimatedContent(
+            tab.coerceAtMost(tabs.lastIndex),
+            transitionSpec = {
+                fadeIn(tween(if (reduced) 0 else KazeMotion.Controls)) togetherWith fadeOut(tween(if (reduced) 0 else KazeMotion.Micro))
+            },
+            label = "community-tab",
+        ) { i -> tabs[i].content() }
     }
 }

@@ -40,6 +40,7 @@ class SocialRepository @Inject constructor(private val sb: SupabaseClient) {
 
     private val me: String get() = sb.currentUserId ?: throw KazeException(KazeError.Unauthorized)
     val isAvailable: Boolean get() = sb.config.isConfigured && sb.currentUserId != null
+    val activeAccountId: String? get() = sb.currentUserId
 
     private val _myProfile = MutableStateFlow<Profile?>(null)
     val myProfile: Flow<Profile?> = _myProfile.asStateFlow()
@@ -329,12 +330,18 @@ class SocialRepository @Inject constructor(private val sb: SupabaseClient) {
         sb.select("notifications", "user_id=eq.$me&select=$notificationSelect&order=created_at.desc&limit=100", ListSerializer(AppNotification.serializer()))
     }
 
-    suspend fun unreadSince(isoTime: String): Outcome<List<AppNotification>> = outcomeOf {
-        sb.select("notifications", "user_id=eq.$me&read_at=is.null&created_at=gt.${enc(isoTime)}&select=$notificationSelect&order=created_at.desc&limit=20", ListSerializer(AppNotification.serializer()))
+    suspend fun unreadSince(isoTime: String, through: String): Outcome<List<AppNotification>> = outcomeOf {
+        val query = "user_id=eq.$me&read_at=is.null&created_at=gt.${enc(isoTime)}&created_at=lte.${enc(through)}&select=$notificationSelect&order=created_at.asc,id.asc"
+        val all = mutableListOf<AppNotification>()
+        do {
+            val page = sb.select("notifications", "$query&limit=100&offset=${all.size}", ListSerializer(AppNotification.serializer()))
+            all += page
+        } while (page.size == 100)
+        all
     }
 
     suspend fun markRead(id: String?) = outcomeOf {
-        val filter = if (id == null) "user_id=eq.$me&read_at=is.null" else "id=eq.${enc(id)}"
+        val filter = "user_id=eq.$me&read_at=is.null" + if (id == null) "" else "&id=eq.${enc(id)}"
         sb.update("notifications", filter, mapOf("read_at" to java.time.Instant.now().toString()).toJsonBody()); Unit
     }
 

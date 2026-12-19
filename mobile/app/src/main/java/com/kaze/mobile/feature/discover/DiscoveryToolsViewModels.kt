@@ -145,7 +145,7 @@ class RouletteViewModel @Inject constructor(private val repo: AniListRepository,
         when (r) {
             is Outcome.Success -> {
                 val pool = r.value.items.filter { !s.excludeOwned || it.id !in owned.value }.ifEmpty { r.value.items }
-                if (pool.isEmpty()) _state.update { it.copy(loading = false, pool = emptyList(), error = KazeError.Validation("Nothing matches those filters. Loosen them and spin again.")) }
+                if (pool.isEmpty()) _state.update { it.copy(loading = false, pool = emptyList(), error = KazeError.Validation("Ningún anime coincide con esos filtros. Prueba con menos filtros.")) }
                 else {
                     val winner = roulette.pick(pool.indices.toList())!!
                     _state.update { it.copy(loading = false, pool = pool, winnerIndex = winner, spinId = it.spinId + 1) }

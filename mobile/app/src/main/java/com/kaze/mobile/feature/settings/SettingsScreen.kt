@@ -1,27 +1,33 @@
 package com.kaze.mobile.feature.settings
 
-import android.Manifest
-import android.content.pm.PackageManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
+import androidx.activity.ComponentActivity
+
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.AccountCircle
@@ -34,31 +40,56 @@ import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.PlayCircle
 import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kaze.mobile.BuildConfig
+import com.kaze.mobile.core.designsystem.components.KazeMascot
+import com.kaze.mobile.core.designsystem.components.KazeButton
+import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
+import com.kaze.mobile.core.designsystem.components.KazeWindMark
+import com.kaze.mobile.core.designsystem.components.MascotPose
+import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
+import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
+import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.motion.pressScale
+import com.kaze.mobile.core.designsystem.motion.staggeredReveal
 import com.kaze.mobile.core.designsystem.theme.Kaze
+import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
+import com.kaze.mobile.notifications.NotificationAccessCard
+import com.kaze.mobile.feature.update.UpdateViewModel
+import java.text.Normalizer
+import java.util.Locale
 import kotlin.math.abs
 
 /**
@@ -77,95 +108,339 @@ fun SettingsScreen(
     val p by vm.state.collectAsStateWithLifecycle()
     val prefs = p ?: return
     val c = Kaze.colors
-    val context = LocalContext.current
     var cacheCleared by remember { mutableStateOf(false) }
-    var permissionGranted by remember {
-        mutableStateOf(Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED)
+
+    var sectionName by rememberSaveable { mutableStateOf<String?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    val selected = sectionName?.let(SettingsSection::valueOf)
+    val back = {
+        when {
+            selected != null -> sectionName = null
+            search.isNotEmpty() -> search = ""
+            else -> onBack()
+        }
     }
-    val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { permissionGranted = it }
+    BackHandler(enabled = selected != null || search.isNotEmpty(), onBack = back)
+    Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary, focus = 0.98f)) {
+        KazeTopBar(selected?.title ?: "Ajustes", back)
+        LazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            verticalArrangement = Arrangement.spacedBy(20.dp),
+            contentPadding = PaddingValues(top = if (selected == null) 0.dp else 16.dp, bottom = 64.dp),
+        ) {
+            if (selected == null) item(key = "dashboard") {
+                SettingsDashboard(
+                    theme = prefs.effectiveTheme(androidx.compose.foundation.isSystemInDarkTheme()).label,
+                    search = search,
+                    onSearch = { search = it },
+                    onAppearance = onAppearance,
+                    onSection = { sectionName = it.name },
+                )
+            }
 
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        KazeTopBar("Ajustes", onBack)
-
-        SettingsGroup("Tu cuenta", Icons.Filled.AccountCircle) {
-            NavItem(Icons.Filled.Palette, "Apariencia", prefs.theme.label + if (prefs.followSystem) " · sigue al sistema" else "", onAppearance)
-            onAccount?.let { NavItem(Icons.Filled.AccountCircle, "Cuenta", "Sesión, contraseña y seguridad", it) }
-            onConnected?.let { NavItem(Icons.Filled.Link, "Cuentas vinculadas", "AniList", it) }
-            onPrivacy?.let { NavItem(Icons.Filled.PrivacyTip, "Privacidad", "Quién ve tu perfil y actividad", it) }
-        }
-
-        SettingsGroup("Reproducción", Icons.Filled.PlayCircle) {
-            SwitchItem("Siguiente episodio automático", "Con una cuenta atrás que puedes cancelar", prefs.autoNext, vm::setAutoNext)
-            SwitchItem("Saltar intro solo", "Cuando el episodio tiene marcas de intro", prefs.skipIntroAutomatically, vm::setSkipIntro)
-            SwitchItem("Modo cine", "Luz de colores alrededor del video", prefs.ambientMode, vm::setAmbientMode)
-            if (prefs.ambientMode) ChoiceItem(
-                "Intensidad del modo cine", listOf(0.3f to "Suave", 0.6f to "Media", 0.9f to "Fuerte"),
-                listOf(0.3f, 0.6f, 0.9f).minBy { abs(it - prefs.ambientIntensity) }, vm::setAmbientIntensity,
-            )
-            ChoiceItem(
-                "Tamaño de subtítulos", listOf(0.8f to "Chico", 1f to "Normal", 1.3f to "Grande", 1.6f to "Enorme"),
-                listOf(0.8f, 1f, 1.3f, 1.6f).minBy { abs(it - prefs.subtitleScale) }, vm::setSubtitleScale,
-            )
-            SwitchItem("Fondo oscuro en subtítulos", "Se leen mejor en escenas claras", prefs.subtitleBackground, vm::setSubtitleBackground)
-        }
-
-        SettingsGroup("Descargas", Icons.Filled.Download) {
-            SwitchItem("Solo con Wi-Fi", "No gasta tus datos móviles", prefs.downloadWifiOnly, vm::setDownloadWifiOnly)
-            ChoiceItem("Calidad de descarga", listOf(480 to "480p", 720 to "720p", 1080 to "1080p"), prefs.downloadQuality, vm::setDownloadQuality)
-            SwitchItem("Descarga inteligente", "Al terminar un episodio descargado, baja el siguiente y borra el que ya viste", prefs.smartDownloads, vm::setSmartDownloads)
-        }
-
-        SettingsGroup("Notificaciones", Icons.Filled.Notifications) {
-            if (!permissionGranted && Build.VERSION.SDK_INT >= 33) {
-                Row(
-                    Modifier.fillMaxWidth().clickable(role = Role.Button) { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
-                        .background(c.primary.copy(alpha = 0.12f)).padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text("Android necesita tu permiso para avisarte", style = Kaze.type.bodySmall, color = c.text, modifier = Modifier.weight(1f))
-                    Text("Permitir", style = Kaze.type.titleSmall, color = c.primary)
+            if (selected == SettingsSection.Account) item(key = SettingsSection.Account.name) {
+                SettingsGroup {
+                    onAccount?.let { NavItem(Icons.Filled.AccountCircle, "Cuenta", "Sesión, contraseña y seguridad", it) }
+                    onConnected?.let { NavItem(Icons.Filled.Link, "Cuentas vinculadas", "AniList", it) }
+                    onPrivacy?.let { NavItem(Icons.Filled.PrivacyTip, "Privacidad", "Quién ve tu perfil y actividad", it) }
                 }
             }
-            SwitchItem("Episodios nuevos", "Cuando sale un capítulo de lo que vas al día", prefs.notifyEpisodes, vm::setNotifyEpisodes)
-            SwitchItem("Amigos y respuestas", "Solicitudes, respuestas y reacciones", prefs.notifySocial, vm::setNotifySocial)
-            SwitchItem("Invitaciones a salas", "Cuando te invitan a ver juntos", prefs.notifyParties, vm::setNotifyParties)
-        }
 
-        SettingsGroup("Más", Icons.Filled.Tune) {
-            SwitchItem("Logros", "Metas opcionales según lo que ves. Sin rachas ni presión.", prefs.gamificationEnabled, vm::setGamification, icon = Icons.Filled.EmojiEvents)
-            SwitchItem("Estadísticas anónimas", "Nos ayuda a saber qué se ve más para mejorar KAZE. Sin datos personales.", prefs.analyticsEnabled, vm::setAnalytics, icon = Icons.Filled.Insights)
-            Row(
-                Modifier.fillMaxWidth().clickable(enabled = !cacheCleared, role = Role.Button) { vm.clearCache { cacheCleared = true } }.padding(horizontal = 16.dp, vertical = 14.dp),
+            if (selected == SettingsSection.Playback) item(key = SettingsSection.Playback.name) {
+                SettingsGroup {
+                    SwitchItem("Siguiente episodio automático", "Con una cuenta atrás que puedes cancelar", prefs.autoNext, vm::setAutoNext)
+                    SwitchItem("Saltar intro solo", "Cuando el episodio tiene marcas de intro", prefs.skipIntroAutomatically, vm::setSkipIntro)
+                    SwitchItem("Modo cine", "Luz de colores alrededor del video", prefs.ambientMode, vm::setAmbientMode)
+                    if (prefs.ambientMode) ChoiceItem(
+                        "Intensidad del modo cine", listOf(0.3f to "Suave", 0.6f to "Media", 0.9f to "Fuerte"),
+                        listOf(0.3f, 0.6f, 0.9f).minBy { abs(it - prefs.ambientIntensity) }, vm::setAmbientIntensity,
+                    )
+                    ChoiceItem(
+                        "Tamaño de subtítulos", listOf(0.8f to "Chico", 1f to "Normal", 1.3f to "Grande", 1.6f to "Enorme"),
+                        listOf(0.8f, 1f, 1.3f, 1.6f).minBy { abs(it - prefs.subtitleScale) }, vm::setSubtitleScale,
+                    )
+                    SwitchItem("Fondo oscuro en subtítulos", "Se leen mejor en escenas claras", prefs.subtitleBackground, vm::setSubtitleBackground)
+                }
+            }
+
+            if (selected == SettingsSection.Downloads) item(key = SettingsSection.Downloads.name) {
+                SettingsGroup {
+                    SwitchItem("Solo con Wi-Fi", "No gasta tus datos móviles", prefs.downloadWifiOnly, vm::setDownloadWifiOnly)
+                    ChoiceItem("Calidad de descarga", listOf(480 to "480p", 720 to "720p", 1080 to "1080p"), prefs.downloadQuality, vm::setDownloadQuality)
+                    SwitchItem("Descarga inteligente", "Al terminar un episodio descargado, baja el siguiente y borra el que ya viste", prefs.smartDownloads, vm::setSmartDownloads)
+                }
+            }
+
+            if (selected == SettingsSection.Notifications) item(key = SettingsSection.Notifications.name) {
+                SettingsGroup {
+                    NotificationAccessCard(Modifier.padding(10.dp), showTest = true)
+                    SwitchItem("Episodios nuevos", "Cuando sale un capítulo de lo que vas al día", prefs.notifyEpisodes, vm::setNotifyEpisodes)
+                    SwitchItem("Amigos y respuestas", "Solicitudes, respuestas y reacciones", prefs.notifySocial, vm::setNotifySocial)
+                    SwitchItem("Invitaciones a salas", "Cuando te invitan a ver juntos", prefs.notifyParties, vm::setNotifyParties)
+                }
+            }
+
+            if (selected == SettingsSection.More) item(key = SettingsSection.More.name) {
+                SettingsGroup {
+                    SwitchItem("Logros", "Metas opcionales según lo que ves. Sin rachas ni presión.", prefs.gamificationEnabled, vm::setGamification, icon = Icons.Filled.EmojiEvents)
+                    SwitchItem("Estadísticas anónimas", "Nos ayuda a saber qué se ve más para mejorar KAZE. Sin datos personales.", prefs.analyticsEnabled, vm::setAnalytics, icon = Icons.Filled.Insights)
+                    Row(
+                        Modifier.fillMaxWidth().clickable(enabled = !cacheCleared, role = Role.Button) { vm.clearCache { cacheCleared = true } }.padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Filled.CleaningServices, null, tint = c.primary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text("Limpiar caché del catálogo", style = Kaze.type.body, color = c.text)
+                            Text(if (cacheCleared) "Listo, se volverá a cargar" else "Si algo se ve desactualizado", style = Kaze.type.bodySmall, color = c.textMuted)
+                        }
+                    }
+                }
+            }
+
+            if (selected == null && matchesSetting(search, "KAZE versión actualización descargar información AniList")) {
+                item(key = "version") { SettingsVersion() }
+            }
+
+        }
+    }
+}
+
+private enum class SettingsSection(val title: String, val icon: ImageVector, val keywords: String) {
+    Playback("Reproducción", Icons.Filled.PlayCircle, "episodio saltar intro subtítulos modo cine"),
+    Account("Tu cuenta", Icons.Filled.AccountCircle, "sesión contraseña privacidad perfil AniList cuentas vinculadas"),
+    Downloads("Descargas", Icons.Filled.Download, "wifi datos almacenar almacenamiento"),
+    Notifications("Notificaciones", Icons.Filled.Notifications, "avisos estreno amigos alertas permisos"),
+    More("Más opciones", Icons.Filled.Tune, "logros estadísticas caché limpiar anónimas"),
+}
+
+private enum class SettingsArt { ORBIT, PULSE, STACK, SIGNAL, TRAIL }
+
+private val settingsMarks = Regex("\\p{M}+")
+
+private fun matchesSetting(query: String, text: String): Boolean {
+    fun searchable(value: String) =
+        Normalizer.normalize(value.lowercase(Locale.ROOT), Normalizer.Form.NFD).replace(settingsMarks, "")
+    val target = searchable(text)
+    return searchable(query).trim().split(' ').all { target.contains(it) }
+}
+
+@Composable
+private fun SettingsDashboard(
+    theme: String,
+    search: String,
+    onSearch: (String) -> Unit,
+    onAppearance: () -> Unit,
+    onSection: (SettingsSection) -> Unit,
+) {
+    val c = Kaze.colors
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 8.dp)) {
+        val columns = if (maxWidth >= 312.dp && LocalDensity.current.fontScale <= 1.35f) 2 else 1
+        val sections = SettingsSection.entries.filter { matchesSetting(search, "${it.title} ${it.keywords}") }
+        val appearance = matchesSetting(search, "apariencia tema colores movimiento animaciones efectos $theme")
+        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            val keyboard = androidx.compose.ui.platform.LocalFocusManager.current
+            OutlinedTextField(
+                value = search, onValueChange = onSearch, singleLine = true,
+                modifier = Modifier.fillMaxWidth(),
+                leadingIcon = { Icon(Icons.Filled.Search, null) },
+                label = { Text("Buscar en ajustes") },
+                shape = RoundedCornerShape(20.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = c.surface, unfocusedContainerColor = c.surface,
+                    focusedTextColor = c.text, unfocusedTextColor = c.text,
+                    focusedBorderColor = c.primary, unfocusedBorderColor = c.outline,
+                    focusedLabelColor = c.primary, unfocusedLabelColor = c.textMuted,
+                    focusedLeadingIconColor = c.primary, unfocusedLeadingIconColor = c.textMuted,
+                    cursorColor = c.primary,
+                ),
+            )
+            val heroShape = RoundedCornerShape(26.dp)
+            if (appearance) Row(
+                Modifier.fillMaxWidth().heightIn(min = 132.dp).kazeGlass(heroShape, c.accent)
+                    .kazeAmbientLight(c.accent, if (c.isLight) 0.13f else 0.29f, centerX = 0.90f, centerY = 0.48f)
+                    .clickable(role = Role.Button) { keyboard.clearFocus(); onAppearance() }
+                    .staggeredReveal(0).padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.CleaningServices, null, tint = c.primary, modifier = Modifier.size(20.dp))
-                Spacer(Modifier.width(14.dp))
-                Column(Modifier.weight(1f)) {
-                    Text("Limpiar caché del catálogo", style = Kaze.type.body, color = c.text)
-                    Text(if (cacheCleared) "Listo, se volverá a cargar" else "Si algo se ve desactualizado", style = Kaze.type.bodySmall, color = c.textMuted)
+                Column(Modifier.weight(1f).padding(end = 4.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(Icons.Filled.Palette, null, tint = c.primary, modifier = Modifier.size(20.dp))
+                    Text("Apariencia", style = Kaze.type.headline, color = c.text)
+                    Text(theme, style = Kaze.type.label, color = c.textMuted)
+                }
+                KazeMascot(size = if (columns == 2) 118.dp else 76.dp, pose = MascotPose.Cheer)
+            }
+            sections.chunked(columns).forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    row.forEach { section ->
+                        val tint = when (section) {
+                            SettingsSection.Account -> c.accent
+                            SettingsSection.Playback -> c.secondary
+                            SettingsSection.Downloads -> c.success
+                            SettingsSection.Notifications -> c.warning
+                            SettingsSection.More -> c.primary
+                        }
+                        val art = when (section) {
+                            SettingsSection.Account -> SettingsArt.ORBIT
+                            SettingsSection.Playback -> SettingsArt.PULSE
+                            SettingsSection.Downloads -> SettingsArt.STACK
+                            SettingsSection.Notifications -> SettingsArt.SIGNAL
+                            SettingsSection.More -> SettingsArt.TRAIL
+                        }
+                        val hasPrimary = row.size == 2 && SettingsSection.Playback in row
+                        val weight = if (hasPrimary && section == SettingsSection.Playback) 1.28f else 1f
+                        SettingsTile(
+                            section.title, section.icon, tint, art,
+                            onClick = { keyboard.clearFocus(); onSection(section) },
+                            modifier = Modifier.weight(weight).staggeredReveal(section.ordinal + 1),
+                            prominent = hasPrimary,
+                        )
+                    }
                 }
             }
+            if (!appearance && sections.isEmpty() && !matchesSetting(search, "KAZE versión actualización descargar información AniList")) {
+                Text("No hay ajustes que coincidan.", color = c.textMuted, style = Kaze.type.body)
+            }
         }
+    }
+}
 
-        Text(
-            "KAZE ${BuildConfig.VERSION_NAME} · Datos de anime de AniList",
-            style = Kaze.type.bodySmall, color = c.textMuted, textAlign = TextAlign.Center,
-            modifier = Modifier.fillMaxWidth().padding(top = 20.dp),
+@Composable
+private fun SettingsTile(
+    title: String,
+    icon: ImageVector,
+    tint: Color,
+    art: SettingsArt,
+    onClick: () -> Unit,
+    modifier: Modifier,
+    prominent: Boolean,
+) {
+    val c = Kaze.colors
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp, bottomEnd = 22.dp, bottomStart = 12.dp)
+    Box(
+        modifier.heightIn(min = if (prominent) 124.dp else if (art == SettingsArt.TRAIL) 84.dp else 105.dp)
+            .pressScale(interaction, 0.98f)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(lerp(c.surface, tint, 0.04f), lerp(c.surfaceHigh, tint, if (c.isLight) 0.10f else 0.17f))))
+            .border(1.dp, tint.copy(alpha = if (c.isLight) 0.27f else 0.23f), shape)
+            .clickable(interaction, androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick),
+    ) {
+        SettingsIllustration(art, tint, Modifier.matchParentSize())
+        Column(Modifier.align(Alignment.BottomStart).padding(14.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+            Box(
+                Modifier.size(30.dp).background(tint.copy(alpha = if (c.isLight) 0.16f else 0.10f), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(icon, null, tint = tint, modifier = Modifier.size(17.dp))
+            }
+            Text(title, style = Kaze.type.titleSmall, color = c.text)
+        }
+    }
+}
+
+@Composable
+private fun SettingsIllustration(art: SettingsArt, tint: Color, modifier: Modifier) {
+    val c = Kaze.colors
+    Canvas(modifier) {
+        val unit = size.height / 100f
+        val origin = Offset(size.width * 0.82f, size.height * 0.41f)
+        val ink = tint.copy(alpha = if (c.isLight) 0.21f else 0.39f)
+        val reflection = c.text.copy(alpha = if (c.isLight) 0.10f else 0.13f)
+        drawCircle(
+            Brush.radialGradient(listOf(ink, Color.Transparent), center = origin, radius = (56f * unit).coerceAtLeast(1f)),
+            radius = 56f * unit, center = origin,
         )
-        Spacer(Modifier.height(120.dp))
+        when (art) {
+            SettingsArt.TRAIL -> repeat(3) { index ->
+                val slide = (index * 13 - 32) * unit
+                drawLine(
+                    Brush.linearGradient(listOf(Color.Transparent, ink, reflection), origin, origin + Offset(40f * unit, -38f * unit)),
+                    origin + Offset(slide - 14f * unit, 49f * unit), origin + Offset(slide + 31f * unit, -40f * unit),
+                    strokeWidth = (if (index % 2 == 0) 7f else 3f) * unit, cap = StrokeCap.Round,
+                )
+            }
+            SettingsArt.ORBIT -> {
+                repeat(4) { index ->
+                    val radius = (17 + index * 10) * unit
+                    drawCircle(if (index % 2 == 0) ink else reflection, radius, origin, style = Stroke(1.1f * unit))
+                }
+                drawCircle(ink, 7f * unit, origin + Offset(-22f * unit, -10f * unit))
+                drawCircle(reflection, 4f * unit, origin + Offset(21f * unit, 15f * unit))
+            }
+            SettingsArt.SIGNAL -> {
+                val source = origin + Offset(-13f * unit, 22f * unit)
+                drawCircle(tint.copy(alpha = 0.55f), 5f * unit, source)
+                repeat(3) { index ->
+                    val radius = (14f + index * 13f) * unit
+                    drawArc(
+                        color = if (index == 1) reflection else ink,
+                        startAngle = -141f, sweepAngle = 111f, useCenter = false,
+                        topLeft = source - Offset(radius, radius), size = Size(radius * 2f, radius * 2f),
+                        style = Stroke((3.4f - index * 0.5f) * unit, cap = StrokeCap.Round),
+                    )
+                }
+            }
+            SettingsArt.PULSE -> {
+                val path = Path().apply {
+                    moveTo(origin.x - 47f * unit, origin.y + 22f * unit)
+                    relativeCubicTo(18f * unit, 0f, 19f * unit, -26f * unit, 31f * unit, -26f * unit)
+                    relativeCubicTo(6f * unit, 0f, 7f * unit, 31f * unit, 18f * unit, 31f * unit)
+                    relativeCubicTo(13f * unit, 0f, 10f * unit, -43f * unit, 28f * unit, -43f * unit)
+                }
+                drawPath(path, ink, style = Stroke(5f * unit, cap = StrokeCap.Round))
+                drawPath(path, reflection, style = Stroke(1f * unit, cap = StrokeCap.Round))
+            }
+            SettingsArt.STACK -> repeat(4) { index ->
+                drawOval(if (index % 2 == 0) ink else reflection,
+                    topLeft = origin + Offset(-35f * unit, (index * 11 - 14) * unit),
+                    size = Size(70f * unit, 18f * unit), style = Stroke(1.4f * unit))
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsVersion() {
+    val c = Kaze.colors
+    val ambient = LocalAmbientEffects.current
+    val owner = LocalActivity.current as? ComponentActivity
+    val updates: UpdateViewModel = if (owner != null) hiltViewModel(owner) else hiltViewModel()
+    val status by updates.status.collectAsStateWithLifecycle()
+    val latest = status.latest
+    Box(
+        Modifier.padding(horizontal = 20.dp).fillMaxWidth()
+            .clip(Kaze.style.cardShape)
+            .background(c.surface)
+            .then(if (ambient) Modifier.kazeAmbientLight(c.primary, if (c.isLight) 0.08f else 0.16f) else Modifier),
+    ) {
+        KazeWindMark(Modifier.align(Alignment.TopEnd).offset(x = 16.dp, y = (-9).dp).size(88.dp))
+        Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text("KAZE", style = Kaze.type.overline, color = c.textMuted)
+            Text(BuildConfig.VERSION_NAME, style = Kaze.type.headline, color = c.text, modifier = Modifier.fillMaxWidth(0.77f))
+            val label = when {
+                status.checking -> "Buscando actualización…"
+                latest != null -> "Disponible ${latest.versionName.ifBlank { latest.versionCode.toString() }}"
+                status.failed -> "No se pudo comprobar la actualización"
+                status.checked -> "Al día"
+                else -> null
+            }
+            label?.let { Text(it, style = Kaze.type.bodySmall, color = c.textMuted) }
+            KazeButton(
+                if (latest != null) "Ver actualización" else "Buscar actualización",
+                onClick = { if (latest != null) updates.openAvailable() else updates.refresh(force = true) },
+                kind = KazeButtonKind.Secondary, enabled = !status.checking,
+            )
+            Text("Datos de anime de AniList", style = Kaze.type.bodySmall, color = c.textMuted)
+        }
     }
 }
 
 /** Grupo de ajustes: título con icono y una tarjeta con sus filas separadas por líneas finas. */
 @Composable
-private fun SettingsGroup(title: String, icon: ImageVector, content: @Composable ColumnScope.() -> Unit) {
+private fun SettingsGroup(content: @Composable ColumnScope.() -> Unit) {
     val c = Kaze.colors
-    Row(Modifier.padding(start = 24.dp, end = 24.dp, top = 20.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(icon, null, tint = c.primary, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(if (Kaze.style.uppercaseLabels) title.uppercase() else title, style = Kaze.type.titleSmall, color = c.text)
-    }
-    Column(Modifier.padding(horizontal = 16.dp).fillMaxWidth().clip(Kaze.style.cardShape).background(c.surfaceHigh)) {
+    Column(Modifier.padding(horizontal = 20.dp).fillMaxWidth().kazeGlass(Kaze.style.cardShape, c.secondary)) {
         content()
     }
 }
@@ -194,7 +469,8 @@ private fun NavItem(icon: ImageVector, title: String, subtitle: String?, onClick
 private fun SwitchItem(title: String, subtitle: String?, checked: Boolean, onChange: (Boolean) -> Unit, icon: ImageVector? = null) {
     val c = Kaze.colors
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Switch, onClickLabel = title) { onChange(!checked) }.padding(horizontal = 16.dp, vertical = 11.dp),
+        Modifier.fillMaxWidth().toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(horizontal = 16.dp, vertical = 11.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) { Icon(icon, null, tint = c.primary, modifier = Modifier.size(20.dp)); Spacer(Modifier.width(14.dp)) }
