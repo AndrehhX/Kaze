@@ -47,6 +47,10 @@ next-env.d.ts
 /test-results/
 /playwright-report/
 
+# Área de experimentos y artefactos temporales
+/sandbox/
+/vm_status.json
+
 .claude/
 .vercel
 .env*

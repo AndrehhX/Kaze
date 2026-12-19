@@ -10,7 +10,7 @@ Mover frontend y backend JSON a Azure sin enviar bytes de segmentos de video por
 - Las URLs de manifiestos y video pasan por el Worker; el Worker entrega la mitad de segmentos y dirige la otra mitad al endpoint firmado de la VPS.
 - El reparto piloto es 50 % Worker y 50 % VPS, configurable con `VPS_SEGMENT_WEIGHT` y usando `VPS_SEGMENT_BASE`.
 - La entrega directa por proveedor está apagada por defecto y solo se activa manualmente después de comprobar CORS, `Referer`, rangos y reproducción en navegador.
-- La comprobación live automatizada usa Playwright Chromium y el resolver local para obtener una fuente real; en Frieren T1E1 ninguno de los cinco hosts superó todos los criterios (ver `docs/STREAM_DIRECT_TEST_RESULTS.md`).
+- La comprobación live automatizada usa Playwright Chromium y el resolver local para obtener una fuente real; en Frieren T1E1 ninguno de los cinco hosts superó todos los criterios (ver `docs/streaming/STREAM_DIRECT_TEST_RESULTS.md`).
 - FastEdge JavaScript permanece disponible como prueba/alternativa, no como ruta activa.
 - El borrador queda local. No se despliega el Worker ni se publica una función FastEdge.
 

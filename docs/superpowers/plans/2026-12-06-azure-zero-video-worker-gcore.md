@@ -36,7 +36,7 @@
 **Files:**
 - Modify: `src/lib/media/providers/stream-resolver.ts`
 - Test: `tests/unit/stream-provider.test.ts`
-- Create: `docs/STREAM_DIRECT_TESTING.md`
+- Create: `docs/streaming/STREAM_DIRECT_TESTING.md`
 
 **Interfaces:**
 - Add `type DirectMediaProvider = "zilla-hls" | "jkanime-hls" | "okru" | "mp4upload" | "yourupload"`.
@@ -47,7 +47,7 @@
 - [x] Run targeted `stream-provider.test.ts`; final implementation passes with all non-opted providers proxied.
 - [x] Pass the provider key at every media URL call. Map AnimeAV1 Zilla/MP4Upload/YourUpload; LatAnime OK.ru/MP4Upload/YourUpload; JKAnime HLS; MonosChinos MP4Upload/YourUpload; AnimeFLV MP4Upload/YourUpload.
 - [x] Add the quick browser guide with CORS, Range, Referer, playback, and seeking checks.
-- [x] Run the Playwright Chromium audit against Frieren T1E1 from `https://orunei.sbs`; record per-host results in `docs/STREAM_DIRECT_TEST_RESULTS.md`. None passed all checks.
+- [x] Run the Playwright Chromium audit against Frieren T1E1 from `https://orunei.sbs`; record per-host results in `docs/streaming/STREAM_DIRECT_TEST_RESULTS.md`. None passed all checks.
 
 ### Task 2: Minimal FastEdge direct segment proxy and real-transfer harness
 
