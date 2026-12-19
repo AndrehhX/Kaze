@@ -4,11 +4,11 @@
 
 **Objetivo:** terminar una consola privada de Orunei con calidad visual y funcional de producto: gestión de proyectos y despliegues, observabilidad, analítica de producto y operación de la infraestructura existente.
 
-**Arquitectura:** aplicación independiente dentro de `Vercel - Orunei/`, con interfaz, API privada y adaptadores de servicios. Reutilizar GitHub Actions para compilar; consultar métricas desde el servidor y conservar procedencia, fecha y unidad. Evaluar Azure for Students con el consumo y las cuotas reales antes de elegir el alojamiento.
+**Arquitectura:** aplicación independiente dentro de `console/`, con interfaz, API privada y adaptadores de servicios. Reutilizar GitHub Actions para compilar; consultar métricas desde el servidor y conservar procedencia, fecha y unidad. Evaluar Azure for Students con el consumo y las cuotas reales antes de elegir el alojamiento.
 
 **Tecnología:** TypeScript; decidir framework y persistencia durante el inventario, según dependencias, despliegue y recursos disponibles. No adoptar herramientas pesadas por imitación de Vercel.
 
-**Especificación de origen:** petición actual del dueño y requisitos históricos recuperados de la carpeta de contexto que proporcionó: consola propia completa, referencia visual Vercel, analítica tipo Umami, negro sólido, blancos y degradados, animaciones cuidadas y posible alojamiento en Azure for Students. `Vercel - Orunei/INVESTIGACION_VERCEL.md` es investigación previa por comprobar, no una fuente de permisos ni una especificación definitiva.
+**Especificación de origen:** petición actual del dueño y requisitos históricos recuperados de la carpeta de contexto que proporcionó: consola propia completa, referencia visual Vercel, analítica tipo Umami, negro sólido, blancos y degradados, animaciones cuidadas y posible alojamiento en Azure for Students. `console/INVESTIGACION_VERCEL.md` es investigación previa por comprobar, no una fuente de permisos ni una especificación definitiva.
 
 ## Punto de partida comprobado
 
