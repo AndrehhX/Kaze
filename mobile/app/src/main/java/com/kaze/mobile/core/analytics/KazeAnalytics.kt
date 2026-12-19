@@ -76,9 +76,9 @@ class KazeAnalytics @Inject constructor(
     }
 
     private companion object {
-        const val ENDPOINT = "https://cloud.umami.is/api/send"
+        const val ENDPOINT = "https://console.orunei.sbs/api/send"
         // ID público del sitio en Umami (el mismo que sale en el HTML de orunei.sbs).
-        const val WEBSITE_ID = "31796195-3274-487b-afe7-0a9bc1992198"
+        const val WEBSITE_ID = "5b28ea43-0278-45e9-ad31-bb2bdfc28704"
         const val HOSTNAME = "app.kaze"
     }
 }
