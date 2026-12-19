@@ -290,7 +290,7 @@ html, body, button, a, input, select, textarea, [role="button"], [role="tab"] {
   --k-label-tracking: 0.14em;
   --k-label-transform: uppercase;
 
-  --k-hero-overlay: linear-gradient(90deg, rgb(67 8 15 / 0.97) 0%, rgb(67 8 15 / 0.72) 38%, rgb(67 8 15 / 0.08) 70%), linear-gradient(0deg, #43080f 0%, rgb(67 8 15 / 0) 42%);
+  --k-hero-overlay: linear-gradient(90deg, rgb(67 8 15 / 0.94) 0%, rgb(67 8 15 / 0.55) 34%, rgb(67 8 15 / 0) 62%), linear-gradient(0deg, #43080f 0%, rgb(67 8 15 / 0) 24%);
   --k-chart-1: #f2c14e;
   --k-chart-2: #d64545;
   --k-chart-3: #7fd6a8;
@@ -1478,4 +1478,29 @@ html[data-motion="reduce"] *::after {
 @keyframes k-xmas-sway {
   0%, 100% { transform: rotate(-2.5deg); }
   50% { transform: rotate(2.5deg); }
+}
+
+/* Nochebuena KAZE: profundidad del fondo y contraste de piezas pequenas. */
+[data-theme="navidad"] body {
+  background-image:
+    radial-gradient(120% 90% at 50% -10%, #6e1119 0%, transparent 55%),
+    radial-gradient(90% 70% at 100% 100%, #240306 0%, transparent 60%),
+    radial-gradient(80% 60% at 0% 100%, #240306 0%, transparent 55%);
+}
+[data-theme="navidad"] .k-chip { border-color: rgb(242 193 78 / 0.35); }
+[data-theme="navidad"] .k-xmas-garland { filter: drop-shadow(0 2px 6px rgb(242 193 78 / 0.4)); }
+
+/* Nochebuena KAZE: banda superior visible y guirnalda con brillo suave. */
+@media (min-width: 1025px) {
+  [data-theme="navidad"] header.sticky:not(.k-nav) {
+    background: linear-gradient(180deg, rgb(58 7 13 / 0.92), rgb(58 7 13 / 0.35) 70%, transparent);
+    border-bottom-color: rgb(232 176 75 / 0.18);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  [data-theme="navidad"] .k-xmas-garland { animation: k-xmas-glow 4.5s ease-in-out infinite; }
+}
+@keyframes k-xmas-glow {
+  0%, 100% { filter: drop-shadow(0 2px 5px rgb(242 193 78 / 0.3)); }
+  50% { filter: drop-shadow(0 2px 9px rgb(242 193 78 / 0.6)); }
 }

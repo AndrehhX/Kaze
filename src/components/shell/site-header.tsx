@@ -37,13 +37,17 @@ export function SiteHeader() {
     )}>
       {theme === "navidad" && (
         <>
-          <svg className="k-xmas-garland" viewBox="0 0 1200 16" preserveAspectRatio="none" aria-hidden>
-            <path d="M0 4 C 100 12, 200 12, 300 4 S 500 12, 600 4 S 800 12, 900 4 S 1100 12, 1200 4" fill="none" stroke="rgb(31 92 61 / 0.9)" strokeWidth="6" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
-            <path d="M0 4 C 100 12, 200 12, 300 4 S 500 12, 600 4 S 800 12, 900 4 S 1100 12, 1200 4" fill="none" stroke="#f2c14e" strokeWidth="4" strokeLinecap="round" strokeDasharray="0.1 30" vectorEffect="non-scaling-stroke" />
-            <path d="M0 4 C 100 12, 200 12, 300 4 S 500 12, 600 4 S 800 12, 900 4 S 1100 12, 1200 4" fill="none" stroke="#e85d75" strokeWidth="4" strokeLinecap="round" strokeDasharray="0.1 30" strokeDashoffset="15" vectorEffect="non-scaling-stroke" />
+          <svg className="k-xmas-garland" viewBox="0 0 1200 24" preserveAspectRatio="none" aria-hidden>
+            <path d="M0 5 C 100 18, 200 18, 300 5 S 500 18, 600 5 S 800 18, 900 5 S 1100 18, 1200 5" fill="none" stroke="rgb(20 61 41)" strokeWidth="9" strokeLinecap="round" vectorEffect="non-scaling-stroke" />
+            <path d="M0 5 C 100 18, 200 18, 300 5 S 500 18, 600 5 S 800 18, 900 5 S 1100 18, 1200 5" fill="none" stroke="rgb(41 110 72 / 0.9)" strokeWidth="5" strokeLinecap="round" transform="translate(0 2)" vectorEffect="non-scaling-stroke" />
+            <path d="M0 5 C 100 18, 200 18, 300 5 S 500 18, 600 5 S 800 18, 900 5 S 1100 18, 1200 5" fill="none" stroke="#f2c14e" strokeWidth="7" strokeLinecap="round" strokeDasharray="0.1 28" vectorEffect="non-scaling-stroke" />
+            <path d="M0 5 C 100 18, 200 18, 300 5 S 500 18, 600 5 S 800 18, 900 5 S 1100 18, 1200 5" fill="none" stroke="#e85d75" strokeWidth="7" strokeLinecap="round" strokeDasharray="0.1 28" strokeDashoffset="14" vectorEffect="non-scaling-stroke" />
+            <path d="M0 5 C 100 18, 200 18, 300 5 S 500 18, 600 5 S 800 18, 900 5 S 1100 18, 1200 5" fill="none" stroke="#fff4e2" strokeWidth="2.5" strokeLinecap="round" strokeDasharray="0.1 28" vectorEffect="non-scaling-stroke" />
           </svg>
-          <span className="k-xmas-bauble left-1" />
-          <span className="k-xmas-bauble right-1" />
+          <span className="k-xmas-bauble left-1" style={{ width: 20, height: 20 }} />
+          <span className="k-xmas-bauble left-9" style={{ width: 12, height: 12, animationDelay: "-1.8s" }} />
+          <span className="k-xmas-bauble right-1" style={{ width: 20, height: 20, animationDelay: "-3.1s" }} />
+          <span className="k-xmas-bauble right-9" style={{ width: 12, height: 12, animationDelay: "-0.9s" }} />
         </>
       )}
       <div className="container-k flex h-[var(--k-nav-h)] items-center gap-2 xl:gap-3">
