@@ -58,8 +58,76 @@ export function ThemeBackdrop() {
           <div className="absolute bottom-0 left-[calc(var(--k-gutter)/2)] top-0 w-px bg-[#1d1d1d]/10" />
         </>
       )}
+      {theme === "navidad" && (
+        <>
+          <div className="k-xmas-aurora" />
+          {animate && <Snowfall />}
+        </>
+      )}
     </div>
   );
+}
+
+/** Lightweight canvas snow: capped count, paused when the tab is hidden. */
+function Snowfall() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const canvas = ref.current!;
+    const ctx = canvas.getContext("2d")!;
+    let w = 0;
+    let h = 0;
+    let raf = 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const resize = () => {
+      w = canvas.clientWidth;
+      h = canvas.clientHeight;
+      canvas.width = w * dpr;
+      canvas.height = h * dpr;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    };
+    resize();
+    window.addEventListener("resize", resize);
+    const count = Math.min(56, Math.round(w / 26));
+    const flakes = Array.from({ length: count }, () => ({
+      x: Math.random() * w,
+      y: Math.random() * h,
+      r: 0.8 + Math.random() * 2.2,
+      vy: 0.2 + Math.random() * 0.55,
+      vx: -0.15 + Math.random() * 0.3,
+      phase: Math.random() * Math.PI * 2,
+      o: 0.3 + Math.random() * 0.45,
+    }));
+    const draw = (t: number) => {
+      ctx.clearRect(0, 0, w, h);
+      for (const f of flakes) {
+        f.y += f.vy;
+        f.x += f.vx + Math.sin(t / 1800 + f.phase) * 0.25;
+        if (f.y > h + 4) {
+          f.y = -4;
+          f.x = Math.random() * w;
+        }
+        if (f.x > w + 4) f.x = -4;
+        else if (f.x < -4) f.x = w + 4;
+        ctx.beginPath();
+        ctx.fillStyle = `rgba(253,246,236,${f.o})`;
+        ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      raf = requestAnimationFrame(draw);
+    };
+    const onVis = () => {
+      cancelAnimationFrame(raf);
+      if (!document.hidden) raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    document.addEventListener("visibilitychange", onVis);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+      document.removeEventListener("visibilitychange", onVis);
+    };
+  }, []);
+  return <canvas ref={ref} className="absolute inset-0 size-full" />;
 }
 
 /** Lightweight canvas petals: capped count, paused when the tab is hidden. */

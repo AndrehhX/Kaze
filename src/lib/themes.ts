@@ -1,8 +1,17 @@
-export const THEME_IDS = ["midnight", "sakura", "cyber", "zen"] as const;
+export const THEME_IDS = ["midnight", "sakura", "cyber", "zen", "navidad"] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 
 export const DEFAULT_THEME: ThemeId = "midnight";
 export const THEME_STORAGE_KEY = "kaze:theme";
+
+/** El tema navideño existe todo el año, pero solo se ofrece por defecto en diciembre. */
+export function isHolidaySeason(date = new Date()): boolean {
+  return date.getMonth() === 11;
+}
+
+export function defaultThemeFor(date = new Date()): ThemeId {
+  return isHolidaySeason(date) ? "navidad" : DEFAULT_THEME;
+}
 
 export type MotionPersonality = {
   /** Spring used for hover/press and layout changes. */
@@ -100,6 +109,23 @@ export const THEMES: Record<ThemeId, ThemeDefinition> = {
       lift: 2,
     },
   },
+  navidad: {
+    id: "navidad",
+    name: "Nochebuena KAZE",
+    jp: "聖夜",
+    tagline: "Nieve, luces y un maratón junto al árbol.",
+    scheme: "dark",
+    swatches: ["#0B0E14", "#E85D75", "#2F9E6E", "#F2C14E"],
+    motion: {
+      spring: { type: "spring", stiffness: 200, damping: 22 },
+      ease: [0.25, 0.8, 0.35, 1],
+      duration: 0.7,
+      rise: 14,
+      slide: 0,
+      stagger: 0.06,
+      lift: 5,
+    },
+  },
 };
 
 export function isThemeId(value: unknown): value is ThemeId {
@@ -110,4 +136,4 @@ export function isThemeId(value: unknown): value is ThemeId {
  * Runs before first paint (inlined in <head>) so the page never flashes the wrong theme.
  * Kept dependency-free and tiny on purpose.
  */
-export const themeBootScript = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var t=localStorage.getItem(k);var ok=${JSON.stringify(THEME_IDS)};if(ok.indexOf(t)<0)t=${JSON.stringify(DEFAULT_THEME)};var d=document.documentElement;d.dataset.theme=t;d.style.colorScheme=(t==="sakura"||t==="zen")?"light":"dark";var m=localStorage.getItem("kaze:motion");if(m==="reduce"||m==="full")d.dataset.motion=m;}catch(e){}})();`;
+export const themeBootScript = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var t=localStorage.getItem(k);var ok=${JSON.stringify(THEME_IDS)};var dec=new Date().getMonth()===11;if(t==="navidad"&&!dec)t="midnight";if(ok.indexOf(t)<0)t=dec?"navidad":${JSON.stringify(DEFAULT_THEME)};var d=document.documentElement;d.dataset.theme=t;d.style.colorScheme=(t==="sakura"||t==="zen")?"light":"dark";var m=localStorage.getItem("kaze:motion");if(m==="reduce"||m==="full")d.dataset.motion=m;}catch(e){}})();`;
