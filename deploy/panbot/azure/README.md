@@ -13,7 +13,7 @@ abrir ningún puerto de entrada salvo SSH para administrar.
 ## 1. Crear la VM
 
 ```powershell
-cd crunchy\deploy\panbot\azure
+cd deploy\panbot\azure
 .\create-vm.ps1
 ```
 

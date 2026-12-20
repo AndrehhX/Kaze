@@ -46,6 +46,13 @@ class AuthRepository @Inject constructor(
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sb.googleSignInUrl() }
     }
 
+    /** Login nativo con Google: canjea el ID Token de Credential Manager por sesión de Supabase. */
+    suspend fun googleSignInWithIdToken(idToken: String) = outcomeOf {
+        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) { sb.signInWithGoogleIdToken(idToken) }
+        social.loadMyProfile()
+        Unit
+    }
+
     suspend fun signIn(email: String, password: String): Outcome<Unit> = outcomeOf {
         if (!EmailRules.isValid(email)) throw KazeException(KazeError.Validation("Enter a valid email address."))
         if (password.isEmpty()) throw KazeException(KazeError.Validation("Enter your password."))

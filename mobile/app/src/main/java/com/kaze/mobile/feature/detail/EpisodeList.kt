@@ -83,15 +83,23 @@ class EpisodeMarks @Inject constructor(
     }
 }
 
-/** Episodios que ya se pueden ver: los anunciados, o hasta el último emitido si la serie sigue en emisión. */
+/** Episodios que ya se pueden ver: los anunciados, o hasta el último emitido si la serie sigue en emisión.
+ * Nunca excede el total conocido de AniList para evitar episodios fantasma. */
 fun AnimeDetail.availableEpisodes(): Int? {
     val a = anime
-    return a.nextEpisode?.minus(1) ?: a.episodes
+    val next = a.nextEpisode?.minus(1)
+    val total = a.episodes
+    return when {
+        next != null && total != null -> minOf(total, next)
+        next != null -> next
+        else -> total
+    }
 }
 
 /**
  * Títulos y miniaturas oficiales de AniList. Algunas fichas traen la lista de otra serie
  * (AniList mezcla datos): esas se descartan para no mostrar títulos equivocados.
+ * Los episodios con número mayor al total conocido se descartan (filas fantasma).
  */
 fun AnimeDetail.officialEpisodes(): Map<Int, StreamingEpisode> {
     val first = streamingEpisodes.firstOrNull()?.title?.lowercase().orEmpty()
@@ -100,7 +108,11 @@ fun AnimeDetail.officialEpisodes(): Map<Int, StreamingEpisode> {
         "i will make you invite", "battle without a quirk", "the result of the battle",
     ).any { it in first }
     if (contaminated) return emptyMap()
-    return streamingEpisodes.mapNotNull { e -> e.number?.let { it to e } }.toMap()
+    val total = anime.episodes
+    return streamingEpisodes
+        .mapNotNull { e -> e.number?.let { it to e } }
+        .filter { (num, _) -> total == null || num <= total }
+        .toMap()
 }
 
 /** "Episode 3 - El despertar" → "El despertar". */

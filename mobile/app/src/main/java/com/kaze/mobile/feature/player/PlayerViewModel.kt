@@ -35,6 +35,8 @@ import com.kaze.mobile.data.playback.DownloadRepository
 import com.kaze.mobile.domain.playback.MediaProvider
 import com.kaze.mobile.domain.playback.PlaybackSource
 import com.kaze.mobile.domain.playback.PlaybackEntitlement
+import com.kaze.mobile.feature.social.DiscordRichPresence
+import com.kaze.mobile.feature.social.DiscordRichPresenceImpl
 import com.kaze.mobile.domain.playback.SkipKind
 import com.kaze.mobile.domain.playback.SkipLogic
 import com.kaze.mobile.domain.playback.SkipMarker
@@ -116,6 +118,8 @@ class PlayerViewModel @Inject constructor(
     private val umami: com.kaze.mobile.core.analytics.KazeAnalytics,
     @ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
+
+    private val discordPresence: DiscordRichPresence by lazy { DiscordRichPresenceImpl.getOrCreate(appScope).also { it.init(appScope) } }
 
     private val trackSelector = DefaultTrackSelector(context)
     val player: ExoPlayer = ExoPlayer.Builder(context)
@@ -253,7 +257,7 @@ class PlayerViewModel @Inject constructor(
                 return@launch
             }
             when (val r = provider.resolve(request.animeId, request.episode, request.title, preferredAudio = audio)) {
-                is Outcome.Failure -> _ui.update { it.copy(error = r.error.userMessage, buffering = false) }
+                is Outcome.Failure -> { _ui.update { it.copy(error = r.error.userMessage, buffering = false) }; discordPresence.clearPresence() }
                 is Outcome.Success -> {
                     val src = r.value
                     val item = MediaItem.Builder()
@@ -282,6 +286,7 @@ class PlayerViewModel @Inject constructor(
                     player.prepare()
                     player.playWhenReady = true
                     _ui.update { it.copy(source = src, resumedFromMs = resume, speed = p.playbackSpeed, isDubbedAvailable = src.isDubbedAvailable, currentAudioOption = audio) }
+                    discordPresence.updatePresence(request.title, request.episode, player.currentPosition)
                     startTicker()
                 }
             }
@@ -517,6 +522,7 @@ class PlayerViewModel @Inject constructor(
         saveProgress(force = true)
         tickJob?.cancel()
         countdownJob?.cancel()
+        discordPresence.clearPresence()
         player.removeListener(listener)
         session.release()
         player.release()

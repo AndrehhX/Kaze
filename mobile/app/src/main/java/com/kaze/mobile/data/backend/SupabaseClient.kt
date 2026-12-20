@@ -122,6 +122,13 @@ class SupabaseClient internal constructor(
         saveSession(json.decodeFromString(Session.serializer(), res))
     }
 
+    /** Canjea un ID Token de Google (Credential Manager) por una sesión de Supabase. */
+    suspend fun signInWithGoogleIdToken(idToken: String) {
+        requireConfigured()
+        val res = authCall("token?grant_type=id_token", """{"provider":"google","id_token":${q(idToken)}}""")
+        saveSession(json.decodeFromString(Session.serializer(), res))
+    }
+
     fun googleSignInUrl(): String {
         requireConfigured()
         val (verifier, challenge) = newPkce()

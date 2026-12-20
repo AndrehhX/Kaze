@@ -9,8 +9,8 @@ const oruneiChannelId = "1573415038587240468"; // #orunei-updates (Canal exclusi
 const embedPayload = {
   embeds: [
     {
-      title: "📱 ¡NUEVA ACTUALIZACIÓN DISPONIBLE: KAZE MOBILE v0.3.0! 🚀",
-      description: "¡Ya está lista la nueva versión **0.3.0** de la aplicación oficial de **KAZE / Orunei** para Android!\n\nEsta versión trae sincronización total con el ecosistema de la web, mejoras críticas en el reproductor y funciones que la comunidad estaba pidiendo.",
+      title: "📱 ¡NUEVA ACTUALIZACIÓN DISPONIBLE: KAZE MOBILE v0.6.0! 🚀",
+      description: "¡Ya está lista la nueva versión **0.6.0** de la aplicación oficial de **KAZE / Orunei** para Android!\n\nEsta versión trae sincronización total con el ecosistema de la web, mejoras críticas en el reproductor y funciones que la comunidad estaba pidiendo.",
       color: 0x9b59b6, // Morado neón estético
       fields: [
         {
@@ -45,7 +45,7 @@ const embedPayload = {
         },
         {
           name: "📥 ¿Cómo Descargar o Actualizar?",
-          value: "Descarga la APK directamente desde el enlace oficial e instálala encima de tu versión actual (no pierdes tu configuración ni historial):\n\n👉 **[Descargar KAZE Mobile v0.3.0 (APK)](https://www.orunei.sbs/kaze.apk?v=3)**\n🌐 **[Visitar Web Oficial: orunei.sbs](https://www.orunei.sbs)**",
+          value: "Descarga la APK directamente desde el enlace oficial e instálala encima de tu versión actual (no pierdes tu configuración ni historial):\n\n👉 **[Descargar KAZE Mobile v0.6.0 (APK)](https://www.orunei.sbs/kaze.apk?v=17)**\n🌐 **[Visitar Web Oficial: orunei.sbs](https://www.orunei.sbs)**",
           inline: false
         }
       ],
@@ -53,7 +53,7 @@ const embedPayload = {
         url: "https://www.orunei.sbs/og.png"
       },
       footer: {
-        text: "KAZE Mobile v0.3.0 (Build 3) • Orunei Ecosystem 🍿"
+        text: "KAZE Mobile v0.6.0 (Build 17) • Orunei Ecosystem 🍿"
       },
       timestamp: new Date().toISOString()
     }

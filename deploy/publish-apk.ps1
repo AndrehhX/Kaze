@@ -11,6 +11,7 @@ param(
     [string]$Server = "vps",
     # PanBot vive ahora en Azure (deploy/panbot/azure): se le deja el app-version.json
     # en local porque Cloudflare le reta la petición a la web. Alias en ~/.ssh/config.
+    # (Ruta: deploy\panbot\azure\)
     [string]$PanbotServer = "panbot-azure",
     [string]$Notes = "",
     [switch]$Build,

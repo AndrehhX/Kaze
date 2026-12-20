@@ -1,7 +1,15 @@
 package com.kaze.mobile.feature.auth
 
+import android.app.Activity
 import android.content.Intent
 import android.net.Uri
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialException
+import com.google.android.libraries.identity.googleid.GetGoogleIdOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import com.google.android.libraries.identity.googleid.GoogleIdTokenParsingException
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -65,6 +73,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.kaze.mobile.R
 import com.kaze.mobile.core.common.Outcome
+import com.kaze.mobile.core.common.outcomeOf
 import com.kaze.mobile.core.designsystem.components.KazeButton
 import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeCard
@@ -87,6 +96,19 @@ import javax.inject.Inject
 
 data class FormState(val busy: Boolean = false, val error: String? = null, val info: String? = null, val done: Boolean = false)
 
+/**
+ * Client ID web de Google: es la audiencia que Supabase verifica del ID Token.
+ * Debe estar en Supabase -> Authentication -> Providers -> Google -> Client IDs.
+ */
+const val GOOGLE_SERVER_CLIENT_ID = "557324113734-bl8rpptkarrjdg6vd553h27i2dqc4lbb.apps.googleusercontent.com"
+
+/**
+ * Client ID de Android (OAuth Client de tipo Android, paquete com.kaze.mobile + SHA-1).
+ * No se pasa al SDK: Google Play Services verifica la app con él. Debe vivir en el
+ * MISMO proyecto de Google Cloud que GOOGLE_SERVER_CLIENT_ID, o el login falla con error 10.
+ */
+const val GOOGLE_ANDROID_CLIENT_ID = "246804411974-ghek9rbiih623a3km6gtm59nt5pb2cl1.apps.googleusercontent.com"
+
 @HiltViewModel
 class AuthViewModel @Inject constructor(
     private val auth: AuthRepository,
@@ -106,8 +128,35 @@ class AuthViewModel @Inject constructor(
     }
 
     fun signIn(email: String, password: String) = run({ auth.signIn(email, password) }) { FormState(done = true) }
-    fun googleSignIn(openBrowser: (String) -> Boolean) = viewModelScope.launch {
+    /** Login con Google: intenta Credential Manager nativo primero; si falla, usa el navegador. */
+    fun googleSignIn(activity: Activity?, openBrowser: (String) -> Boolean) = viewModelScope.launch {
         _form.value = FormState(busy = true)
+        // 1. Credential Manager nativo (ID Token de Google)
+        if (activity != null) {
+            try {
+                val googleOption = GetGoogleIdOption.Builder()
+                    .setServerClientId(GOOGLE_SERVER_CLIENT_ID)
+                    .setFilterByAuthorizedAccounts(false)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val request = GetCredentialRequest.Builder().addCredentialOption(googleOption).build()
+                val response = CredentialManager.create(activity).getCredential(activity, request)
+                val credential = response.credential
+                if (credential is CustomCredential && credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    val idToken = GoogleIdTokenCredential.createFrom(credential.data).idToken
+                    val result = outcomeOf { auth.googleSignInWithIdToken(idToken) }
+                    when (result) {
+                        is Outcome.Success -> { _form.value = FormState(done = true); return@launch }
+                        is Outcome.Failure -> { _form.value = FormState(error = result.error.userMessage); return@launch }
+                    }
+                }
+            } catch (e: GetCredentialException) {
+                // Sin Google Play Services, cancelado o sin cuentas: se intenta el navegador.
+            } catch (e: GoogleIdTokenParsingException) {
+                // Respuesta inesperada de Google: se intenta el navegador.
+            }
+        }
+        // 2. Fallback a navegador (flujo PKCE existente)
         _form.value = when (val result = auth.googleSignInUrl()) {
             is Outcome.Success -> if (openBrowser(result.value)) FormState()
                 else FormState(error = "No se pudo abrir el navegador. Vuelve a intentar con Google.")
@@ -205,7 +254,9 @@ fun LoginScreen(onBack: () -> Unit, onRegister: () -> Unit, onForgot: () -> Unit
             if (!vm.isConfigured) BackendNotConfiguredCard()
             Column(Modifier.fillMaxWidth().staggeredReveal(1), verticalArrangement = Arrangement.spacedBy(16.dp)) {
                 GoogleAccessButton(enabled = vm.isConfigured && !form.busy) {
-                    vm.googleSignIn { url -> runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess }
+                    vm.googleSignIn(context as? Activity) { url ->
+                        runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }.isSuccess
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                     HorizontalDivider(Modifier.weight(1f), color = colors.outline)
