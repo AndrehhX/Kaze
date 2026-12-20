@@ -31,6 +31,14 @@ private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
 @Serializable
 private data class IdRow(val id: String)
 
+/** Cuenta externa vinculada (AniList, Discord…) tal como la guarda la web. */
+@Serializable
+data class ConnectedAccount(
+    val provider: String,
+    @kotlinx.serialization.SerialName("external_username") val username: String? = null,
+    @kotlinx.serialization.SerialName("external_avatar_url") val avatarUrl: String? = null,
+)
+
 /**
  * Datos sociales en Supabase, en las MISMAS tablas que usa KAZE Web (esquema en
  * crunchy/supabase/migrations). Lo que se publica aquí aparece en la web y al revés.
@@ -46,12 +54,26 @@ class SocialRepository @Inject constructor(private val sb: SupabaseClient) {
     val myProfile: Flow<Profile?> = _myProfile.asStateFlow()
 
     private val profileSer = ListSerializer(Profile.serializer())
+    private val connectedSer = ListSerializer(ConnectedAccount.serializer())
     private val lenient = Json { ignoreUnknownKeys = true }
 
     // ------------------------------------------------------------ profiles
     suspend fun loadMyProfile(): Outcome<Profile> = outcomeOf {
         sb.select("profiles", "id=eq.$me&select=*", profileSer).firstOrNull()?.also { _myProfile.value = it }
             ?: throw KazeException(KazeError.NotFound("Tu perfil"))
+    }
+
+    /**
+     * Cuentas externas (AniList, Discord…) vinculadas desde la web: la misma tabla
+     * `connected_accounts` que usa orunei.sbs en Ajustes → Integraciones. RLS deja
+     * leer solo las filas propias.
+     */
+    suspend fun connectedAccounts(): Outcome<List<ConnectedAccount>> = outcomeOf {
+        sb.select(
+            "connected_accounts",
+            "user_id=eq.$me&select=provider,external_username,external_avatar_url",
+            connectedSer,
+        )
     }
 
     suspend fun profile(id: String): Outcome<Profile> = outcomeOf {

@@ -47,6 +47,10 @@ interface LibraryDao {
     @Query("DELETE FROM library_entry WHERE animeId IN (:ids)")
     suspend fun delete(ids: List<Int>)
 
+    /** Al cambiar de cuenta: nada de la anterior debe sobrevivir. */
+    @Query("DELETE FROM library_entry")
+    suspend fun clearAll()
+
     @Query("SELECT * FROM library_entry WHERE dirty = 1")
     suspend fun dirtyEntries(): List<LibraryEntryEntity>
 
@@ -115,6 +119,19 @@ interface CollectionDao {
         deleteItemsOf(id)
         deleteCollection(id)
     }
+
+    @Query("DELETE FROM collection_item")
+    suspend fun clearAllItems()
+
+    @Query("DELETE FROM collection")
+    suspend fun clearAllCollections()
+
+    /** Al cambiar de cuenta: nada de la anterior debe sobrevivir. */
+    @Transaction
+    suspend fun clearAll() {
+        clearAllItems()
+        clearAllCollections()
+    }
 }
 
 @Dao
@@ -158,6 +175,10 @@ interface PlaybackDao {
     /** Filas cambiadas desde [since] (ms): lo que falta subir a la nube. */
     @Query("SELECT * FROM playback_progress WHERE updatedAt > :since ORDER BY updatedAt ASC LIMIT 200")
     suspend fun updatedSince(since: Long): List<PlaybackProgressEntity>
+
+    /** Al cambiar de cuenta: nada de la anterior debe sobrevivir. */
+    @Query("DELETE FROM playback_progress")
+    suspend fun clearAll()
 }
 
 @Dao
@@ -176,4 +197,11 @@ interface ActivityDao {
 
     @Insert(onConflict = OnConflictStrategy.IGNORE)
     suspend fun unlock(a: AchievementEntity): Long
+
+    /** Al cambiar de cuenta: nada de la anterior debe sobrevivir. */
+    @Query("DELETE FROM activity_event")
+    suspend fun clearAll()
+
+    @Query("DELETE FROM achievement")
+    suspend fun clearAchievements()
 }

@@ -76,6 +76,7 @@ class MainActivity : ComponentActivity() {
     @Inject lateinit var auth: AuthRepository
     @Inject lateinit var realtime: RealtimeClient
     @Inject lateinit var analytics: com.kaze.mobile.core.analytics.KazeAnalytics
+    @Inject lateinit var sessionCleaner: com.kaze.mobile.data.backend.SessionCleaner
 
     @OptIn(ExperimentalMaterial3WindowSizeClassApi::class)
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -92,6 +93,16 @@ class MainActivity : ComponentActivity() {
         }
         if (savedInstanceState == null) deepLinks.handleAuthCallback(intent)
         observeNotifications()
+        // Al cerrar sesión o entrar con otra cuenta, los datos de la anterior no deben quedar.
+        lifecycleScope.launch {
+            auth.state.collectLatest { state ->
+                when (state) {
+                    is AuthState.SignedIn -> sessionCleaner.onSignedIn(state.user.id)
+                    AuthState.SignedOut -> sessionCleaner.onSignedOut()
+                    AuthState.NotConfigured -> {}
+                }
+            }
+        }
 
         setContent {
             val prefs by appVm.prefs.collectAsStateWithLifecycle()

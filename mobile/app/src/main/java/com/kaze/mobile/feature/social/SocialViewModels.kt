@@ -340,6 +340,7 @@ class EditProfileViewModel @Inject constructor(private val social: SocialReposit
 class ConnectedAccountsViewModel @Inject constructor(
     private val anilistAuth: AniListAuthRepository,
     private val cloud: CloudLibraryRepository,
+    private val social: com.kaze.mobile.data.backend.SocialRepository,
     auth: AuthRepository,
 ) : ViewModel() {
     val account = anilistAuth.account
@@ -351,6 +352,15 @@ class ConnectedAccountsViewModel @Inject constructor(
     val choices = MutableStateFlow<Map<Int, ConflictChoice>>(emptyMap())
     val result = MutableStateFlow<String?>(null)
     val busy = MutableStateFlow(false)
+
+    /** Cuentas vinculadas desde la web (orunei.sbs → Ajustes → Integraciones). */
+    val webAccounts = MutableStateFlow<List<com.kaze.mobile.data.backend.ConnectedAccount>?>(null)
+    fun refreshWebAccounts() = viewModelScope.launch {
+        webAccounts.value = when (val r = social.connectedAccounts()) {
+            is Outcome.Success -> r.value
+            is Outcome.Failure -> emptyList()
+        }
+    }
 
     fun connect(context: Context) = anilistAuth.startAuthorization(context)
     fun disconnect() { anilistAuth.disconnect(); preview.value = null }

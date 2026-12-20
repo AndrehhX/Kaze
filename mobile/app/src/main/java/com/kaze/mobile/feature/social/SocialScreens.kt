@@ -1,6 +1,8 @@
 package com.kaze.mobile.feature.social
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -485,14 +487,39 @@ fun ConnectedAccountsScreen(onBack: () -> Unit, vm: ConnectedAccountsViewModel =
     val result by vm.result.collectAsStateWithLifecycle()
     val busy by vm.busy.collectAsStateWithLifecycle()
     val auth by vm.authState.collectAsStateWithLifecycle()
+    val webAccounts by vm.webAccounts.collectAsStateWithLifecycle()
     val context: Context = LocalContext.current
     val snackbar = remember { SnackbarHostState() }
     LaunchedEffect(Unit) { vm.events.collect { snackbar.showSnackbar(it) } }
+    LaunchedEffect(Unit) { vm.refreshWebAccounts() }
     val c = Kaze.colors
     Box(Modifier.fillMaxSize()) {
         Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
             KazeTopBar("Cuentas conectadas", onBack)
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                // Las MISMAS cuentas que vinculaste en la web: se leen de connected_accounts.
+                KazeCard(Modifier.fillMaxWidth()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Cuentas de tu perfil Orunei", style = Kaze.type.title, color = c.text)
+                        Text("Las que vinculaste en orunei.sbs → Ajustes → Integraciones.", style = Kaze.type.bodySmall, color = c.textMuted)
+                        listOf("anilist" to "AniList", "discord" to "Discord").forEach { (key, label) ->
+                            val acc = webAccounts?.firstOrNull { it.provider == key }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Box(Modifier.size(28.dp).clip(CircleShape)) { AnimeImage(acc?.avatarUrl, null, Modifier.fillMaxSize()) }
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (acc != null) "$label · ${acc.username ?: "vinculada"}" else "$label · sin vincular",
+                                    style = Kaze.type.body,
+                                    color = if (acc != null) c.text else c.textMuted,
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+                        }
+                        KazeButton("Abrir Integraciones en la web", {
+                            runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.orunei.sbs/settings/integrations"))) }
+                        }, kind = KazeButtonKind.Secondary)
+                    }
+                }
                 KazeCard(Modifier.fillMaxWidth()) {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text("AniList", style = Kaze.type.title, color = c.text)
