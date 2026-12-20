@@ -99,7 +99,7 @@ class DiscordRichPresenceImpl private constructor(
     override fun updatePresence(animeTitle: String, episode: Int, positionMs: Long) {
         scope.launch(Dispatchers.Default) {
             val activity = JSONObject()
-                .put("type", 0) // 0 = jugando
+                .put("type", 3) // 3 = viendo (Watching): "Viendo KAZE"; Mochy usa 2 (Listening) por ser música
                 .put("details", "Viendo ${animeTitle.take(100)}".take(128))
                 .put("state", "EP $episode · KAZE".take(128))
                 .put("timestamps", JSONObject().put("start", System.currentTimeMillis() - positionMs))
