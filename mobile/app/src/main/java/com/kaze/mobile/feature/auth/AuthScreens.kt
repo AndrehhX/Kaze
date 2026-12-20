@@ -99,15 +99,10 @@ data class FormState(val busy: Boolean = false, val error: String? = null, val i
 /**
  * Client ID web de Google: es la audiencia que Supabase verifica del ID Token.
  * Debe estar en Supabase -> Authentication -> Providers -> Google -> Client IDs.
+ * El cliente Android (paquete com.kaze.mobile + SHA-1) debe vivir en el MISMO
+ * proyecto de Google Cloud que este Client ID, o el login falla con error 10.
  */
-const val GOOGLE_SERVER_CLIENT_ID = "557324113734-bl8rpptkarrjdg6vd553h27i2dqc4lbb.apps.googleusercontent.com"
-
-/**
- * Client ID de Android (OAuth Client de tipo Android, paquete com.kaze.mobile + SHA-1).
- * No se pasa al SDK: Google Play Services verifica la app con él. Debe vivir en el
- * MISMO proyecto de Google Cloud que GOOGLE_SERVER_CLIENT_ID, o el login falla con error 10.
- */
-const val GOOGLE_ANDROID_CLIENT_ID = "246804411974-ghek9rbiih623a3km6gtm59nt5pb2cl1.apps.googleusercontent.com"
+const val GOOGLE_SERVER_CLIENT_ID = "557324113734-bt8rpptkarrjdg6vd553h27i2dqc4lbb.apps.googleusercontent.com"
 
 @HiltViewModel
 class AuthViewModel @Inject constructor(
