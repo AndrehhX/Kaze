@@ -98,11 +98,11 @@ data class FormState(val busy: Boolean = false, val error: String? = null, val i
 
 /**
  * Client ID web de Google: es la audiencia que Supabase verifica del ID Token.
- * Debe estar en Supabase -> Authentication -> Providers -> Google -> Client IDs.
- * El cliente Android (paquete com.kaze.mobile + SHA-1) debe vivir en el MISMO
- * proyecto de Google Cloud que este Client ID, o el login falla con error 10.
+ * Este ID ("KAZE Web nativo") vive en el MISMO proyecto de Google Cloud que el
+ * cliente Android "KAZE Android" (paquete com.kaze.mobile + SHA-1), requisito de
+ * Credential Manager. Supabase lo tiene en Authentication -> Providers -> Google -> Client IDs.
  */
-const val GOOGLE_SERVER_CLIENT_ID = "557324113734-bt8rpptkarrjdg6vd553h27i2dqc4lbb.apps.googleusercontent.com"
+const val GOOGLE_SERVER_CLIENT_ID = "246804411974-ghek9rbiih623a3km6gtm59nt5pb2cl1.apps.googleusercontent.com"
 
 @HiltViewModel
 class AuthViewModel @Inject constructor(
