@@ -205,7 +205,7 @@ export function CommandPalette() {
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                       placeholder="Busca anime, salta a cualquier sitio, cambia la atmósfera…"
-                      className="h-14 w-full bg-transparent text-base outline-none placeholder:text-muted"
+                      className="h-14 w-full bg-transparent text-base outline-none placeholder:text-muted focus-visible:shadow-none"
                       role="combobox"
                       aria-expanded="true"
                       aria-controls="kaze-palette-list"

@@ -4,7 +4,11 @@ export type ThemeId = (typeof THEME_IDS)[number];
 export const DEFAULT_THEME: ThemeId = "midnight";
 export const THEME_STORAGE_KEY = "kaze:theme";
 
-/** El tema navideño existe todo el año, pero solo se ofrece por defecto en diciembre. */
+/**
+ * El tema navideño existe todo el año, pero solo se ofrece por defecto en diciembre.
+ * En el arranque se aplica una vez por temporada a todos (clave `kaze:season`), así que
+ * quien lo cambie después conserva su elección hasta el diciembre siguiente.
+ */
 export function isHolidaySeason(date = new Date()): boolean {
   return date.getMonth() === 11;
 }
@@ -136,4 +140,4 @@ export function isThemeId(value: unknown): value is ThemeId {
  * Runs before first paint (inlined in <head>) so the page never flashes the wrong theme.
  * Kept dependency-free and tiny on purpose.
  */
-export const themeBootScript = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var t=localStorage.getItem(k);var ok=${JSON.stringify(THEME_IDS)};var dec=new Date().getMonth()===11;if(t==="navidad"&&!dec)t="midnight";if(ok.indexOf(t)<0)t=dec?"navidad":${JSON.stringify(DEFAULT_THEME)};var d=document.documentElement;d.dataset.theme=t;d.style.colorScheme=(t==="sakura"||t==="zen")?"light":"dark";var m=localStorage.getItem("kaze:motion");if(m==="reduce"||m==="full")d.dataset.motion=m;}catch(e){}})();`;
+export const themeBootScript = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var t=localStorage.getItem(k);var ok=${JSON.stringify(THEME_IDS)};var d0=new Date();var dec=d0.getMonth()===11;var season=d0.getFullYear()+"-12";if(dec&&localStorage.getItem("kaze:season")!==season){t="navidad";localStorage.setItem("kaze:season",season);}if(t==="navidad"&&!dec)t="midnight";if(ok.indexOf(t)<0)t=dec?"navidad":${JSON.stringify(DEFAULT_THEME)};var d=document.documentElement;d.dataset.theme=t;d.style.colorScheme=(t==="sakura"||t==="zen")?"light":"dark";var m=localStorage.getItem("kaze:motion");if(m==="reduce"||m==="full")d.dataset.motion=m;}catch(e){}})();`;
