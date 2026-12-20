@@ -119,7 +119,7 @@ class PlayerViewModel @Inject constructor(
     @ApplicationScope private val appScope: CoroutineScope,
 ) : ViewModel() {
 
-    private val discordPresence: DiscordRichPresence by lazy { DiscordRichPresenceImpl.getOrCreate(appScope).also { it.init(appScope) } }
+    private val discordPresence: DiscordRichPresence by lazy { DiscordRichPresenceImpl.getOrCreate(appScope, context) }
 
     private val trackSelector = DefaultTrackSelector(context)
     val player: ExoPlayer = ExoPlayer.Builder(context)

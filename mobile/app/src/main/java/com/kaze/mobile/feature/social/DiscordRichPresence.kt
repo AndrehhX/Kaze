@@ -1,79 +1,143 @@
 package com.kaze.mobile.feature.social
 
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.os.Process
+import android.util.Log
+import com.discord.socialsdk.rpc.IDiscordRpcCallback
+import com.discord.socialsdk.rpc.IDiscordRpcConnection
+import com.discord.socialsdk.rpc.IDiscordRpcService
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.UUID
 
 /**
  * Rich Presence de Discord para KAZE Mobile.
  *
  * Muestra "Viendo KAZE · <anime> · EP <episodio>" en el perfil de Discord del usuario,
- * igual que hace Mochy Music con el Discord Social SDK para Android.
+ * igual que hace Mochy Music, hablando directamente con el servicio RPC que publica
+ * la app de Discord para Android (AIDL `com.discord.socialsdk.rpc.IDiscordRpcService`
+ * + frames JSON del protocolo RPC clásico).
  *
- * ESTADO: Implementación lista para integrar el SDK.
- * 
- * Para activar realmente:
- * 1. Agregar la coordenada de Maven del Discord Social SDK en mobile/gradle/libs.versions.toml
- *    (descomentar la línea de discord-social-sdk) y en build.gradle.kts.
- * 2. Agregar la dependencia correspondiente en build.gradle.kts.
- * 3. Implementar [DiscordRichPresenceImpl.init] con la inicialización del SDK.
- * 4. Vincular la cuenta de Discord desde la app (OAuth de Discord).
+ * Es best-effort: si Discord no está instalado o el servicio no responde, no pasa nada.
  */
 interface DiscordRichPresence {
-    fun init(scope: CoroutineScope)
-    fun updatePresence(animeTitle: String, episode: Int, progressSeconds: Long)
+    fun updatePresence(animeTitle: String, episode: Int, positionMs: Long)
     fun clearPresence()
 }
 
-/**
- * Implementación por defecto: no-op hasta que se integre el SDK real.
- * Reemplazar por una implementación que use com.discord:social-sdk cuando esté disponible.
- */
-class DiscordRichPresenceImpl private constructor(private val scope: CoroutineScope) : DiscordRichPresence {
-    override fun init(scope: CoroutineScope) {
-        // TODO: Inicializar Discord Social SDK aquí.
-        // Ejemplo (pendiente de coordenada de Maven):
-        // DiscordSocialSDK.init(applicationContext, CLIENT_ID)
+class DiscordRichPresenceImpl private constructor(
+    private val scope: CoroutineScope,
+    private val context: Context,
+) : DiscordRichPresence {
+
+    private val pid = Process.myPid().toLong()
+
+    @Volatile private var service: IDiscordRpcService? = null
+    @Volatile private var connection: IDiscordRpcConnection? = null
+    @Volatile private var binding = false
+    private var bound = false
+    private var lastFrame: String? = null
+
+    private val callback = object : IDiscordRpcCallback.Stub() {
+        override fun onFrame(frame: String) {
+            // Respuestas del handshake (READY/PONG): no hay nada que contestar.
+        }
+
+        override fun onClose(code: Int, message: String) {
+            Log.d(TAG, "Discord cerró la conexión RPC: $code $message")
+            connection = null
+        }
     }
 
-    override fun updatePresence(animeTitle: String, episode: Int, progressSeconds: Long) {
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                // TODO: Llamar al SDK para establecer Rich Presence.
-                // Ejemplo (pendiente de coordenada de Maven):
-                // DiscordSocialSDK.updatePresence(
-                //     details = "Viendo KAZE · $animeTitle",
-                //     state = "EP $episode · ${formatTime(progressSeconds)}",
-                // )
-            }
+    private val serviceConnection = object : ServiceConnection {
+        override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
+            val svc = IDiscordRpcService.Stub.asInterface(binder) ?: return
+            service = svc
+            runCatching {
+                connection = svc.connect(pid, APP_ID, callback)
+                // Handshake del protocolo RPC clásico.
+                connection?.sendFrame("""{"v":1,"client_id":"$APP_ID"}""")
+            }.onFailure { Log.d(TAG, "No se pudo abrir la conexión RPC: ${it.message}") }
+        }
+
+        override fun onServiceDisconnected(name: ComponentName?) {
+            service = null
+            connection = null
+            bound = false
+        }
+    }
+
+    private fun ensureBound() {
+        if (bound || binding) return
+        binding = true
+        runCatching {
+            val intent = Intent(RPC_ACTION)
+            val target = context.packageManager.queryIntentServices(intent, 0).firstOrNull()
+            if (target == null) return // Discord no está instalado.
+            intent.setPackage(target.serviceInfo.packageName)
+            bound = context.bindService(intent, serviceConnection, Context.BIND_AUTO_CREATE)
+        }.onFailure { Log.d(TAG, "bindService falló: ${it.message}") }
+        binding = false
+    }
+
+    private fun send(json: JSONObject) {
+        val frame = json.toString()
+        if (frame == lastFrame) return
+        lastFrame = frame
+        ensureBound()
+        val conn = connection ?: return
+        runCatching { conn.sendFrame(frame) }
+            .onFailure { Log.d(TAG, "sendFrame falló: ${it.message}"); connection = null }
+    }
+
+    override fun updatePresence(animeTitle: String, episode: Int, positionMs: Long) {
+        scope.launch(Dispatchers.Default) {
+            val activity = JSONObject()
+                .put("type", 0) // 0 = jugando
+                .put("details", "Viendo ${animeTitle.take(100)}".take(128))
+                .put("state", "EP $episode · KAZE".take(128))
+                .put("timestamps", JSONObject().put("start", System.currentTimeMillis() - positionMs))
+            send(JSONObject()
+                .put("cmd", "SET_ACTIVITY")
+                .put("args", JSONObject().put("pid", pid).put("activity", activity))
+                .put("nonce", UUID.randomUUID().toString()))
         }
     }
 
     override fun clearPresence() {
-        scope.launch {
-            withContext(Dispatchers.IO) {
-                // TODO: Limpiar Rich Presence cuando el usuario deja de ver.
-            }
+        scope.launch(Dispatchers.Default) {
+            lastFrame = null
+            send(JSONObject()
+                .put("cmd", "SET_ACTIVITY")
+                .put("args", JSONObject().put("pid", pid).put("activity", JSONObject.NULL))
+                .put("nonce", UUID.randomUUID().toString()))
         }
+    }
+
+    fun release() {
+        runCatching { connection?.disconnect() }
+        if (bound) runCatching { context.unbindService(serviceConnection) }
+        bound = false
+        connection = null
+        service = null
     }
 
     companion object {
+        private const val TAG = "KazeDiscordPresence"
+        private const val APP_ID = "1583932743056752693" // Aplicación KAZE en el portal de Discord
+        private const val RPC_ACTION = "com.discord.socialsdk.rpc.IDiscordRpcService"
+
         @Volatile private var instance: DiscordRichPresenceImpl? = null
 
-        fun getOrCreate(scope: CoroutineScope): DiscordRichPresence {
-            return instance ?: synchronized(this) {
-                instance ?: DiscordRichPresenceImpl(scope).also { instance = it }
+        fun getOrCreate(scope: CoroutineScope, context: Context): DiscordRichPresenceImpl =
+            instance ?: synchronized(this) {
+                instance ?: DiscordRichPresenceImpl(scope, context).also { instance = it }
             }
-        }
     }
-}
-
-/**
- * Formatea segundos en mm:ss para mostrar en la presencia.
- */
-private fun formatTime(seconds: Long): String {
-    val min = seconds / 60
-    val sec = seconds % 60
-    return "%02d:%02d".format(min, sec)
 }
