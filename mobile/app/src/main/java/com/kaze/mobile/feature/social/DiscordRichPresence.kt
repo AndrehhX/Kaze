@@ -102,9 +102,12 @@ class DiscordRichPresenceImpl private constructor(
                 .put("type", 3) // 3 = viendo (Watching): "Viendo KAZE"; Mochy usa 2 (Listening) por ser música
                 .put("details", "Viendo ${animeTitle.take(100)}".take(128))
                 .put("state", "EP $episode · KAZE".take(128))
-                // Imagen fija de la app (asset "kaze" subido al portal). Discord no permite
+                // Imágenes fijas de la app (assets subidos al portal). Discord no permite
                 // imágenes dinámicas por anime en Rich Presence: solo assets pre-registrados.
-                .put("assets", JSONObject().put("large_image", "kaze").put("large_text", "KAZE · orunei.sbs"))
+                // Grande: chibi de KAZE ("watching"); pequeña: logo ("kaze").
+                .put("assets", JSONObject()
+                    .put("large_image", "watching").put("large_text", "KAZE")
+                    .put("small_image", "kaze").put("small_text", "orunei.sbs"))
                 .put("timestamps", JSONObject().put("start", System.currentTimeMillis() - positionMs))
             send(JSONObject()
                 .put("cmd", "SET_ACTIVITY")
