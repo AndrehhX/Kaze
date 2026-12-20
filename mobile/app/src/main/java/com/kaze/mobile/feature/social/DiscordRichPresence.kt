@@ -27,7 +27,7 @@ import java.util.UUID
  * Es best-effort: si Discord no está instalado o el servicio no responde, no pasa nada.
  */
 interface DiscordRichPresence {
-    fun updatePresence(animeTitle: String, episode: Int, positionMs: Long)
+    fun updatePresence(animeTitle: String, episode: Int, positionMs: Long, coverUrl: String?)
     fun clearPresence()
 }
 
@@ -96,18 +96,25 @@ class DiscordRichPresenceImpl private constructor(
             .onFailure { Log.d(TAG, "sendFrame falló: ${it.message}"); connection = null }
     }
 
-    override fun updatePresence(animeTitle: String, episode: Int, positionMs: Long) {
+    override fun updatePresence(animeTitle: String, episode: Int, positionMs: Long, coverUrl: String?) {
         scope.launch(Dispatchers.Default) {
+            val assets = JSONObject()
+            if (!coverUrl.isNullOrBlank() && coverUrl.startsWith("https://")) {
+                // Discord acepta una URL externa y la proxya él mismo (la convierte en mp:).
+                assets.put("large_image", coverUrl.take(300))
+                    .put("large_text", animeTitle.take(128))
+                // Sin small_image a propósito: mezclar URL externa + clave registrada
+                // puede hacer que algunos clientes descarten la actividad entera.
+            } else {
+                // Respaldo: assets fijos subidos al portal (chibi grande, logo pequeño).
+                assets.put("large_image", "watching").put("large_text", "KAZE")
+                    .put("small_image", "kaze").put("small_text", "orunei.sbs")
+            }
             val activity = JSONObject()
                 .put("type", 3) // 3 = viendo (Watching): "Viendo KAZE"; Mochy usa 2 (Listening) por ser música
                 .put("details", "Viendo ${animeTitle.take(100)}".take(128))
                 .put("state", "EP $episode · KAZE".take(128))
-                // Imágenes fijas de la app (assets subidos al portal). Discord no permite
-                // imágenes dinámicas por anime en Rich Presence: solo assets pre-registrados.
-                // Grande: chibi de KAZE ("watching"); pequeña: logo ("kaze").
-                .put("assets", JSONObject()
-                    .put("large_image", "watching").put("large_text", "KAZE")
-                    .put("small_image", "kaze").put("small_text", "orunei.sbs"))
+                .put("assets", assets)
                 .put("timestamps", JSONObject().put("start", System.currentTimeMillis() - positionMs))
             send(JSONObject()
                 .put("cmd", "SET_ACTIVITY")

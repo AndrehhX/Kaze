@@ -286,7 +286,7 @@ class PlayerViewModel @Inject constructor(
                     player.prepare()
                     player.playWhenReady = true
                     _ui.update { it.copy(source = src, resumedFromMs = resume, speed = p.playbackSpeed, isDubbedAvailable = src.isDubbedAvailable, currentAudioOption = audio) }
-                    discordPresence.updatePresence(request.title, request.episode, player.currentPosition)
+                    discordPresence.updatePresence(request.title, request.episode, player.currentPosition, request.coverUrl)
                     startTicker()
                 }
             }
