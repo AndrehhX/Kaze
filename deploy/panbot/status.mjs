@@ -32,16 +32,20 @@ export const CHECKS = [
     actionUrl: SITE,
     dependsOn: [],
     validate: async (res) => {
-      if (!res.ok) return { ok: false, kind: res.status >= 500 ? "down" : "error", detail: `HTTP ${res.status}` };
+      if (!res.ok) return { ok: false, kind: res.status >= 500 ? "origin" : "error", detail: `HTTP ${res.status}` };
       const html = await res.text();
       if (!/orunei|kaze/i.test(html)) return { ok: false, kind: "error", detail: "respuesta HTML sin contenido esperado" };
       return { ok: true };
     },
     outage: {
-      title: "🔴 La web de Orunei no está disponible en este momento",
+      title: (kind) => kind === "origin"
+        ? "🟠 La portada de Orunei está devolviendo errores"
+        : "🔴 La web de Orunei no está disponible en este momento",
       accent: COLORS.red,
       kicker: "🚨 Estado de Orunei · Aviso automático",
-      summary: () => "Detectamos que **orunei.sbs** no está cargando correctamente ahora mismo.",
+      summary: (kind) => kind === "origin"
+        ? "La portada **orunei.sbs** está respondiendo con errores intermitentes ahora mismo (el resto del sitio suele seguir en línea y las páginas se ven por la caché de Cloudflare)."
+        : "Detectamos que **orunei.sbs** no está cargando correctamente ahora mismo.",
       affected: "• La portada, las fichas de anime y manga, el buscador y la reproducción desde la web.",
       working: "• Los anuncios y novedades siguen activos aquí en Discord mientras vuelve la página.",
       action: "• Nuestro sistema ya detectó la interrupción y estamos revisando el servidor para restablecerlo cuanto antes.",
@@ -306,7 +310,9 @@ export async function runChecks(st, sendPayload, probe = probeCheck, now = () =>
     const result = await probe(c);
     // Sin datos (p. ej. Cloudflare reta la IP del bot): ni fallo ni recuperación.
     if (result.unknown) {
+      // Sin datos no confirma caída: la racha de fallos se reinicia para no avisar de más.
       s.successes = 0;
+      s.fails = 0;
       if (!s.unknown) {
         s.unknown = true;
         log(`${c.key} sin datos: ${result.detail} (no se avisa)`);

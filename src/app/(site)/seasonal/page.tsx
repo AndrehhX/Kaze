@@ -28,7 +28,13 @@ async function getDefaultSeasonalData() {
 }
 
 export default async function SeasonalPage() {
-  const initial = await getDefaultSeasonalData();
+  // Si AniList satura, la vista arranca vacía (y puede reintentar al cambiar de temporada)
+  // en vez de tumbar la página con un 500.
+  const initial = await getDefaultSeasonalData().catch((err: Error) => {
+    console.error("[seasonal] AniList no respondió:", err?.message);
+    const current = seasonOf(new Date());
+    return { season: current.season, year: current.year, media: [], total: 0 };
+  });
   return (
     <Suspense
       fallback={

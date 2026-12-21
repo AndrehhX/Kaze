@@ -32,7 +32,22 @@ export default function HomePage() {
 }
 
 async function HomeContent() {
-  const d = await getHomeData();
+  // Si AniList satura (rate limit), se muestra una portada reducida en vez de un error 500.
+  const d = await getHomeData().catch((err: Error) => {
+    console.error("[home] AniList no respondió:", err?.message);
+    return null;
+  });
+  if (!d) {
+    return (
+      <>
+        <HeroSkeleton />
+        <ContinueWatching />
+        <LibraryNudge />
+        <WinterCalendar />
+        <CalendarHint />
+      </>
+    );
+  }
   const seen = new Set<number>();
   const hero = [...d.trending, ...d.season].filter((m) => m.bannerImage && !seen.has(m.id) && seen.add(m.id)).slice(0, 6);
   const seasonLabel = `${SEASONS.find((s) => s.value === d.seasonInfo.season)?.label} ${d.seasonInfo.year}`;
