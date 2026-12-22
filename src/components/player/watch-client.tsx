@@ -439,7 +439,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                           </option>
                         ))}
                       </select>
-                      {!availableSubtitleTracks.length && <span className="text-muted/70">· sin pistas (subtítulo incrustado en el video)</span>}
+                      {!availableSubtitleTracks.length && <span className="text-muted/70">· sin pistas disponibles</span>}
                     </div>
                   </div>
 
@@ -464,13 +464,19 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                             )}
                           >
                             <span>{option.id === "clean" ? "💾" : "📺"}</span>
-                            <span>{option.name}{option.verified === false ? "?" : ""}</span>
+                            <span>
+                              {option.name}
+                              {option.verified === false && <span className="opacity-60">†</span>}
+                            </span>
                             <span className="text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
                               {option.badge}
                             </span>
                           </button>
                         ))}
                       </div>
+                      {serverOptions.some((option) => option.verified === false) && (
+                        <span className="text-[0.6875rem] text-muted/70">† resolución anunciada, sin verificar</span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 text-[0.75rem] text-muted">
@@ -478,23 +484,10 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                       <span>
                         Activo:{" "}
                         <strong className="text-fg">
-                          {activeServerOption.name}{activeServerOption.verified === false ? "?" : ""} {activeServerOption.badge}
+                          {activeServerOption.name}
+                          {activeServerOption.verified === false && <span className="opacity-60">†</span>} {activeServerOption.badge}
                         </strong>
-                        {activeServerOption.verified === false && <span className="text-muted/70">(resolución sin verificar)</span>}
                       </span>
-                      {grant.audioLanguage && (
-                        <span className="rounded bg-line px-1.5 py-0.5 text-[0.6875rem] uppercase font-mono text-fg/80">
-                          {grant.audioLanguage === "ja"
-                            ? "Audio japonés"
-                            : grant.audioLanguage === "en"
-                              ? "Doblaje inglés"
-                              : grant.audioLanguage === "es-419"
-                                ? "Doblaje español (Latino)"
-                                : grant.audioLanguage === "es-ES"
-                                  ? "Doblaje español (Castellano)"
-                                  : "Audio original"}
-                        </span>
-                      )}
                       {/hardsub/i.test(grant.serverName ?? "") && (
                         <span
                           className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-amber-300"
