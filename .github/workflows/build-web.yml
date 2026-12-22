@@ -44,10 +44,12 @@ jobs:
           ENV_PROD: ${{ secrets.ENV_PRODUCTION_LOCAL }}
           UMAMI_HOST_URL: ${{ vars.NEXT_PUBLIC_UMAMI_HOST_URL }}
           UMAMI_WEBSITE_ID: ${{ vars.NEXT_PUBLIC_UMAMI_WEBSITE_ID }}
+          MAL_CLIENT_ID: ${{ vars.NEXT_PUBLIC_MAL_CLIENT_ID }}
         run: |
-          printf '%s\n' "$ENV_PROD" | grep -v '^NEXT_PUBLIC_UMAMI_' > .env.production.local || true
+          printf '%s\n' "$ENV_PROD" | grep -v '^NEXT_PUBLIC_UMAMI_' | grep -v '^NEXT_PUBLIC_MAL_CLIENT_ID=' > .env.production.local || true
           if [ -n "$UMAMI_HOST_URL" ]; then printf 'NEXT_PUBLIC_UMAMI_HOST_URL=%s\n' "$UMAMI_HOST_URL" >> .env.production.local; fi
           if [ -n "$UMAMI_WEBSITE_ID" ]; then printf 'NEXT_PUBLIC_UMAMI_WEBSITE_ID=%s\n' "$UMAMI_WEBSITE_ID" >> .env.production.local; fi
+          if [ -n "$MAL_CLIENT_ID" ]; then printf 'NEXT_PUBLIC_MAL_CLIENT_ID=%s\n' "$MAL_CLIENT_ID" >> .env.production.local; fi
       - run: npm ci
       - name: Compilar (reintento por rate limit de AniList)
         run: |
