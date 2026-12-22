@@ -9,7 +9,9 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { useLibrary } from "@/stores/library";
 import { useAuth } from "@/stores/auth";
-import { LIBRARY_STATUSES, statusMeta, type LibraryEntry, type LibraryStatus } from "@/lib/library/types";
+import { LIBRARY_STATUSES, snapshotFromMedia, statusMeta, type LibraryEntry, type LibraryStatus } from "@/lib/library/types";
+import { parseMalXml } from "@/lib/library/mal-xml";
+import type { MediaCard } from "@/lib/anilist/types";
 import { EmptyState, SafeImage, Skeleton } from "@/components/ui/primitives";
 import { ConfirmDialog } from "@/components/ui/dialog";
 import { cn, formatNumber } from "@/lib/utils";
@@ -112,16 +114,73 @@ export function LibraryView() {
     URL.revokeObjectURL(a.href);
     toast.success(`Exportadas ${all.length} entradas`);
   };
-  const importJson = async (file: File) => {
-    if (file.size > 5_000_000) return toast.error("El archivo es demasiado grande (máx. 5 MB)");
+  const importJson = async (raw: string) => {
     try {
-      const parsed = exportSchema.safeParse(JSON.parse(await file.text()));
+      const parsed = exportSchema.safeParse(JSON.parse(raw));
       if (!parsed.success) return toast.error("El archivo no es una exportación válida de KAZE", { description: parsed.error.issues[0]?.message });
       const n = importEntries(parsed.data.entries.map((e) => ({ ...e })));
       toast.success(`Se importaron ${n} título${n === 1 ? "" : "s"}`, { description: "Se mantuvieron las ediciones locales más recientes." });
     } catch {
       toast.error("No se pudo leer el archivo");
     }
+  };
+
+  /** Importa el XML de exportación de MyAnimeList (los IDs de MAL se traducen a AniList). */
+  const importMalXml = async (raw: string) => {
+    let parsed;
+    try {
+      parsed = parseMalXml(raw);
+    } catch {
+      return toast.error("No se pudo leer el XML");
+    }
+    if (!parsed.length) return toast.error("El XML no tiene entradas de anime reconocibles");
+    const ids = [...new Set(parsed.map((e) => e.malId))];
+    const media = new Map<number, MediaCard>();
+    let missing = 0;
+    // La ruta mapea 50 IDs por petición; si AniList se satura se importa lo ya traducido.
+    for (let i = 0; i < ids.length; i += 50) {
+      const res = await fetch(`/api/anilist/mal-map?ids=${ids.slice(i, i + 50).join(",")}`);
+      if (!res.ok) {
+        missing = ids.length - media.size;
+        break;
+      }
+      const body = (await res.json()) as { media: MediaCard[] };
+      for (const m of body.media) if (m.idMal) media.set(m.idMal, m);
+    }
+    const stamp = Date.now();
+    const local: LibraryEntry[] = [];
+    for (const e of parsed) {
+      const m = media.get(e.malId);
+      if (!m || m.isAdult) {
+        missing++;
+        continue;
+      }
+      local.push({
+        mediaId: m.id,
+        status: e.status,
+        progress: e.progress,
+        score: e.score,
+        notes: e.notes,
+        favorite: false,
+        startedAt: e.startedAt,
+        completedAt: e.completedAt,
+        repeat: e.repeat,
+        createdAt: stamp,
+        updatedAt: e.updatedAt,
+        media: snapshotFromMedia(m),
+      });
+    }
+    const n = importEntries(local);
+    toast.success(`Se importaron ${n} título${n === 1 ? "" : "s"} de MyAnimeList`, {
+      description: missing ? `${missing} no coincidieron con el catálogo (o AniList estaba saturado; reintenta en un minuto).` : "Se mantuvieron las ediciones locales más recientes.",
+    });
+  };
+
+  const importFile = async (file: File) => {
+    if (file.size > 5_000_000) return toast.error("El archivo es demasiado grande (máx. 5 MB)");
+    const raw = await file.text();
+    if (/^\s*</.test(raw)) return importMalXml(raw);
+    return importJson(raw);
   };
 
   const tabs: { value: Tab; label: string; jp: string }[] = [...LIBRARY_STATUSES.map((s) => ({ value: s.value, label: s.label, jp: s.jp })), { value: "FAVORITES", label: "Favoritos", jp: "推し" }];
@@ -250,7 +309,7 @@ export function LibraryView() {
         <button className="k-btn k-btn-ghost k-btn-sm" onClick={() => fileRef.current?.click()}>
           <Upload className="size-4" aria-hidden /> Importar
         </button>
-        <input ref={fileRef} type="file" accept="application/json,.json" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => e.target.files?.[0] && importJson(e.target.files[0]).finally(() => (e.target.value = ""))} />
+        <input ref={fileRef} type="file" accept="application/json,.json,text/xml,application/xml,.xml" className="sr-only" tabIndex={-1} aria-hidden onChange={(e) => e.target.files?.[0] && importFile(e.target.files[0]).finally(() => (e.target.value = ""))} />
       </div>
       <p className="mt-2 text-xs text-muted max-md:hidden">Consejo: arrastra un póster a una estantería superior para moverlo. La importación/sincronización con AniList está en Configuración → Integraciones.</p>
 
