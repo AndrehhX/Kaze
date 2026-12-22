@@ -19,7 +19,7 @@ export interface StreamResolutionOptions {
 export interface ResolvedStream {
   asset: MediaAsset;
   serverName: string;
-  audioLanguage: 'es-419' | 'es-ES' | 'ja';
+  audioLanguage: 'es-419' | 'es-ES' | 'ja' | 'en';
   quality: string;
   serverType?: 'fast' | 'clean';
   availableServers?: ServerOption[];

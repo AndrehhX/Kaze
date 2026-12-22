@@ -80,7 +80,7 @@ export type PlaybackGrant = {
   prev: { id: string; number: number; title: string } | null;
   episodes: { id: string; number: number; title: string; thumbnail: string | null; duration: number }[];
   expiresAt: number;
-  audioLanguage?: "es-419" | "es-ES" | "ja";
+  audioLanguage?: "es-419" | "es-ES" | "ja" | "en";
   serverName?: string;
   isDubbedAvailable?: boolean;
   /** This stays false until a provider can return a verified English audio stream. */

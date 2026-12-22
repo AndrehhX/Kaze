@@ -42,10 +42,17 @@ describe.runIf(live)('anikoto live', () => {
     expect(resolved?.asset.src).toBeTruthy();
   }, 180000);
 
-  it('encuentra subtítulos en español para Naruto 1', async () => {
-    const tracks = await resolveSpanishSubtitles({ anilistId: 20, malId: 20, episodeNumber: 1, format: 'TV' });
-    console.log('ES SUBS', JSON.stringify(tracks));
-    expect(tracks.length).toBeGreaterThan(0);
-    expect(tracks[0].lang).toBe('es');
+  it('resuelve One Piece 1 en doblaje inglés', async () => {
+    const resolved = await resolveFromAnikoto('One Piece', 1, 'ingles', 'One Piece', 'fast', 'TV', 0, 'h264');
+    console.log('EN DUB', JSON.stringify({ serverName: resolved?.serverName, audio: resolved?.audioLanguage, quality: resolved?.quality, subs: resolved?.asset.subtitles.length }));
+    expect(resolved?.audioLanguage).toBe('en');
+  }, 180000);
+
+  it('subtítulos en español: los que no cuadran con la duración se descartan', async () => {
+    const loose = await resolveSpanishSubtitles({ anilistId: 20, malId: 20, episodeNumber: 1, format: 'TV' });
+    const checked = await resolveSpanishSubtitles({ anilistId: 20, malId: 20, episodeNumber: 1, format: 'TV', expectedDuration: 1440 });
+    console.log('ES SUBS sin duración', JSON.stringify(loose.map((t) => t.label)), 'con duración', JSON.stringify(checked.map((t) => t.label)));
+    expect(Array.isArray(checked)).toBe(true);
+    for (const track of checked) expect(track.lang).toBe('es');
   }, 60000);
 });

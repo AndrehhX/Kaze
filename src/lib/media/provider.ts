@@ -278,7 +278,7 @@ export async function createPlaybackGrant(
   const { asset, ...episode } = ep;
 
   let playAsset = asset;
-  let audioLanguage: "es-419" | "es-ES" | "ja" | undefined;
+  let audioLanguage: "es-419" | "es-ES" | "ja" | "en" | undefined;
   let serverName: string | undefined;
   let isDubbedAvailable: boolean | undefined;
   let availableServers: ServerOption[] | undefined;
@@ -382,8 +382,9 @@ export async function createPlaybackGrant(
     const e = series.episodes[i];
     return e ? { id: e.id, number: e.number, title: e.title } : null;
   };
-  return {
-    ok: true,
+  // true = hay fuente inglesa; false = se pidió y no hay; undefined = aún sin comprobar.
+  const isEnglishDubAvailable = audioLanguage === 'en' ? true : preferredAudio === 'ingles' ? false : undefined;
+  return {    ok: true,
     grant: {
       sessionId: `${series.id}-${ep.id}`,
       series: {
@@ -406,7 +407,7 @@ export async function createPlaybackGrant(
       audioLanguage,
       serverName,
       isDubbedAvailable,
-      isEnglishDubAvailable: false,
+      isEnglishDubAvailable,
       availableServers,
       currentServer,
       nextSeason: series.nextSeason || null,

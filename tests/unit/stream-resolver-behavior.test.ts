@@ -57,7 +57,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     expect(matchBestSlug(['kaiketsu-zorro'], 'Kaiketsu Zorro', 'Kaiketsu Zorro')).toBe('kaiketsu-zorro');
   });
 
-  it('no etiqueta SUB ni doblaje latino como doblaje inglés sin proveedor verificado', async () => {
+  it('el doblaje inglés solo consulta anikoto, nunca los proveedores en español', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -71,7 +71,12 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     });
 
     expect(result).toBeNull();
-    expect(hosts).toEqual([]);
+    const consulted = providerHosts(hosts);
+    expect(consulted.length).toBeGreaterThan(0);
+    expect(consulted.every((host) => /anikoto/i.test(host))).toBe(true);
+    for (const spanish of ['jkanime.net', 'animeav1.com', 'monoschinos.st', 'www3.animeflv.net', 'latanime.org']) {
+      expect(firstIndexOf(consulted, spanish)).toBe(-1);
+    }
   });
 
   it('sub + fast solo consulta proveedores HLS: JKanime → AnimeAV1 → MonosChinos', async () => {

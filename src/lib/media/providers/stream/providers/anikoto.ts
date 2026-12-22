@@ -272,7 +272,7 @@ export async function resolveFromAnikoto(
 
     return {
       serverName: `Anikoto ${isDub ? 'Dub' : 'Sub'} (${server.name})`,
-      audioLanguage: isDub ? 'es-419' : 'ja',
+      audioLanguage: isDub ? (preferredAudio === 'ingles' ? 'en' : 'es-419') : 'ja',
       quality,
       serverType: 'fast',
       asset: {

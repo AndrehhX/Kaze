@@ -84,10 +84,6 @@ function serverOptionFor(stream: ResolvedStream) {
 export async function resolvePlayableStream(
   opts: StreamResolutionOptions
 ): Promise<ResolvedStream | null> {
-  // Ninguna fuente integrada devuelve inglés verificado todavía. No permitas que
-  // AnimeAV1 interprete "ingles" como SUB o que Latanime lo convierta en latino.
-  if (opts.preferredAudio === 'ingles') return null;
-
   const cacheKey = [
     opts.anilistId,
     opts.episodeNumber,
@@ -199,7 +195,11 @@ async function resolvePlayableStreamUncached(
 
   // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino o Castellano) ---
   if (isDubRequested) {
-    if (wantClean) {
+    if (opts.preferredAudio === 'ingles') {
+      // Solo anikoto entrega audio inglés verificado: los proveedores en español
+      // no deben interpretar "ingles" como su doblaje latino.
+      if (!wantClean) streamResult = await tryAni('ingles');
+    } else if (wantClean) {
       if (!forceH264) {
         // Mismo criterio que en SUB: el MP4 1080p de AnimeAV1 gana al MP4 720p de Latanime
         // porque ninguno de los dos cuesta peticiones al Worker.

@@ -359,8 +359,8 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         <button
                           type="button"
                           onClick={() => setPreferredAudio("ingles")}
-                          disabled={!grant.isEnglishDubAvailable}
-                          title={grant.isEnglishDubAvailable ? "Doblaje inglés disponible" : "No hay una fuente inglesa verificada todavía"}
+                          disabled={grant.isEnglishDubAvailable === false}
+                          title={grant.isEnglishDubAvailable === true ? "Doblaje inglés disponible" : grant.isEnglishDubAvailable === false ? "No hay una fuente inglesa verificada" : "Se comprobará al elegirlo"}
                           className={cn(
                             "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
                             grant.isEnglishDubAvailable
@@ -373,7 +373,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                           <span>🇺🇸</span>
                           <span className="sm:hidden">Inglés</span>
                           <span className="hidden sm:inline">Doblaje inglés</span>
-                          {!grant.isEnglishDubAvailable && (
+                          {grant.isEnglishDubAvailable === false && (
                             <>
                               <span className="hidden sm:inline text-[0.625rem] font-mono">No disponible</span>
                               <span className="sm:hidden text-[0.5625rem] font-mono" aria-hidden="true">No</span>
@@ -454,7 +454,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                       </span>
                       {grant.audioLanguage && (
                         <span className="rounded bg-line px-1.5 py-0.5 text-[0.6875rem] uppercase font-mono text-fg/80">
-                          {grant.audioLanguage === "ja" ? "Sub Español" : "Audio Doblado"}
+                          {grant.audioLanguage === "ja" ? "Sub Español" : grant.audioLanguage === "en" ? "Audio Doblado (Inglés)" : "Audio Doblado"}
                         </span>
                       )}
                     </div>
