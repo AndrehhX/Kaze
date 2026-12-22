@@ -1,6 +1,6 @@
 // Subir la versión al desplegar cambios: el activate borra las cachés viejas
 // (si no, los trozos de /_next/static se quedan servidos para siempre).
-const CACHE_NAME = 'kaze-pwa-v2';
+const CACHE_NAME = 'kaze-pwa-v3';
 const OFFLINE_URL = '/';
 
 const PRECACHE_ASSETS = [

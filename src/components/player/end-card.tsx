@@ -9,7 +9,7 @@ import { toast } from "sonner";
 type Airing = { status: string | null; next: { episode: number; airingAt: number } | null };
 type Rec = { id: number; title: string; cover: string | null };
 
-const SW_URL = "/sw.js?v=3";
+const SW_URL = "/sw.js?v=4";
 
 function b64ToUint8(base64: string) {
   const pad = "=".repeat((4 - (base64.length % 4)) % 4);
