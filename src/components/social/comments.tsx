@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { CornerDownRight, MessageSquare, Trash2 } from "lucide-react";
+import { CornerDownRight, Heart, MessageSquare, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
@@ -16,7 +16,7 @@ import { useNow } from "@/lib/hooks";
 import { Skeleton } from "@/components/ui/primitives";
 import { SupporterBadges, SupporterName, commentFrameClass, supporterFrame } from "@/components/support/supporter-name";
 
-export function useComments(targetType: "review" | "discussion", targetId: string, enabled = true) {
+export function useComments(targetType: "review" | "discussion" | "episode", targetId: string, enabled = true) {
   return useQuery({
     queryKey: ["comments", targetType, targetId],
     enabled,
@@ -28,7 +28,7 @@ export function useComments(targetType: "review" | "discussion", targetId: strin
   });
 }
 
-export function CommentComposer({ targetType, targetId, parentId, onDone, autoFocus }: { targetType: "review" | "discussion"; targetId: string; parentId?: string; onDone?: () => void; autoFocus?: boolean }) {
+export function CommentComposer({ targetType, targetId, parentId, onDone, autoFocus }: { targetType: "review" | "discussion" | "episode"; targetId: string; parentId?: string; onDone?: () => void; autoFocus?: boolean }) {
   const me = useAuth((s) => s.user?.id);
   const qc = useQueryClient();
   const [body, setBody] = useState("");
@@ -46,7 +46,7 @@ export function CommentComposer({ targetType, targetId, parentId, onDone, autoFo
     },
     onError: (e) => toast.error(friendlyDbError(e)),
   });
-  if (!me) return <p className="text-xs text-muted"><Link href="/login" className="font-semibold text-primary-ink">Inicia sesión</Link> para unirte a la conversación.</p>;
+  if (!me) return <p className="text-xs text-muted"><Link href="/login" className="font-semibold text-primary-ink">Inicia sesiÃ³n</Link> para unirte a la conversaciÃ³n.</p>;
   return (
     <form
       className="space-y-2"
@@ -63,7 +63,7 @@ export function CommentComposer({ targetType, targetId, parentId, onDone, autoFo
         autoFocus={autoFocus}
         className="k-input !min-h-16 text-sm"
         maxLength={4000}
-        placeholder={parentId ? "Escribe una respuesta…" : "Escribe un comentario…"}
+        placeholder={parentId ? "Escribe una respuestaâ€¦" : "Escribe un comentarioâ€¦"}
         value={body}
         onChange={(e) => setBody(e.target.value)}
       />
@@ -72,7 +72,7 @@ export function CommentComposer({ targetType, targetId, parentId, onDone, autoFo
           <input type="checkbox" checked={spoiler} onChange={(e) => setSpoiler(e.target.checked)} className="accent-[var(--k-primary)]" /> Contiene spoilers
         </label>
         <button type="submit" className="k-btn k-btn-primary k-btn-sm ml-auto" disabled={!body.trim() || m.isPending}>
-          {m.isPending ? "Publicando…" : parentId ? "Responder" : "Comentar"}
+          {m.isPending ? "Publicandoâ€¦" : parentId ? "Responder" : "Comentar"}
         </button>
       </div>
     </form>
@@ -85,7 +85,7 @@ type AuthorPreview = {
   likes: number;
 };
 
-/** Tarjeta al pasar el cursor: banner, avatar, bio y métricas del autor del comentario. */
+/** Tarjeta al pasar el cursor: banner, avatar, bio y mÃ©tricas del autor del comentario. */
 function AuthorCard({ id, username }: { id: string; username: string }) {
   const q = useQuery({
     queryKey: ["author-preview", id],
@@ -120,18 +120,18 @@ function AuthorCard({ id, username }: { id: string; username: string }) {
         <p className="text-xs text-muted">@{p?.username || username}</p>
         {p?.bio && <p className="mt-1 line-clamp-2 text-xs text-fg/80">{p.bio}</p>}
         <p className="mt-2 flex items-center gap-3 text-xs text-muted">
-          <span><b className="text-fg">{q.data?.comments ?? "…"}</b> comentarios</span>
-          <span><b className="text-fg">{q.data?.likes ?? "…"}</b> me gusta</span>
+          <span><b className="text-fg">{q.data?.comments ?? "â€¦"}</b> comentarios</span>
+          <span><b className="text-fg">{q.data?.likes ?? "â€¦"}</b> me gusta</span>
         </p>
         <Link href={`/profile/${p?.username || username}`} className="mt-2 inline-block text-xs font-semibold text-primary-ink hover:underline">
-          Ver perfil →
+          Ver perfil â†’
         </Link>
       </div>
     </div>
   );
 }
 
-export function CommentThread({ targetType, targetId }: { targetType: "review" | "discussion"; targetId: string }) {
+export function CommentThread({ targetType, targetId }: { targetType: "review" | "discussion" | "episode"; targetId: string }) {
   const { data, isLoading, error } = useComments(targetType, targetId);
   const me = useAuth((s) => s.user?.id);
   const qc = useQueryClient();
@@ -142,6 +142,31 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
     const { error } = await getSupabaseBrowser()!.from("comments").delete().eq("id", id);
     if (error) toast.error(friendlyDbError(error));
     else qc.invalidateQueries({ queryKey: ["comments", targetType, targetId] });
+  };
+
+  // Likes globales (content_likes) de todos los comentarios del hilo, en una sola consulta.
+  const likeRows = useQuery({
+    queryKey: ["comment-likes", targetType, targetId],
+    enabled: !!data?.length,
+    staleTime: 60_000,
+    queryFn: async () => {
+      const ids = (data ?? []).map((c) => c.id);
+      const { data: rows, error: e } = await getSupabaseBrowser()!
+        .from("content_likes").select("target_id, user_id").eq("target_type", "comment").in("target_id", ids);
+      if (e) throw e;
+      return (rows ?? []) as { target_id: string; user_id: string }[];
+    },
+  });
+  const likesOf = (id: string) => (likeRows.data ?? []).filter((r) => r.target_id === id);
+  const toggleLike = async (id: string) => {
+    if (!me) return toast("Inicia sesión para dar me gusta");
+    const sb = getSupabaseBrowser()!;
+    const mine = likesOf(id).some((r) => r.user_id === me);
+    const { error: e } = mine
+      ? await sb.from("content_likes").delete().eq("target_type", "comment").eq("target_id", id).eq("user_id", me)
+      : await sb.from("content_likes").insert({ target_type: "comment", target_id: id, user_id: me });
+    if (e) toast.error(friendlyDbError(e));
+    else qc.invalidateQueries({ queryKey: ["comment-likes", targetType, targetId] });
   };
 
   if (isLoading) return <Skeleton className="h-20" />;
@@ -175,6 +200,15 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
               <p className="mt-1 whitespace-pre-line break-words text-sm">{c.body}</p>
             </Spoiler>
             <div className="mt-1 flex items-center gap-1">
+              <button
+                className="k-btn k-btn-ghost k-btn-sm !min-h-8 text-xs"
+                onClick={() => toggleLike(c.id)}
+                aria-pressed={likesOf(c.id).some((r) => r.user_id === me)}
+                aria-label="Me gusta"
+              >
+                <Heart className={cn("size-3.5", me && likesOf(c.id).some((r) => r.user_id === me) && "fill-current text-danger")} aria-hidden />
+                {likesOf(c.id).length || "Me gusta"}
+              </button>
               {me && depth === 0 && (
                 <button className="k-btn k-btn-ghost k-btn-sm !min-h-8 text-xs" onClick={() => setReplyTo(replyTo === c.id ? null : c.id)}>
                   <CornerDownRight className="size-3.5" aria-hidden /> Responder
@@ -210,7 +244,7 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
     <div>
       {roots.length === 0 && (
         <p className="flex items-center gap-2 py-2 text-sm text-muted">
-          <MessageSquare className="size-4" aria-hidden /> Aún no hay comentarios. ¡Sé el primero!
+          <MessageSquare className="size-4" aria-hidden /> AÃºn no hay comentarios. Â¡SÃ© el primero!
         </p>
       )}
       <ul className="divide-y divide-line">

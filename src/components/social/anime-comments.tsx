@@ -331,6 +331,52 @@ export function AnimeComments({
     } catch {}
 
     loadComments();
+
+    // Suma los comentarios guardados en Supabase (misma tabla que usa la web).
+    (async () => {
+      const sb = getSupabaseBrowser();
+      if (!sb) return;
+      const { data } = await sb
+        .from("comments")
+        .select("id, body, has_spoilers, created_at, user_id, author:profiles!comments_user_id_fkey(id, username, display_name, avatar_url, banner_url, bio)")
+        .eq("target_type", "episode")
+        .eq("target_id", `${seriesId}:${episodeId || "1"}`)
+        .eq("status", "published")
+        .order("created_at", { ascending: false })
+        .limit(200);
+      if (!data?.length) return;
+      const statsMap = getUserStatsMap();
+      type AuthorRow = { id: string; username: string; display_name: string | null; avatar_url: string | null; banner_url: string | null; bio: string | null };
+      type Row = { id: string; body: string; has_spoilers: boolean; created_at: string; user_id: string; author: AuthorRow | AuthorRow[] | null };
+      const remote = (data as unknown as Row[]).map((c) => {
+        const author = Array.isArray(c.author) ? c.author[0] : c.author;
+        return {
+          id: c.id,
+          anime_id: seriesId,
+          episode_id: episodeId || null,
+          user_id: c.user_id,
+          author: {
+            id: author?.id ?? c.user_id,
+            username: author?.username ?? "usuario",
+            display_name: author?.display_name ?? author?.username ?? "Usuario",
+            avatar_url: author?.avatar_url ?? null,
+            banner_url: author?.banner_url ?? null,
+            bio: author?.bio ?? null,
+            likesReceived: statsMap[author?.username ?? ""]?.likesReceived ?? 0,
+            globalComments: statsMap[author?.username ?? ""]?.globalComments ?? 0,
+          } satisfies CommentUserStats,
+          body: c.body,
+          has_spoilers: c.has_spoilers,
+          like_count: 0,
+          created_at: c.created_at,
+        };
+      });
+      setComments((prev) => {
+        const byId = new Map(prev.map((c) => [c.id, c]));
+        for (const c of remote) if (!byId.has(c.id)) byId.set(c.id, c);
+        return [...byId.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
+      });
+    })();
   }, [seriesId, episodeId]);
 
   // Guardar likes locales
@@ -352,19 +398,21 @@ export function AnimeComments({
     // Primero el servidor: si falla, se conserva lo escrito y se avisa del error
     // (antes se borraba el texto y se decía "publicado" aunque no se guardara).
     const sb = getSupabaseBrowser();
+    let serverId: string | null = null;
     if (sb && authUser) {
-      const { error } = await sb.from("comments").insert({
+      const { data: inserted, error } = await sb.from("comments").insert({
         user_id: authUser.id,
-        target_type: "discussion",
+        target_type: "episode",
         target_id: `${seriesId}:${episodeId || "1"}`,
         body: cleanText,
         has_spoilers: hasSpoilers,
-      });
+      }).select("id").single();
       if (error) {
         toast.error(error.message || "No se pudo publicar el comentario. Inténtalo de nuevo.");
         setIsSubmitting(false);
         return;
       }
+      serverId = (inserted as { id?: string } | null)?.id ?? null;
     }
 
     const statsMap = getUserStatsMap();
@@ -378,7 +426,7 @@ export function AnimeComments({
     }));
 
     const newComment: AnimeCommentItem = {
-      id: makeLocalCommentId(),
+      id: serverId ?? makeLocalCommentId(),
       anime_id: seriesId,
       episode_id: episodeId || null,
       user_id: activeUser.id,
