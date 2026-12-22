@@ -79,6 +79,58 @@ export function CommentComposer({ targetType, targetId, parentId, onDone, autoFo
   );
 }
 
+type AuthorPreview = {
+  profile: { username: string; display_name: string | null; avatar_url: string | null; banner_url: string | null; bio: string | null } | null;
+  comments: number;
+  likes: number;
+};
+
+/** Tarjeta al pasar el cursor: banner, avatar, bio y métricas del autor del comentario. */
+function AuthorCard({ id, username }: { id: string; username: string }) {
+  const q = useQuery({
+    queryKey: ["author-preview", id],
+    staleTime: 10 * 60_000,
+    queryFn: async (): Promise<AuthorPreview> => {
+      const sb = getSupabaseBrowser()!;
+      const [{ data: p }, { count }, { data: reviews }] = await Promise.all([
+        sb.from("profiles").select("username, display_name, avatar_url, banner_url, bio").eq("id", id).maybeSingle(),
+        sb.from("comments").select("id", { count: "exact", head: true }).eq("user_id", id),
+        sb.from("reviews").select("like_count").eq("user_id", id),
+      ]);
+      const likes = ((reviews ?? []) as { like_count: number | null }[]).reduce((n, r) => n + (r.like_count ?? 0), 0);
+      return { profile: p as AuthorPreview["profile"], comments: count ?? 0, likes };
+    },
+  });
+  const p = q.data?.profile;
+  const shown = p?.display_name || username;
+  return (
+    <div className="absolute left-0 top-full z-50 mt-1 w-72 overflow-hidden rounded-xl border border-line bg-surface text-left shadow-2xl">
+      <div className="h-20 w-full bg-surface-high">
+        {p?.banner_url ? <img src={p.banner_url} alt="" className="size-full object-cover" /> : null}
+      </div>
+      <div className="px-3 pb-3">
+        <div className="-mt-6 mb-1 size-12 overflow-hidden rounded-full border-2 border-surface bg-surface-high">
+          {p?.avatar_url ? (
+            <img src={p.avatar_url} alt="" className="size-full object-cover" />
+          ) : (
+            <span className="grid size-full place-items-center text-sm font-bold" aria-hidden>{shown[0]?.toUpperCase()}</span>
+          )}
+        </div>
+        <p className="text-sm font-semibold">{shown}</p>
+        <p className="text-xs text-muted">@{p?.username || username}</p>
+        {p?.bio && <p className="mt-1 line-clamp-2 text-xs text-fg/80">{p.bio}</p>}
+        <p className="mt-2 flex items-center gap-3 text-xs text-muted">
+          <span><b className="text-fg">{q.data?.comments ?? "…"}</b> comentarios</span>
+          <span><b className="text-fg">{q.data?.likes ?? "…"}</b> me gusta</span>
+        </p>
+        <Link href={`/profile/${p?.username || username}`} className="mt-2 inline-block text-xs font-semibold text-primary-ink hover:underline">
+          Ver perfil →
+        </Link>
+      </div>
+    </div>
+  );
+}
+
 export function CommentThread({ targetType, targetId }: { targetType: "review" | "discussion"; targetId: string }) {
   const { data, isLoading, error } = useComments(targetType, targetId);
   const me = useAuth((s) => s.user?.id);
@@ -99,11 +151,13 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
 
   const Item = ({ c, depth }: { c: Comment; depth: number }) => {
     const name = c.author?.display_name || c.author?.username || "Usuario";
+    const [preview, setPreview] = useState(false);
     return (
       <li className={depth ? "ml-6 border-l border-line pl-4" : ""}>
         <div className="flex gap-3 py-3">
           <Avatar src={c.author?.avatar_url} name={name} size={28} frame={supporterFrame(c.author?.supporter)} />
           <div className={cn("min-w-0 flex-1", commentFrameClass(c.author?.supporter))}>
+            <div className="relative" onMouseEnter={() => setPreview(true)} onMouseLeave={() => setPreview(false)}>
             <p className="text-xs">
               {c.author ? (
                 <Link href={`/profile/${c.author.username}`} className="font-semibold hover:text-primary-ink">
@@ -115,6 +169,8 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
               <SupporterBadges supporter={c.author?.supporter} />{" "}
               <span className="text-muted">{now ? relativeTime(new Date(c.created_at).getTime(), now) : ""}</span>
             </p>
+            {preview && c.author && <AuthorCard id={c.user_id} username={c.author.username} />}
+            </div>
             <Spoiler active={c.has_spoilers}>
               <p className="mt-1 whitespace-pre-line break-words text-sm">{c.body}</p>
             </Spoiler>
