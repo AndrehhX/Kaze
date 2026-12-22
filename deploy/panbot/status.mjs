@@ -1,5 +1,6 @@
-// Estado de Orunei en #caidas: cada 2 minutos revisa la web, el reproductor y los catálogos desde fuera
-// (pasando por Cloudflare). Exige varios resultados consecutivos para evitar avisos por fallos intermitentes.
+// Estado de Orunei en #caidas: cada pocos minutos (STATUS_INTERVAL_MIN, 5 por defecto) revisa la web,
+// el reproductor y los catálogos desde fuera (pasando por Cloudflare). Exige varios resultados
+// consecutivos para evitar avisos por fallos intermitentes.
 // Como PanBot vive en la misma VPS, si se cae la VPS entera no puede avisar: eso lo cubre el monitor externo (deploy/monitor-worker).
 import fs from "fs";
 import path from "path";
@@ -14,7 +15,9 @@ const FILE = path.join(DIR, "status.json");
 const CHANNEL = process.env.CHANNEL_CAIDAS_ID || "1574956797662339184";
 const FAILS_TO_ALERT = 3;
 const SUCCESSES_TO_RECOVER = 2;
-const INTERVAL_MS = 2 * 60_000;
+// 5 min por defecto: cada sondeo consume la cuota de AniList que comparte con la web.
+// Se puede ajustar con STATUS_INTERVAL_MIN en el .env (mínimo 2).
+const INTERVAL_MS = Math.max(2, Number(process.env.STATUS_INTERVAL_MIN) || 5) * 60_000;
 const INITIAL_DELAY_MS = 20_000;
 const SITE = (process.env.KAZE_URL || "https://www.orunei.sbs").replace(/\/$/, "");
 const log = (...a) => console.log("[caidas]", ...a);

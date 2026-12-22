@@ -32,13 +32,18 @@ export function _resetMediaServiceForTests(): void {
 
 /* All public reads are cached server-side so AniList sees a handful of requests per hour, not per visitor. */
 
+/** Última portada buena: si AniList falla, se sigue sirviendo lo anterior en vez de vacío. */
+let lastHomeData: HomeData | null = null;
+
 export async function getHomeData(): Promise<HomeData> {
   "use cache";
   cacheLife("hours");
   cacheTag("anilist:home");
   const now = new Date();
   const { season, year } = seasonOf(now);
-  const nowSec = Math.floor(now.getTime() / 1000);
+  // Clave de caché estable por cuarto de hora: evita una entrada nueva en cada revalidación
+  // (antes `nowSec` cambiaba cada segundo y el respaldo stale nunca encontraba nada).
+  const nowSec = Math.floor(now.getTime() / 900_000) * 900;
   type R = {
     trending: { media: MediaHero[] };
     season: { media: MediaHero[] };
@@ -48,7 +53,14 @@ export async function getHomeData(): Promise<HomeData> {
     favourites: { media: MediaCard[] };
     recent: { airingSchedules: AiringItem[] };
   };
-  const d = await anilistRequest<R>(HOME_QUERY, { season, year, from: nowSec - 3 * 86400, to: nowSec });
+  let d: R;
+  try {
+    d = await anilistRequest<R>(HOME_QUERY, { season, year, from: nowSec - 3 * 86400, to: nowSec });
+  } catch (err) {
+    // Rate limit o fallo de AniList: mejor la última portada buena que un error.
+    if (lastHomeData) return lastHomeData;
+    throw err;
+  }
   const seen = new Set<number>();
   warmMediaCards([
     ...d.trending.media,
@@ -63,7 +75,7 @@ export async function getHomeData(): Promise<HomeData> {
     seen.add(a.media.id);
     return true;
   });
-  return {
+  const result: HomeData = {
     trending: d.trending.media,
     season: d.season.media,
     top: d.top.media,
@@ -73,6 +85,8 @@ export async function getHomeData(): Promise<HomeData> {
     recent: recent.slice(0, 16),
     seasonInfo: { season, year },
   };
+  lastHomeData = result;
+  return result;
 }
 
 export function browseVariables(p: BrowseParams) {

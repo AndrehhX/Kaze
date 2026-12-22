@@ -71,6 +71,11 @@ const DEFAULT_STALE_SECONDS = 7 * 86400;
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
+/** Espera creciente con jitter (500 ms, 1 s, 2 s… + hasta 250 ms) para no reintentar en manada. */
+function backoffMs(attempt: number): number {
+  return Math.min(8_000, 500 * 2 ** attempt) + Math.floor(Math.random() * 250);
+}
+
 function hashKey(body: string): string {
   return REDIS_CACHE_PREFIX + createHash("sha256").update(body).digest("hex").slice(0, 32);
 }
@@ -265,7 +270,7 @@ export async function anilistRequest<T>(query: string, variables: Record<string,
         res = await fetch(ANILIST_ENDPOINT, fetchInit);
       } catch (err) {
         if (attempt < retries && !opts.signal?.aborted) {
-          await sleep(400);
+          await sleep(backoffMs(attempt));
           continue;
         }
         if (hasStale) return staleFallback as T;
@@ -287,7 +292,7 @@ export async function anilistRequest<T>(query: string, variables: Record<string,
 
       if (res.status >= 500) {
         if (attempt < retries) {
-          await sleep(500);
+          await sleep(backoffMs(attempt));
           continue;
         }
         if (hasStale) return staleFallback as T;
