@@ -25,6 +25,12 @@ KAZE is a standard Next.js 16 app. It runs on any Node 20.9+ host (Vercel, a con
    node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"
    ```
 
+## 2b. MyAnimeList OAuth (optional)
+
+1. myanimelist.net/apiconfig → Create ID.
+2. App redirect URL: `https://your-domain/api/integrations/mal/callback`.
+3. Set `NEXT_PUBLIC_MAL_CLIENT_ID` and `MAL_CLIENT_SECRET` (the client secret stays on the server). Like AniList, MAL also needs `TOKEN_ENCRYPTION_KEY` and `SUPABASE_SERVICE_ROLE_KEY` to store its token encrypted.
+
 ## 3. Environment variables
 
 | Variable | Scope | Required for |
@@ -33,7 +39,8 @@ KAZE is a standard Next.js 16 app. It runs on any Node 20.9+ host (Vercel, a con
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY` | public | Accounts, sync, social |
 | `SUPABASE_SERVICE_ROLE_KEY` | **server only** | AniList token storage, full account deletion |
 | `NEXT_PUBLIC_ANILIST_CLIENT_ID`, `ANILIST_CLIENT_SECRET` | public / **server only** | AniList connection |
-| `TOKEN_ENCRYPTION_KEY` | **server only** | Encrypting AniList tokens at rest |
+| `NEXT_PUBLIC_MAL_CLIENT_ID`, `MAL_CLIENT_SECRET` | public / **server only** | MyAnimeList connection |
+| `TOKEN_ENCRYPTION_KEY` | **server only** | Encrypting AniList/MAL tokens at rest |
 
 `NEXT_PUBLIC_*` values are inlined at **build** time, so rebuild after changing them. Never put the service-role key or client secret in a `NEXT_PUBLIC_` variable.
 

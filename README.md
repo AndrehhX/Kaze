@@ -122,6 +122,7 @@ npm run dev                  # http://localhost:3000
 | `NEXT_PUBLIC_SUPABASE_URL` · `NEXT_PUBLIC_SUPABASE_ANON_KEY` | Conexión a Supabase |
 | `SUPABASE_SERVICE_ROLE_KEY` | Clave de servidor para tareas privilegiadas (nunca en el cliente) |
 | `NEXT_PUBLIC_ANILIST_CLIENT_ID` · `ANILIST_CLIENT_SECRET` | Aplicación OAuth de AniList |
+| `NEXT_PUBLIC_MAL_CLIENT_ID` · `MAL_CLIENT_SECRET` | Aplicación OAuth de MyAnimeList |
 | `NEXT_PUBLIC_DISCORD_CLIENT_ID` · `DISCORD_CLIENT_SECRET` | Aplicación OAuth de Discord (vincular cuenta) |
 | `TOKEN_ENCRYPTION_KEY` | Clave AES-256 para cifrar tokens de terceros |
 | `STREAM_RESOLVER_URL` · `NEXT_PUBLIC_STREAM_PROXY_URL` | Servicio de resolución y proxy de vídeo |

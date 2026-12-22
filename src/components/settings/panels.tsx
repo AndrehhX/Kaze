@@ -68,7 +68,7 @@ export function SettingsOverview() {
     { href: "/settings/appearance", title: "Apariencia", body: `${THEMES[theme].name} · efectos y animaciones` },
     { href: "/settings/account", title: "Cuenta", body: status === "signed-in" ? `Conectado como @${profile?.username ?? "…"}` : "Perfil local en este dispositivo" },
     { href: "/settings/privacy", title: "Privacidad", body: profile ? `Perfil: ${profile.visibility}` : "Visibilidad del perfil y actividad" },
-    { href: "/settings/integrations", title: "Integraciones", body: "Conecta AniList, importa y sincroniza tu lista" },
+    { href: "/settings/integrations", title: "Integraciones", body: "Conecta AniList o MyAnimeList, importa y sincroniza tu lista" },
     { href: "/settings/apoyo", title: "Apoyo", body: "Tus cosméticos de Apoya KAZE: insignia, nombre, marcos y efectos" },
   ];
   return (
@@ -339,8 +339,208 @@ export function IntegrationSettings() {
   return (
     <AuthGate feature="las integraciones">
       <IntegrationInner />
+      <MalIntegration />
       <DiscordIntegration />
     </AuthGate>
+  );
+}
+
+/**
+ * MyAnimeList: conectar y importar la lista (la sincronización de ida y vuelta
+ * llega después). La lista se reconcilia sin pisar en silencio lo local: el
+ * progreso toma el máximo y el resto de campos, la edición más reciente.
+ */
+function MalIntegration() {
+  const sp = useSearchParams();
+  const qc = useQueryClient();
+  const now = useNow();
+  const { data, isLoading } = useQuery({ queryKey: ["mal-status"], queryFn: () => fetch("/api/integrations/mal/status").then((r) => r.json() as Promise<Status>) });
+  const [plan, setPlan] = useState<{ decisions: SyncDecision[]; media: Map<number, AniListListEntry>; unmatched: number } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [disconnect, setDisconnect] = useState(false);
+  const importEntries = useLibrary((s) => s.importEntries);
+  const lastSyncAt = data?.account?.last_synced_at ? new Date(data.account.last_synced_at).getTime() : null;
+
+  useEffect(() => {
+    const r = sp.get("mal");
+    if (!r) return;
+    const msg: Record<string, [string, "success" | "error"]> = {
+      connected: ["MyAnimeList conectado", "success"],
+      state: ["La solicitud de conexión caducó o fue alterada. Inténtalo de nuevo.", "error"],
+      session: ["Tu sesión cambió durante la conexión. Inténtalo de nuevo.", "error"],
+      exchange: ["MyAnimeList no aceptó la autorización. Inténtalo de nuevo.", "error"],
+      "in-use": ["Esa cuenta de MyAnimeList ya está vinculada a otra cuenta de KAZE.", "error"],
+      save: ["No se pudo guardar la conexión.", "error"],
+      unconfigured: ["La conexión con MyAnimeList no está configurada en este entorno.", "error"],
+    };
+    const [text, kind] = msg[r] ?? ["Resultado desconocido", "error"];
+    if (kind === "success") toast.success(text);
+    else toast.error(text);
+    window.history.replaceState(null, "", "/settings/integrations");
+  }, [sp]);
+
+  const preview = async () => {
+    setBusy("preview");
+    try {
+      const res = await fetch("/api/integrations/mal/list");
+      const body = await res.json();
+      if (!res.ok) throw new Error(body.error);
+      const list = body.entries as AniListListEntry[];
+      const decisions = reconcile(Object.values(useLibrary.getState().entries), list.map(remoteFromAniList), lastSyncAt);
+      setPlan({ decisions, media: new Map(list.map((e) => [e.mediaId, e])), unmatched: (body.unmatched as unknown[] | undefined)?.length ?? 0 });
+    } catch (err) {
+      toast.error((err as Error).message || "No se pudo leer tu lista de MyAnimeList");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const applyImport = async () => {
+    if (!plan) return;
+    setBusy("import");
+    // La lista pudo tardar: se lee la biblioteca en el momento de aplicar, no al abrir el preview.
+    const current = useLibrary.getState().entries;
+    const stamp = Date.now();
+    const toLocal = (r: RemoteEntry): LibraryEntry => {
+      const prev = current[r.mediaId];
+      const m = plan.media.get(r.mediaId);
+      return {
+        mediaId: r.mediaId,
+        status: r.status,
+        progress: r.progress,
+        score: r.score,
+        notes: r.notes,
+        favorite: prev?.favorite ?? false,
+        startedAt: r.startedAt,
+        completedAt: r.completedAt,
+        repeat: r.repeat,
+        createdAt: prev?.createdAt ?? stamp,
+        updatedAt: Math.max(r.updatedAt, prev?.updatedAt ?? 0),
+        media: prev?.media ?? (m ? snapshotFromMedia(m.media) : { title: `MyAnimeList #${r.mediaId}`, titleNative: null, cover: null, banner: null, color: null, episodes: null, format: null, year: null, genres: [], averageScore: null, studio: null, duration: null }),
+        syncedAt: stamp,
+      };
+    };
+    const local: LibraryEntry[] = [];
+    for (const d of plan.decisions) {
+      if (d.kind === "import" || d.kind === "pull") local.push(toLocal(d.remote));
+      else if (d.kind === "merge") local.push(toLocal(d.merged));
+    }
+    const n = importEntries(local, { overwrite: true });
+    setPlan(null);
+    setBusy(null);
+    toast.success(`${n} entradas importadas de MyAnimeList`);
+    // Marca la conexión como importada y refresca "Última importación".
+    await fetch("/api/integrations/mal/list", { method: "POST" }).catch(() => null);
+    qc.invalidateQueries({ queryKey: ["mal-status"] });
+  };
+
+  if (isLoading) return <div className="k-skeleton h-40" />;
+  if (!data?.configured)
+    return (
+      <Panel title="MyAnimeList" description="Conecta tu cuenta de MyAnimeList para traer tu lista de anime a KAZE.">
+        <p className="text-sm text-muted">
+          La conexión con MyAnimeList no está configurada en este entorno. Un administrador tiene que registrar una app en{" "}
+          <a href="https://myanimelist.net/apiconfig" className="underline" target="_blank" rel="noreferrer">
+            myanimelist.net/apiconfig
+          </a>{" "}
+          (redirect URL <code className="font-mono text-xs">/api/integrations/mal/callback</code>) y definir{" "}
+          <code className="font-mono text-xs">NEXT_PUBLIC_MAL_CLIENT_ID</code> y <code className="font-mono text-xs">MAL_CLIENT_SECRET</code>.
+        </p>
+      </Panel>
+    );
+
+  const acct = data.account;
+  return (
+    <>
+      <Panel title="MyAnimeList" description="Tu cuenta de KAZE sigue siendo independiente. MyAnimeList es un servicio conectado que puedes desvincular cuando quieras.">
+        {acct ? (
+          <div className="space-y-4">
+            <div className="flex items-center gap-3">
+              {acct.external_avatar_url && (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={acct.external_avatar_url} alt="" className="size-12 rounded-full object-cover" />
+              )}
+              <div>
+                <p className="font-semibold">
+                  Conectado como{" "}
+                  <a href={`https://myanimelist.net/profile/${encodeURIComponent(acct.external_username)}`} target="_blank" rel="noreferrer" className="text-primary-ink hover:underline">
+                    {acct.external_username}
+                  </a>
+                </p>
+                <p className="text-xs text-muted">
+                  {acct.last_synced_at ? `Última importación ${now ? relativeTime(new Date(acct.last_synced_at).getTime(), now) : ""}` : "Nunca importado"}
+                  {acct.last_sync_status && acct.last_sync_status !== "ok" ? ` · ${acct.last_sync_message ?? acct.last_sync_status}` : ""}
+                </p>
+              </div>
+            </div>
+            <div className="flex flex-wrap gap-2">
+              <button className="k-btn k-btn-primary k-btn-sm" onClick={preview} disabled={Boolean(busy)}>
+                {busy === "preview" ? <Loader2 className="size-4 animate-spin" /> : <RefreshCw className="size-4" aria-hidden />} Comparar con mi biblioteca
+              </button>
+              <button className="k-btn k-btn-ghost k-btn-sm" onClick={() => setDisconnect(true)}>
+                <Unlink className="size-4" aria-hidden /> Desvincular
+              </button>
+            </div>
+            <p className="text-xs text-muted">Se fusiona con tu biblioteca: nunca se pierde progreso (se queda el mayor) y los choques los gana la edición más reciente. Verás la vista previa antes de aplicar nada.</p>
+          </div>
+        ) : (
+          <a href="/api/integrations/mal/start" className="k-btn k-btn-primary">
+            Conectar MyAnimeList <ExternalLink className="size-4" aria-hidden />
+          </a>
+        )}
+      </Panel>
+
+      {plan && (
+        <Panel title="Vista previa de la importación" description="No se cambia nada hasta que confirmes. Los conflictos nunca se sobrescriben en silencio: el progreso toma el valor más alto y el resto de campos, la edición más reciente.">
+          <dl className="grid grid-cols-2 gap-3 text-sm sm:grid-cols-4">
+            {[
+              ["import", "Nuevos desde MAL"],
+              ["pull", "Actualizados en MAL"],
+              ["merge", "Cambiados en ambos"],
+              ["noop", "Ya idénticos"],
+            ].map(([k, l]) => (
+              <div key={k} className="k-card p-3">
+                <dt className="text-xs text-muted">{l}</dt>
+                <dd className="font-display text-2xl">{plan.decisions.filter((d) => d.kind === k).length}</dd>
+              </div>
+            ))}
+          </dl>
+          {plan.unmatched > 0 && <p className="mt-3 text-xs text-muted">{plan.unmatched} entrada{plan.unmatched === 1 ? "" : "s"} de MAL sin ficha equivalente en el catálogo (o de contenido para adultos): no se importan.</p>}
+          <div className="mt-5 flex flex-wrap gap-2">
+            <button className="k-btn k-btn-primary k-btn-sm" onClick={applyImport} disabled={Boolean(busy)}>
+              {busy === "import" ? <Loader2 className="size-4 animate-spin" /> : <CloudDownload className="size-4" aria-hidden />} Importar a KAZE
+            </button>
+            <button className="k-btn k-btn-ghost k-btn-sm" onClick={() => setPlan(null)} disabled={Boolean(busy)}>
+              Cancelar
+            </button>
+          </div>
+        </Panel>
+      )}
+
+      <ConfirmDialog
+        open={disconnect}
+        onOpenChange={setDisconnect}
+        title="¿Desvincular MyAnimeList?"
+        body={
+          <>
+            KAZE borra el token guardado. Tu biblioteca de KAZE se queda como está. Para retirar el acceso por completo, quita también KAZE en{" "}
+            <a href="https://myanimelist.net/apiconfig" target="_blank" rel="noreferrer" className="underline">
+              MyAnimeList → Apps
+            </a>
+            .
+          </>
+        }
+        confirmLabel="Desvincular"
+        destructive
+        onConfirm={async () => {
+          const res = await fetch("/api/integrations/mal/disconnect", { method: "POST" });
+          setDisconnect(false);
+          if (!res.ok) return toast.error("No se pudo desvincular");
+          toast("MyAnimeList desconectado");
+          qc.invalidateQueries({ queryKey: ["mal-status"] });
+        }}
+      />
+    </>
   );
 }
 
