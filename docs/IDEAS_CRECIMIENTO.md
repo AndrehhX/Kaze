@@ -40,6 +40,41 @@
 3. **Chromecast en la web** → mucha gente ve anime en TV.
 4. **Selector de calidad** en el reproductor web.
 
+## Plan por fases (propuesto 21/12/2026)
+
+### Fase 1 — Rápidas y de alto impacto (1 semana)
+1. **Selector de calidad en el reproductor web.** hls.js ya expone `hls.levels`; menú pequeño
+   en la UI del player y persistir la preferencia en localStorage.
+2. **Saltar OP/ED automático.** Ya existen marcas (AniSkip): añadir interruptor en ajustes y
+   el salto automático en el player web; en la APK ya hay lógica (`SkipLogic`) con preferencia.
+3. **Export de lista.** Botón en la biblioteca que descarga un JSON/XML propio (también sirve
+   de backup); el import se hace en la Fase 2.
+4. **Rail de clásicos.** Sección "Clásicos" curada con consultas de AniList (año + puntuación);
+   el catálogo real depende de las fuentes, pero la vitrina es barata.
+
+### Fase 2 — Cuentas y confianza (2-3 semanas)
+5. **MAL: import primero, sync después.** Cliente OAuth2 en la web (como AniList:
+   `connected_accounts` + `connected_account_secrets`), mapeo por `idMal` de AniList.
+   Import de lista (paginado); push con `PATCH /v2/anime/{id}/my_list_status`.
+   Fallback sin cuenta: importar el XML de export de MAL.
+6. **Import de lista completo** (KAZE JSON, MAL XML, AniList XML) en Ajustes → Bibliotecas.
+7. **Subtítulos en varios idiomas.** Menú de pistas del HLS + `.srt` externos ya soportados;
+   recordar el idioma preferido.
+
+### Fase 3 — Experiencia grande (2-4 semanas)
+8. **Chromecast.** Cast SDK en la web + receptor (el id de Cast se pide en el Cast Developer
+   Console). Riesgo: CORS del proxy de stream y HLS en el receptor; probar con TV real.
+9. **Descargas mejoradas en la APK.** Pausa/reanudar, cola por lotes, reintento automático,
+   elegir calidad al bajar (la base Room ya existe en `DownloadRepository`).
+
+### Orden recomendado
+4 → 3 → 2(export) → 1(MAL) → 5 → 7 → 6 → 8 → 9
+
+### Notas transversales
+- Cada entrega: tests (vitest + Gradle), despliegue por GitHub Actions y Purga de Cloudflare.
+- La APK va aparte: descargas y skip en móvil se publican con `build-apk.yml`.
+- MAL y Chromecast dependen de consolas externas (OAuth de MAL, Cast app id): pedirlos al dueño.
+
 ## Notas de viabilidad (a investigar cuando se retome)
 
 - MAL: API oficial v2 con OAuth2; el token va al servidor (como el de AniList).
