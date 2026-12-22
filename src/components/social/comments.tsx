@@ -15,6 +15,7 @@ import { cn, relativeTime } from "@/lib/utils";
 import { useNow } from "@/lib/hooks";
 import { Skeleton } from "@/components/ui/primitives";
 import { SupporterBadges, SupporterName, commentFrameClass, supporterFrame } from "@/components/support/supporter-name";
+import { HoverCard } from "./hover-card";
 
 export function useComments(targetType: "review" | "discussion" | "episode", targetId: string, enabled = true) {
   return useQuery({
@@ -104,7 +105,7 @@ function AuthorCard({ id, username }: { id: string; username: string }) {
   const p = q.data?.profile;
   const shown = p?.display_name || username;
   return (
-    <div className="absolute left-0 top-full z-50 mt-1 w-72 overflow-hidden rounded-xl border border-line bg-surface text-left shadow-2xl">
+    <div className="w-full overflow-hidden rounded-xl border border-line bg-surface text-left shadow-2xl">
       <div className="h-20 w-full bg-surface-high">
         {p?.banner_url ? <img src={p.banner_url} alt="" className="size-full object-cover" /> : null}
       </div>
@@ -176,13 +177,12 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
 
   const Item = ({ c, depth }: { c: Comment; depth: number }) => {
     const name = c.author?.display_name || c.author?.username || "Usuario";
-    const [preview, setPreview] = useState(false);
     return (
       <li className={depth ? "ml-6 border-l border-line pl-4" : ""}>
         <div className="flex gap-3 py-3">
           <Avatar src={c.author?.avatar_url} name={name} size={28} frame={supporterFrame(c.author?.supporter)} />
           <div className={cn("min-w-0 flex-1", commentFrameClass(c.author?.supporter))}>
-            <div className="relative" onMouseEnter={() => setPreview(true)} onMouseLeave={() => setPreview(false)}>
+            <HoverCard card={c.author ? <AuthorCard id={c.user_id} username={c.author.username} /> : null}>
             <p className="text-xs">
               {c.author ? (
                 <Link href={`/profile/${c.author.username}`} className="font-semibold hover:text-primary-ink">
@@ -194,8 +194,7 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
               <SupporterBadges supporter={c.author?.supporter} />{" "}
               <span className="text-muted">{now ? relativeTime(new Date(c.created_at).getTime(), now) : ""}</span>
             </p>
-            {preview && c.author && <AuthorCard id={c.user_id} username={c.author.username} />}
-            </div>
+            </HoverCard>
             <Spoiler active={c.has_spoilers}>
               <p className="mt-1 whitespace-pre-line break-words text-sm">{c.body}</p>
             </Spoiler>

@@ -20,6 +20,7 @@ import { Avatar } from "@/components/shell/user-menu";
 import { cn, relativeTime } from "@/lib/utils";
 import { useNow } from "@/lib/hooks";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
+import { HoverCard } from "./hover-card";
 
 export interface CommentUserStats {
   id: string;
@@ -55,41 +56,12 @@ export function ProfileHoverCard({
   user: CommentUserStats;
   children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
-  const timeoutRef = useRef<NodeJS.Timeout | null>(null);
-
-  const handleMouseEnter = () => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(() => {
-      setOpen(true);
-    }, 140);
-  };
-
-  const handleMouseLeave = () => {
-    if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    timeoutRef.current = setTimeout(() => {
-      setOpen(false);
-    }, 200);
-  };
-
-  useEffect(() => {
-    return () => {
-      if (timeoutRef.current) clearTimeout(timeoutRef.current);
-    };
-  }, []);
-
   return (
-    <div
-      className="relative inline-block"
-      onMouseEnter={handleMouseEnter}
-      onMouseLeave={handleMouseLeave}
-    >
-      {children}
-
-      {open && (
+    <HoverCard
+      card={
         <div
           role="tooltip"
-          className="absolute left-0 bottom-full z-50 mb-2 w-72 origin-bottom-left rounded-2xl border border-line bg-surface/95 p-0 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150"
+          className="w-full origin-bottom-left rounded-2xl border border-line bg-surface/95 p-0 shadow-2xl backdrop-blur-xl animate-in fade-in zoom-in-95 duration-150"
         >
           {/* Banner en pequeñito */}
           <div className="relative h-16 w-full overflow-hidden rounded-t-2xl bg-gradient-to-r from-primary/30 via-accent/30 to-purple-600/30 border-b border-line/40">
@@ -171,8 +143,10 @@ export function ProfileHoverCard({
             </div>
           </div>
         </div>
-      )}
-    </div>
+      }
+    >
+      {children}
+    </HoverCard>
   );
 }
 
@@ -346,6 +320,11 @@ export function AnimeComments({
         .limit(200);
       if (!data?.length) return;
       const statsMap = getUserStatsMap();
+      const { data: likeRows } = await sb
+        .from("content_likes").select("target_id").eq("target_type", "comment")
+        .in("target_id", (data as { id: string }[]).map((c) => c.id));
+      const likeMap = new Map<string, number>();
+      for (const l of (likeRows ?? []) as { target_id: string }[]) likeMap.set(l.target_id, (likeMap.get(l.target_id) ?? 0) + 1);
       type AuthorRow = { id: string; username: string; display_name: string | null; avatar_url: string | null; banner_url: string | null; bio: string | null };
       type Row = { id: string; body: string; has_spoilers: boolean; created_at: string; user_id: string; author: AuthorRow | AuthorRow[] | null };
       const remote = (data as unknown as Row[]).map((c) => {
@@ -367,7 +346,7 @@ export function AnimeComments({
           } satisfies CommentUserStats,
           body: c.body,
           has_spoilers: c.has_spoilers,
-          like_count: 0,
+          like_count: likeMap.get(c.id) ?? 0,
           created_at: c.created_at,
         };
       });
@@ -492,6 +471,25 @@ export function AnimeComments({
     try {
       localStorage.setItem(getStorageKey(seriesId, episodeId), JSON.stringify(updated));
     } catch {}
+
+    // Persistir el like de forma global (content_likes) si hay sesión; si no, queda local.
+    const sb = getSupabaseBrowser();
+    if (sb && authUser) {
+      const done = () => {};
+      const fail = () => toast.error("No se pudo guardar tu me gusta. Inténtalo de nuevo.");
+      if (nextLikedState) {
+        sb.from("content_likes")
+          .insert({ target_type: "comment", target_id: commentId, user_id: authUser.id })
+          .then(done, fail);
+      } else {
+        sb.from("content_likes")
+          .delete()
+          .eq("target_type", "comment")
+          .eq("target_id", commentId)
+          .eq("user_id", authUser.id)
+          .then(done, fail);
+      }
+    }
   };
 
   // Eliminar comentario
