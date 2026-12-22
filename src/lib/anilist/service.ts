@@ -118,6 +118,19 @@ export function browseVariables(p: BrowseParams) {
 
 type BrowseResult = { pageInfo: PageInfo; media: MediaCard[] };
 
+/** Clásicos populares (antes de 2006) para la vitrina de la portada. Si AniList falla, vacío. */
+export async function getClassics(limit = 12): Promise<MediaCard[]> {
+  "use cache";
+  cacheLife("days");
+  cacheTag("anilist:classics");
+  try {
+    const { media } = await browseMedia({ sort: "POPULARITY_DESC", perPage: limit, yearTo: 2005 });
+    return media.filter((m) => !m.isAdult).slice(0, limit);
+  } catch {
+    return [];
+  }
+}
+
 /**
  * BÃºsquedas libres (`search`) casi nunca se repiten: guardarlas en cachÃ© solo genera
  * ISR Writes que no se reutilizan. Van sin cachÃ© de servidor; la respuesta HTTP de

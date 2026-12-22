@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import type { Metadata } from "next";
 import { WrappedHint } from "@/components/wrapped/wrapped-hint";
 import { WinterCalendar } from "@/components/home/winter-calendar";
-import { getHomeData } from "@/lib/anilist/service";
+import { getClassics, getHomeData } from "@/lib/anilist/service";
 import { HeroCarousel, HeroSkeleton } from "@/components/home/hero-carousel";
 import {
   CalendarHint,
@@ -48,6 +48,8 @@ async function HomeContent() {
       </>
     );
   }
+  // Vitrina aparte: si AniList falla, la portada sigue sin ella.
+  const classics = await getClassics().catch(() => []);
   const seen = new Set<number>();
   const hero = [...d.trending, ...d.season].filter((m) => m.bannerImage && !seen.has(m.id) && seen.add(m.id)).slice(0, 6);
   const seasonLabel = `${SEASONS.find((s) => s.value === d.seasonInfo.season)?.label} ${d.seasonInfo.year}`;
@@ -76,6 +78,9 @@ async function HomeContent() {
       <RecentlyReleased items={d.recent} />
       <TopRatedEditorial media={d.top} />
       <HiddenGemsSection media={d.gems} />
+      {classics.length > 0 && (
+        <RailSection id="classics" title="Clásicos que no envejecen" jp="名作" kicker="Antes de 2006" media={classics} href="/discover?yearTo=2005" />
+      )}
 
       <UpcomingSection media={d.upcoming} />
       <FavoriteGenres />
