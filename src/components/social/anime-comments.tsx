@@ -307,6 +307,8 @@ export function AnimeComments({
     loadComments();
 
     // Suma los comentarios guardados en Supabase (misma tabla que usa la web).
+    // `cancelled` evita mezclar la respuesta de un episodio anterior si cambias rápido.
+    let cancelled = false;
     (async () => {
       const sb = getSupabaseBrowser();
       if (!sb) return;
@@ -318,11 +320,12 @@ export function AnimeComments({
         .eq("status", "published")
         .order("created_at", { ascending: false })
         .limit(200);
-      if (!data?.length) return;
+      if (cancelled || !data?.length) return;
       const statsMap = getUserStatsMap();
       const { data: likeRows } = await sb
         .from("content_likes").select("target_id").eq("target_type", "comment")
         .in("target_id", (data as { id: string }[]).map((c) => c.id));
+      if (cancelled) return;
       const likeMap = new Map<string, number>();
       for (const l of (likeRows ?? []) as { target_id: string }[]) likeMap.set(l.target_id, (likeMap.get(l.target_id) ?? 0) + 1);
       type AuthorRow = { id: string; username: string; display_name: string | null; avatar_url: string | null; banner_url: string | null; bio: string | null };
@@ -356,6 +359,7 @@ export function AnimeComments({
         return [...byId.values()].sort((a, b) => b.created_at.localeCompare(a.created_at));
       });
     })();
+    return () => { cancelled = true; };
   }, [seriesId, episodeId]);
 
   // Guardar likes locales
@@ -378,7 +382,9 @@ export function AnimeComments({
     // (antes se borraba el texto y se decía "publicado" aunque no se guardara).
     const sb = getSupabaseBrowser();
     let serverId: string | null = null;
-    if (sb && authUser) {
+    // Solo las series de AniList (id numérico) existen en la tabla remota; las demo
+    // ("open-cinema") se guardan solo en este navegador.
+    if (sb && authUser && /^\d+$/.test(seriesId)) {
       const { data: inserted, error } = await sb.from("comments").insert({
         user_id: authUser.id,
         target_type: "episode",
@@ -425,11 +431,14 @@ export function AnimeComments({
       created_at: new Date().toISOString(),
     };
 
-    const nextList = [newComment, ...comments];
-    setComments(nextList);
-    try {
-      localStorage.setItem(getStorageKey(seriesId, episodeId), JSON.stringify(nextList));
-    } catch {}
+    // Actualización funcional: no pisa comentarios remotos que lleguen mientras se espera al servidor.
+    setComments((prev) => {
+      const next = [newComment, ...prev.filter((c) => c.id !== newComment.id)];
+      try {
+        localStorage.setItem(getStorageKey(seriesId, episodeId), JSON.stringify(next));
+      } catch {}
+      return next;
+    });
 
     setBodyText("");
     setHasSpoilers(false);
@@ -475,20 +484,17 @@ export function AnimeComments({
     // Persistir el like de forma global (content_likes) si hay sesión; si no, queda local.
     const sb = getSupabaseBrowser();
     if (sb && authUser) {
-      const done = () => {};
-      const fail = () => toast.error("No se pudo guardar tu me gusta. Inténtalo de nuevo.");
-      if (nextLikedState) {
-        sb.from("content_likes")
-          .insert({ target_type: "comment", target_id: commentId, user_id: authUser.id })
-          .then(done, fail);
-      } else {
-        sb.from("content_likes")
-          .delete()
-          .eq("target_type", "comment")
-          .eq("target_id", commentId)
-          .eq("user_id", authUser.id)
-          .then(done, fail);
-      }
+      // Ojo: PostgREST devuelve { error } en vez de rechazar la promesa,
+      // así que hay que revisarlo para no fallar en silencio.
+      (async () => {
+        const { error } = nextLikedState
+          ? await sb.from("content_likes").insert({ target_type: "comment", target_id: commentId, user_id: authUser.id })
+          : await sb.from("content_likes").delete().eq("target_type", "comment").eq("target_id", commentId).eq("user_id", authUser.id);
+        // 23505 = clave duplicada: el like ya estaba guardado, no es un fallo real.
+        if (error && error.code !== "23505") {
+          toast.error("No se pudo guardar tu me gusta. Inténtalo de nuevo.");
+        }
+      })();
     }
   };
 
@@ -513,6 +519,16 @@ export function AnimeComments({
       ...prev,
       globalComments: Math.max(0, prev.globalComments - 1),
     }));
+
+    // Si el comentario existe en el servidor, borrarlo también allí (antes solo se ocultaba aquí).
+    const sb = getSupabaseBrowser();
+    const isServerId = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(commentId);
+    if (sb && authUser && isServerId) {
+      (async () => {
+        const { error } = await sb.from("comments").delete().eq("id", commentId).eq("user_id", authUser.id);
+        if (error) toast.error("Se ocultó aquí, pero no se pudo borrar en el servidor.");
+      })();
+    }
 
     toast.success("Comentario eliminado");
   };

@@ -35,6 +35,20 @@ export function HoverCard({ card, children, width = 288 }: { card: ReactNode; ch
     if (hideTimer.current) clearTimeout(hideTimer.current);
   }, []);
 
+  // Con posición fija, la tarjeta debe seguir al ancla al hacer scroll o redimensionar.
+  const open = pos !== null;
+  useEffect(() => {
+    if (!open) return;
+    const onMove = () => place();
+    window.addEventListener("scroll", onMove, true);
+    window.addEventListener("resize", onMove);
+    return () => {
+      window.removeEventListener("scroll", onMove, true);
+      window.removeEventListener("resize", onMove);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open]);
+
   return (
     <>
       <span ref={anchor} onMouseEnter={show} onMouseLeave={hide} onFocus={show} onBlur={hide} className="inline-flex">
@@ -46,6 +60,8 @@ export function HoverCard({ card, children, width = 288 }: { card: ReactNode; ch
             style={{ position: "fixed", left: pos.left, top: pos.top, width, zIndex: 95 }}
             onMouseEnter={show}
             onMouseLeave={hide}
+            onFocus={show}
+            onBlur={hide}
           >
             {card}
           </div>,

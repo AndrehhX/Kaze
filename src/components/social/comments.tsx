@@ -47,7 +47,7 @@ export function CommentComposer({ targetType, targetId, parentId, onDone, autoFo
     },
     onError: (e) => toast.error(friendlyDbError(e)),
   });
-  if (!me) return <p className="text-xs text-muted"><Link href="/login" className="font-semibold text-primary-ink">Inicia sesiÃ³n</Link> para unirte a la conversaciÃ³n.</p>;
+  if (!me) return <p className="text-xs text-muted"><Link href="/login" className="font-semibold text-primary-ink">Inicia sesión</Link> para unirte a la conversación.</p>;
   return (
     <form
       className="space-y-2"
@@ -64,7 +64,7 @@ export function CommentComposer({ targetType, targetId, parentId, onDone, autoFo
         autoFocus={autoFocus}
         className="k-input !min-h-16 text-sm"
         maxLength={4000}
-        placeholder={parentId ? "Escribe una respuestaâ€¦" : "Escribe un comentarioâ€¦"}
+        placeholder={parentId ? "Escribe una respuesta…" : "Escribe un comentario…"}
         value={body}
         onChange={(e) => setBody(e.target.value)}
       />
@@ -73,7 +73,7 @@ export function CommentComposer({ targetType, targetId, parentId, onDone, autoFo
           <input type="checkbox" checked={spoiler} onChange={(e) => setSpoiler(e.target.checked)} className="accent-[var(--k-primary)]" /> Contiene spoilers
         </label>
         <button type="submit" className="k-btn k-btn-primary k-btn-sm ml-auto" disabled={!body.trim() || m.isPending}>
-          {m.isPending ? "Publicandoâ€¦" : parentId ? "Responder" : "Comentar"}
+          {m.isPending ? "Publicando…" : parentId ? "Responder" : "Comentar"}
         </button>
       </div>
     </form>
@@ -86,7 +86,7 @@ type AuthorPreview = {
   likes: number;
 };
 
-/** Tarjeta al pasar el cursor: banner, avatar, bio y mÃ©tricas del autor del comentario. */
+/** Tarjeta al pasar el cursor: banner, avatar, bio y métricas del autor del comentario. */
 function AuthorCard({ id, username }: { id: string; username: string }) {
   const q = useQuery({
     queryKey: ["author-preview", id],
@@ -104,6 +104,9 @@ function AuthorCard({ id, username }: { id: string; username: string }) {
   });
   const p = q.data?.profile;
   const shown = p?.display_name || username;
+  if (q.isError) {
+    return <div className="w-full rounded-xl border border-line bg-surface p-3 text-xs text-muted">No se pudo cargar el perfil.</div>;
+  }
   return (
     <div className="w-full overflow-hidden rounded-xl border border-line bg-surface text-left shadow-2xl">
       <div className="h-20 w-full bg-surface-high">
@@ -121,8 +124,8 @@ function AuthorCard({ id, username }: { id: string; username: string }) {
         <p className="text-xs text-muted">@{p?.username || username}</p>
         {p?.bio && <p className="mt-1 line-clamp-2 text-xs text-fg/80">{p.bio}</p>}
         <p className="mt-2 flex items-center gap-3 text-xs text-muted">
-          <span><b className="text-fg">{q.data?.comments ?? "â€¦"}</b> comentarios</span>
-          <span><b className="text-fg">{q.data?.likes ?? "â€¦"}</b> me gusta</span>
+          <span><b className="text-fg">{q.data?.comments ?? "…"}</b> comentarios</span>
+          <span><b className="text-fg">{q.data?.likes ?? "…"}</b> me gusta</span>
         </p>
         <Link href={`/profile/${p?.username || username}`} className="mt-2 inline-block text-xs font-semibold text-primary-ink hover:underline">
           Ver perfil â†’
@@ -147,7 +150,8 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
 
   // Likes globales (content_likes) de todos los comentarios del hilo, en una sola consulta.
   const likeRows = useQuery({
-    queryKey: ["comment-likes", targetType, targetId],
+    // Los ids van en la clave: al añadir/borrar comentarios la consulta se refresca sola.
+    queryKey: ["comment-likes", targetType, targetId, (data ?? []).map((c) => c.id).join(",")],
     enabled: !!data?.length,
     staleTime: 60_000,
     queryFn: async () => {
@@ -166,7 +170,8 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
     const { error: e } = mine
       ? await sb.from("content_likes").delete().eq("target_type", "comment").eq("target_id", id).eq("user_id", me)
       : await sb.from("content_likes").insert({ target_type: "comment", target_id: id, user_id: me });
-    if (e) toast.error(friendlyDbError(e));
+    // 23505 = clave duplicada (doble clic): el like ya estaba, no es un fallo.
+    if (e && e.code !== "23505") toast.error(friendlyDbError(e));
     else qc.invalidateQueries({ queryKey: ["comment-likes", targetType, targetId] });
   };
 
@@ -243,7 +248,7 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
     <div>
       {roots.length === 0 && (
         <p className="flex items-center gap-2 py-2 text-sm text-muted">
-          <MessageSquare className="size-4" aria-hidden /> AÃºn no hay comentarios. Â¡SÃ© el primero!
+          <MessageSquare className="size-4" aria-hidden /> Aún no hay comentarios. ¡Sé el primero!
         </p>
       )}
       <ul className="divide-y divide-line">
