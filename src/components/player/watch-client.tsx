@@ -134,6 +134,8 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
     codecPreference
   );
   const theater = useSettings((s) => s.player.theater);
+  const subtitleLang = useSettings((s) => s.player.subtitleLang);
+  const setPlayerPrefs = useSettings((s) => s.setPlayer);
 
   // Opciones de servidor REALES de este episodio (cada anime, episodio y audio
   // resuelve distinto): solo se muestran las que de verdad tienen fuente, con su
@@ -339,7 +341,10 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                       <div className="flex w-full sm:inline-flex sm:w-auto gap-1 rounded-xl bg-elevated p-1 border border-line">
                         <button
                           type="button"
-                          onClick={() => setPreferredAudio("latino")}
+                          onClick={() => {
+                            setPreferredAudio("latino");
+                            setPlayerPrefs({ subtitleLang: null });
+                          }}
                           className={cn(
                             "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
                             preferredAudio === "latino"
@@ -358,7 +363,10 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         </button>
                         <button
                           type="button"
-                          onClick={() => setPreferredAudio("ingles")}
+                          onClick={() => {
+                            setPreferredAudio("ingles");
+                            setPlayerPrefs({ subtitleLang: "en" });
+                          }}
                           disabled={grant.isEnglishDubAvailable === false}
                           title={grant.isEnglishDubAvailable === true ? "Doblaje inglés disponible" : grant.isEnglishDubAvailable === false ? "No hay una fuente inglesa verificada" : "Se comprobará al elegirlo"}
                           className={cn(
@@ -382,8 +390,11 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         </button>
                         <button
                           type="button"
-                          aria-label="Japonés con subtítulos en español"
-                          onClick={() => setPreferredAudio("sub")}
+                          aria-label="Japonés original con subtítulos seleccionables"
+                          onClick={() => {
+                            setPreferredAudio("sub");
+                            setPlayerPrefs({ subtitleLang: "es" });
+                          }}
                           className={cn(
                             "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
                             preferredAudio === "sub"
@@ -393,24 +404,30 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         >
                           <span>🇯🇵</span>
                           <span className="sm:hidden">Sub</span>
-                          <span className="hidden sm:inline">Sub español</span>
+                          <span className="hidden sm:inline">Japonés sub</span>
                         </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2 text-xs">
+                    <div className="flex flex-wrap items-center gap-2 text-xs">
                       <Captions className="size-4 text-accent" />
                       <span className="text-muted font-medium">Subtítulos:</span>
-                      <span
-                        className={cn(
-                          "rounded-full px-2.5 py-0.5 text-xs font-semibold border transition-colors",
-                          preferredAudio === "sub"
-                            ? "border-accent/40 bg-accent/15 text-accent"
-                            : "border-line bg-elevated text-muted"
-                        )}
-                      >
-                        {preferredAudio === "sub" || preferredAudio === "ingles" ? "Español (Integrados)" : "No necesarios (Doblaje)"}
-                      </span>
+                      <div className="flex gap-1 rounded-xl bg-elevated p-1 border border-line">
+                        {([["es", "Español"], ["en", "English"], [null, "Off"]] as const).map(([value, label]) => (
+                          <button
+                            key={label}
+                            type="button"
+                            aria-pressed={subtitleLang === value}
+                            onClick={() => setPlayerPrefs({ subtitleLang: value })}
+                            className={cn(
+                              "px-2.5 py-1 rounded-lg text-xs font-semibold transition-all",
+                              subtitleLang === value ? "bg-accent text-black shadow-sm" : "text-muted hover:text-fg"
+                            )}
+                          >
+                            {label}
+                          </button>
+                        ))}
+                      </div>
                     </div>
                   </div>
 

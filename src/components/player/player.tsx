@@ -627,14 +627,20 @@ export function Player({
 
   // ── Subtitles: own renderer (styling + delay) ──────────────────────
   const subTrackEls = useRef<Record<string, HTMLTrackElement | null>>({});
+  // El idioma de subtítulos es una preferencia independiente del audio: si cambia
+  // (Español / English / Off) se reselecciona la pista que corresponda.
   useEffect(() => {
-    if (!video) return;
+    if (!hs.subtitleTracks.length) return;
     const pick = prefs.subtitleLang;
-    if (subId === null && pick && hs.subtitleTracks.length) {
-      const t = hs.subtitleTracks.find((x) => x.lang === pick);
-      if (t) setSubId(t.id);
+    if (!pick) {
+      setSubId(null);
+      return;
     }
-  }, [hs.subtitleTracks, prefs.subtitleLang, subId, video]);
+    const current = hs.subtitleTracks.find((track) => track.id === subId);
+    if (current && (current.lang === pick || current.lang.startsWith(pick))) return;
+    const match = hs.subtitleTracks.find((track) => track.lang === pick) ?? hs.subtitleTracks.find((track) => track.lang.startsWith(pick));
+    setSubId(match?.id ?? null);
+  }, [hs.subtitleTracks, prefs.subtitleLang, subId]);
 
   useEffect(() => {
     if (!video) return;
@@ -774,6 +780,11 @@ export function Player({
 
   const pct = duration ? (time / duration) * 100 : 0;
   const selectedSub = hs.subtitleTracks.find((t) => t.id === subId);
+  // Calidad real de la fuente: niveles de hls.js o, si no hay, lo que anunció el servidor.
+  const sourceQuality =
+    hs.levels.length === 1
+      ? hs.levels[0].label
+      : grant.availableServers?.find((option) => option.id === grant.currentServer)?.name ?? "Original";
   const VolumeIcon = prefs.muted || prefs.volume === 0 ? VolumeX : prefs.volume < 0.5 ? Volume1 : Volume2;
   const showUi = controlsVisible || !playing || Boolean(fatal);
 
@@ -1253,10 +1264,9 @@ export function Player({
                     </>
                   ) : (
                     <>
-                      <Choice label="1080p (Full HD)" hint="Máxima resolución" on={true} onClick={() => {}} />
-                      <Choice label="Automático (1080p)" hint="Recomendado" on={false} onClick={() => {}} />
+                      <Choice label={sourceQuality} hint="Calidad de la fuente" on={true} onClick={() => {}} />
                       <p className="px-3 py-2 text-xs text-white/60">
-                        Reproduciendo en resolución máxima original Full HD (1080p).
+                        Esta fuente entrega una sola calidad ({sourceQuality}). Se reproduce tal cual.
                       </p>
                     </>
                   )}
