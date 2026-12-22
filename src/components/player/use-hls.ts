@@ -8,7 +8,7 @@ import type { MediaAsset } from "@/lib/media/types";
 
 export type QualityLevel = { index: number; height: number; bitrate: number; label: string };
 export type AudioTrack = { index: number; label: string; lang: string };
-export type SubTrack = { id: string; label: string; lang: string; source: "sidecar" | "hls"; hlsIndex?: number };
+export type SubTrack = { id: string; label: string; lang: string; source: "sidecar" | "hls" | "native"; hlsIndex?: number };
 
 export type HlsState = {
   levels: QualityLevel[];
@@ -64,16 +64,54 @@ export function useHls(video: HTMLVideoElement | null, asset: MediaAsset, retryK
         (/iPad|iPhone|iPod/.test(navigator.userAgent) ||
           (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1));
 
+      // En reproducción nativa (Safari/iOS) las pistas no llegan por eventos de hls.js:
+      // se enumeran directamente del <video> en cuanto el manifiesto las registra.
+      type NativeAudioTrack = { label?: string; language?: string; enabled: boolean };
+      type NativeMediaElement = HTMLVideoElement & {
+        audioTracks?: { length: number; [index: number]: NativeAudioTrack; addEventListener?: EventTarget["addEventListener"]; removeEventListener?: EventTarget["removeEventListener"] };
+      };
+      const nativeVideo = video as NativeMediaElement;
+      const syncNativeTracks = () => {
+        const textTracks: SubTrack[] = Array.from(video.textTracks)
+          .filter((t) => t.kind === "subtitles" || t.kind === "captions")
+          .map((t, i) => ({ id: `native-${i}`, label: t.label || t.language || `Subtítulos ${i + 1}`, lang: t.language || "", source: "native" as const }));
+        const audioList = nativeVideo.audioTracks;
+        const audioTracks: AudioTrack[] = [];
+        if (audioList) {
+          for (let i = 0; i < audioList.length; i++) {
+            const t = audioList[i];
+            audioTracks.push({ index: i, label: t.label || t.language || `Audio ${i + 1}`, lang: t.language || "" });
+          }
+        }
+        setState((s) => ({ ...s, subtitleTracks: [...sidecar, ...textTracks], audioTracks }));
+      };
+      const attachNative = () => {
+        setState((s) => ({ ...s, engine: "native" }));
+        const onChange = () => syncNativeTracks();
+        video.textTracks.addEventListener("addtrack", onChange);
+        nativeVideo.audioTracks?.addEventListener?.("addtrack", onChange);
+        video.addEventListener("loadedmetadata", onChange);
+        syncNativeTracks();
+        return () => {
+          video.textTracks.removeEventListener("addtrack", onChange);
+          nativeVideo.audioTracks?.removeEventListener?.("addtrack", onChange);
+          video.removeEventListener("loadedmetadata", onChange);
+        };
+      };
+
       if (isAppleDevice && video.canPlayType("application/vnd.apple.mpegurl")) {
         video.src = asset.src;
-        setState((s) => ({ ...s, engine: "native" }));
+        const detachNative = attachNative();
         const onNativeErr = () => {
           if ((video.error?.code === 3 || video.error?.code === 4) && onCodecError) {
             onCodecError();
           }
         };
         video.addEventListener("error", onNativeErr, { once: true });
-        removeListeners = () => video.removeEventListener("error", onNativeErr);
+        removeListeners = () => {
+          detachNative();
+          video.removeEventListener("error", onNativeErr);
+        };
         return;
       }
 
@@ -82,14 +120,17 @@ export function useHls(video: HTMLVideoElement | null, asset: MediaAsset, retryK
       if (!HlsCtor.isSupported()) {
         if (video.canPlayType("application/vnd.apple.mpegurl")) {
           video.src = asset.src;
-          setState((s) => ({ ...s, engine: "native" }));
+          const detachNative = attachNative();
           const onNativeErr = () => {
             if ((video.error?.code === 3 || video.error?.code === 4) && onCodecError) {
               onCodecError();
             }
           };
           video.addEventListener("error", onNativeErr, { once: true });
-          removeListeners = () => video.removeEventListener("error", onNativeErr);
+          removeListeners = () => {
+            detachNative();
+            video.removeEventListener("error", onNativeErr);
+          };
         } else {
           setState((s) => ({ ...s, fatal: "Este navegador no puede reproducir flujos HLS." }));
         }
@@ -188,8 +229,16 @@ export function useHls(video: HTMLVideoElement | null, asset: MediaAsset, retryK
     setState((s) => ({ ...s, autoLevel: index === -1, currentLevel: index === -1 ? s.currentLevel : index }));
   }, []);
   const setAudio = useCallback((index: number) => {
-    if (hlsRef.current) hlsRef.current.audioTrack = index;
-  }, []);
+    if (hlsRef.current) {
+      hlsRef.current.audioTrack = index;
+      return;
+    }
+    // Safari/iOS nativo: AudioTrackList no es estándar, pero existe en el elemento.
+    const list = (video as (HTMLVideoElement & { audioTracks?: { length: number; [i: number]: { enabled: boolean } } }) | null)?.audioTracks;
+    if (!list) return;
+    for (let i = 0; i < list.length; i++) list[i].enabled = i === index;
+    setState((s) => ({ ...s, audioTrack: index }));
+  }, [video]);
   const setHlsSubtitle = useCallback((index: number) => {
     const h = hlsRef.current;
     if (!h) return;

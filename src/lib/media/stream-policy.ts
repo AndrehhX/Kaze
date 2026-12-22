@@ -63,6 +63,7 @@ export const ALLOWED_CDN_DOMAINS: string[] = [
   'cdn.megavid.buzz',
   'megavid.se',
   'analytics.anixo.buzz',
+  'mysubsplay.com',
   'strem.io',
   'subs5.strem.io',
   'opensubtitles-v3.strem.io',

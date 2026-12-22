@@ -131,6 +131,14 @@ describe('reparto HLS entre Worker y VPS', () => {
     expect(lines[4]).toMatch(/^https:\/\/worker\.example\/api\/stream\/proxy\?/);
   });
 
+  it('reescribe claves AES-128 e init segments de fMP4 (necesario en iOS)', () => {
+    const manifest = `#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI="key.bin"\n#EXT-X-MAP:URI="init.mp4"\n#EXTINF:4,\nsegment.m4s`;
+    const rewritten = rewriteM3U8(manifest, 'https://video.example/hls/index.m3u8', '', '', '/api/stream/proxy');
+    expect(rewritten).toContain('URI="/api/stream/proxy?url=https%3A%2F%2Fvideo.example%2Fhls%2Fkey.bin');
+    expect(rewritten).toContain('URI="/api/stream/proxy?url=https%3A%2F%2Fvideo.example%2Fhls%2Finit.mp4');
+    expect(rewritten).toContain('/api/stream/proxy?url=https%3A%2F%2Fvideo.example%2Fhls%2Fsegment.m4s');
+  });
+
   it('permite que Gcore use el Worker como origen para /api/stream/seg', async () => {
     const source = 'https://test-streams.mux.dev/x36xhzz/segment.ts';
     const secret = 'test-secret';

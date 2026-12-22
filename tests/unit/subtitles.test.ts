@@ -1,0 +1,84 @@
+import { describe, expect, it } from 'vitest';
+import {
+  mergeSubtitleTracks,
+  normalizeSubtitleTitle,
+  parseSubtitleEndSeconds,
+  scoreSpanishTrack,
+  spanishTracksFrom,
+  subtitleApiPath,
+} from '@/lib/media/subtitles';
+import { parseEpisodeAnchors, parseServerList } from '@/lib/media/providers/stream/providers/anikoto';
+
+describe('subtítulos en español', () => {
+  const payload = {
+    subtitles: [
+      { lang: 'eng', url: 'https://subs5.strem.io/en/1', subtitleFileName: 'Naruto 01.srt' },
+      { lang: 'spa', url: 'https://subs5.strem.io/es/1', subtitleFileName: 'Naruto Shippuuden 01-02.srt' },
+      { lang: 'spa', url: 'https://subs5.strem.io/es/2', subtitleFileName: 'Naruto 01.srt' },
+      { lang: 'spa', url: 'https://subs5.strem.io/es/2', subtitleFileName: 'Naruto 01 duplicado.srt' },
+    ],
+  };
+
+  it('solo devuelve pistas en español, sin duplicados por URL', () => {
+    const tracks = spanishTracksFrom(payload, { title: 'Naruto', episodeNumber: 1 });
+    expect(tracks).toHaveLength(2);
+    expect(tracks.every((track) => track.lang === 'spa')).toBe(true);
+    expect(new Set(tracks.map((track) => track.url)).size).toBe(2);
+  });
+
+  it('penaliza secuelas etiquetadas con el show equivocado y premia el episodio', () => {
+    const correct = scoreSpanishTrack({ subtitleFileName: 'Naruto 01.srt' }, { title: 'Naruto', episodeNumber: 1 });
+    const wrong = scoreSpanishTrack({ subtitleFileName: 'Naruto Shippuuden 01-02.srt' }, { title: 'Naruto', episodeNumber: 1 });
+    expect(correct).toBeGreaterThan(wrong);
+    expect(spanishTracksFrom(payload, { title: 'Naruto', episodeNumber: 1 })[0].subtitleFileName).toBe('Naruto 01.srt');
+  });
+
+  it('lee el último timestamp de un SRT/VTT', () => {
+    const srt = `1\n00:00:01,000 --> 00:00:03,500\nHola\n\n2\n00:01:20,500 --> 00:01:23,800\nAdiós`;
+    expect(parseSubtitleEndSeconds(srt)).toBeCloseTo(83.8, 3);
+    expect(parseSubtitleEndSeconds('')).toBe(0);
+  });
+
+  it('normaliza títulos y construye la ruta del conversor', () => {
+    expect(normalizeSubtitleTitle('Shingeki no Kyojin: ¡El final!')).toBe('shingeki no kyojin el final');
+    expect(subtitleApiPath('https://subs5.strem.io/es/1')).toBe('/api/subtitles?url=https%3A%2F%2Fsubs5.strem.io%2Fes%2F1');
+  });
+
+  it('fusiona pistas dejando primero las de español y sin repetir URL', () => {
+    const merged = mergeSubtitleTracks(
+      [{ label: 'English', lang: 'en', src: '/en.vtt' }, { label: 'Español', lang: 'es', src: '/es.vtt' }],
+      [{ label: 'Español (alt)', lang: 'es', src: '/es2.vtt' }],
+    );
+    expect(merged.map((track) => track.src)).toEqual(['/es2.vtt', '/es.vtt', '/en.vtt']);
+  });
+});
+
+describe('parseo de anikoto', () => {
+  it('lee los anclajes de episodios con sus atributos', () => {
+    const html = `<ul class="ep-range">
+      <li><a href="https://anikototv.bz/watch/one-piece/1" data-num="1" data-ids="111" data-mal="21" data-timestamp="1700" data-slug="one-piece" data-sub="1" data-dub="1">1</a></li>
+      <li><a href="/watch/one-piece/2" data-num="2" data-ids="222" data-sub="1" data-dub="0">2</a></li>
+    </ul>`;
+    const episodes = parseEpisodeAnchors(html);
+    expect(episodes).toHaveLength(2);
+    expect(episodes[0]).toMatchObject({ num: 1, ids: '111', mal: '21', hasSub: true, hasDub: true });
+    expect(episodes[1]).toMatchObject({ num: 2, ids: '222', hasSub: true, hasDub: false });
+  });
+
+  it('separa servidores por tipo (sub/dub/dl)', () => {
+    const html = `
+      <div class="type" data-type="sub"><ul>
+        <li data-link-id="abc" data-sv-id="1">Vidstream-2</li>
+        <li data-link-id="def" data-sv-id="2">HD-2</li>
+      </ul></div>
+      <div class="type" data-type="dub"><ul>
+        <li data-link-id="ghi" data-sv-id="3">Vidstream-2</li>
+      </ul></div>
+      <div class="type" data-type="dl"><ul>
+        <li data-link-id="jkl" data-sv-id="4">Kiwi</li>
+      </ul></div>`;
+    const servers = parseServerList(html);
+    expect(servers.map((server) => `${server.type}:${server.name}`)).toEqual(['sub:Vidstream-2', 'sub:HD-2', 'dub:Vidstream-2', 'dl:Kiwi']);
+    expect(servers[0]).toMatchObject({ linkId: 'abc', svId: '1' });
+  });
+});

@@ -3,11 +3,12 @@ export const USER_AGENT =
 
 const PROXY_BASE = process.env.NEXT_PUBLIC_STREAM_PROXY_URL || 'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy';
 
-export type DirectMediaProvider = 'zilla-hls' | 'jkanime-hls' | 'okru' | 'mp4upload' | 'yourupload';
+export type DirectMediaProvider = 'zilla-hls' | 'jkanime-hls' | 'anikoto-hls' | 'okru' | 'mp4upload' | 'yourupload';
 
 export const DIRECT_PROVIDER_HOSTS: Record<DirectMediaProvider, string[]> = {
   'zilla-hls': ['zilla-networks.com'],
   'jkanime-hls': ['jkanime.net', 'jkdesa.com', 'ducvomes.com', 'playmudos.com', 'mcloud.to', 'vizcloud.online', 'rapid-cloud.co', 'bunnycdn.com', 'rabbitstream.net'],
+  'anikoto-hls': ['megaplay.buzz', 'vidwish.live', 'vidtube.site'],
   okru: ['ok.ru', 'okcdn.ru', 'odnoklassniki.ru'],
   mp4upload: ['mp4upload.com'],
   yourupload: ['yourupload.com'],
@@ -34,7 +35,7 @@ export function getClientMediaUrl(input: {
 /**
  * Genera la URL relativa para que el cliente acceda a través del proxy seguro de Next.js.
  */
-function toClientProxyUrl(targetUrl: string, referer = '', origin = ''): string {
+export function toClientProxyUrl(targetUrl: string, referer = '', origin = ''): string {
   const p = new URLSearchParams({ url: targetUrl });
   if (referer) p.set('referer', referer);
   if (origin) p.set('origin', origin);

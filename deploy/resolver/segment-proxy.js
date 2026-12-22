@@ -37,7 +37,7 @@ const ALLOWED_CDN_DOMAINS = [
   'roburnt10.store', 'zilla-networks.com', 'uns.bio', 'animeflv.net', 'www3.animeflv.net', 'jkanime.net',
   'playmudos.com', 'ducvomes.com', 'jkdesa.com', 'mega.nz', 'ok.ru', 'okcdn.ru', 'odnoklassniki.ru', 'anixo.buzz',
   'megavid.buzz', 'cp.megavid.buzz', 'cdn.megavid.buzz', 'megavid.se', 'commondatastorage.googleapis.com',
-  'test-streams.mux.dev',
+  'test-streams.mux.dev', 'mysubsplay.com',
 ];
 
 function isAllowed(parsed) {

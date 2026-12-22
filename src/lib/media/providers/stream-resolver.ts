@@ -2,10 +2,12 @@ import { fetchAniSkipMarkers } from '../aniskip';
 import { isMalIdDubbedInSpanish, resolveMalId } from '../dub-catalog';
 import type { MediaAsset, TimingMarker } from '../types';
 import { isStreamAvailable } from '../stream-availability';
+import { mergeSubtitleTracks, resolveSpanishSubtitles } from '../subtitles';
 import { DIRECT_PROVIDER_HOSTS, mediaUrlForProvider, type DirectMediaProvider } from './stream/http';
 import type { ResolvedStream, StreamResolutionOptions } from './stream/types';
 import { resolveFromAnimeAV1 } from './stream/providers/animeav1';
 import { resolveFromAnimeFLV } from './stream/providers/animeflv';
+import { resolveFromAnikoto } from './stream/providers/anikoto';
 import { resolveFromJKanime } from './stream/providers/jkanime';
 import { resolveFromLatanime } from './stream/providers/latanime';
 import { resolveFromMonosChinos } from './stream/providers/monoschinos';
@@ -109,7 +111,21 @@ export async function resolvePlayableStream(
   const pending = streamInflight.get(cacheKey);
   if (pending) return pending;
 
-  const task = resolvePlayableStreamUncached({ ...opts, excludeAssetIds }).then((res) => {
+  const task = resolvePlayableStreamUncached({ ...opts, excludeAssetIds }).then(async (res) => {
+    if (res) {
+      // Best effort: los subtítulos en español nunca deben bloquear ni tumbar la reproducción.
+      const spanish = await Promise.race([
+        resolveSpanishSubtitles({
+          anilistId: opts.anilistId,
+          malId: opts.malId,
+          episodeNumber: opts.episodeNumber,
+          format: opts.format,
+          expectedDuration: res.asset.durationVerified ? res.asset.duration : undefined,
+        }).catch(() => []),
+        new Promise<[]>((resolve) => setTimeout(() => resolve([]), 2500)),
+      ]);
+      if (spanish.length) res.asset.subtitles = mergeSubtitleTracks(res.asset.subtitles ?? [], spanish);
+    }
     streamCache.set(cacheKey, {
       value: res,
       expiresAt: Date.now() + (res ? STREAM_TTL_HIT_MS : STREAM_TTL_MISS_MS),
@@ -177,6 +193,9 @@ async function resolvePlayableStreamUncached(
     onlyRequestedKind(resolveFromMonosChinos(malId, opts.title, opts.episodeNumber, opts.titleRomaji, srv, opts.format, opts.sourceEpisodeOffset), srv);
   const tryFlv = (srv: 'fast' | 'clean' = 'clean') =>
     onlyRequestedKind(resolveFromAnimeFLV(opts.title, opts.episodeNumber, malId, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), srv);
+  // Anikoto solo entrega HLS: se ofrece en el servidor "fast" y como último recurso.
+  const tryAni = (aud: string) =>
+    onlyRequestedKind(resolveFromAnikoto(opts.title, opts.episodeNumber, aud, opts.titleRomaji, 'fast', opts.format, opts.sourceEpisodeOffset, opts.codecPreference), 'fast');
 
   // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino o Castellano) ---
   if (isDubRequested) {
@@ -198,6 +217,7 @@ async function resolvePlayableStreamUncached(
       streamResult =
         (av1Res.status === 'fulfilled' && av1Res.value) ? av1Res.value :
         (latRes.status === 'fulfilled' && latRes.value) ? latRes.value : null;
+      if (!streamResult) streamResult = await tryAni(dialect);
 
     }
 
@@ -238,6 +258,7 @@ async function resolvePlayableStreamUncached(
         streamResult = await tryJk();
         if (!streamResult) streamResult = await tryAv1('sub', 'fast');
         if (!streamResult) streamResult = await tryMc('fast');
+        if (!streamResult) streamResult = await tryAni('sub');
       }
     }
 
@@ -263,6 +284,7 @@ async function resolvePlayableStreamUncached(
   if (!streamResult && serverPref === 'fast') streamResult = await tryJk('fast');
   if (!streamResult) streamResult = await tryMc(serverPref);
   if (!streamResult && serverPref === 'clean') streamResult = await tryFlv('clean');
+  if (!streamResult && serverPref === 'fast') streamResult = await tryAni(isDubbed ? 'latino' : 'sub');
 
   // --- E. Inyectar marcas AniSkip y lista de servidores disponibles ---
   if (streamResult) {

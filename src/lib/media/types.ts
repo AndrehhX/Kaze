@@ -25,6 +25,8 @@ export type MediaAsset = {
   markers: TimingMarker[];
   /** Approximate runtime in seconds, used before metadata loads. */
   duration: number;
+  /** `duration` comes from the stream manifest (not a provider estimate). */
+  durationVerified?: boolean;
 };
 
 export type CatalogEpisode = {
