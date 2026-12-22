@@ -342,12 +342,30 @@ export function AnimeComments({
   };
 
   // Publicar comentario
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const cleanText = bodyText.trim();
     if (!cleanText) return;
 
     setIsSubmitting(true);
+
+    // Primero el servidor: si falla, se conserva lo escrito y se avisa del error
+    // (antes se borraba el texto y se decía "publicado" aunque no se guardara).
+    const sb = getSupabaseBrowser();
+    if (sb && authUser) {
+      const { error } = await sb.from("comments").insert({
+        user_id: authUser.id,
+        target_type: "discussion",
+        target_id: `${seriesId}:${episodeId || "1"}`,
+        body: cleanText,
+        has_spoilers: hasSpoilers,
+      });
+      if (error) {
+        toast.error(error.message || "No se pudo publicar el comentario. Inténtalo de nuevo.");
+        setIsSubmitting(false);
+        return;
+      }
+    }
 
     const statsMap = getUserStatsMap();
     const myCurrentStats = statsMap[activeUser.username] || { likesReceived: 0, globalComments: 0 };
@@ -384,22 +402,6 @@ export function AnimeComments({
     setComments(nextList);
     try {
       localStorage.setItem(getStorageKey(seriesId, episodeId), JSON.stringify(nextList));
-    } catch {}
-
-    // Intento de guardado en Supabase si está disponible
-    try {
-      const sb = getSupabaseBrowser();
-      if (sb && authUser) {
-        sb.from("comments")
-          .insert({
-            user_id: authUser.id,
-            target_type: "discussion",
-            target_id: `${seriesId}:${episodeId || "1"}`,
-            body: cleanText,
-            has_spoilers: hasSpoilers,
-          })
-          .then(() => {}, () => {});
-      }
     } catch {}
 
     setBodyText("");
