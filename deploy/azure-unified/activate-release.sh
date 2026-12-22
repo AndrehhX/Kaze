@@ -79,6 +79,13 @@ if ! systemctl restart orunei-web; then
   exit 1
 fi
 
+# La caché de rutas se comparte entre releases y puede guardar fragmentos
+# renderizados que apuntan a chunks JS de un build anterior (la página carga
+# código viejo aunque el HTML sea nuevo). Se vacía al activar: se regenera sola.
+if [[ -d "$BASE/shared/cache/route-cache" ]]; then
+  find "$BASE/shared/cache/route-cache" -mindepth 1 -maxdepth 1 -exec rm -rf {} +
+fi
+
 # 1) El proceso responde. 2) La portada real responde 200: /robots.txt solo no detecta
 # una portada rota (nos pasó: "/" daba 500 y el deploy se daba por bueno).
 ready=0
