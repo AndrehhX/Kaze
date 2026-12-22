@@ -102,6 +102,16 @@ export function parseEpisodeAnchors(html: string): AnikotoEpisode[] {
 
 type AnikotoServer = { linkId: string; svId: string; name: string; type: string };
 
+/** Softsub primero (pistas separadas) y hardsub después; dentro de cada grupo, el orden del sitio. */
+export function orderServersForAudio(servers: AnikotoServer[], isDub: boolean): AnikotoServer[] {
+  const softTypes = isDub ? ['dub'] : ['sub'];
+  const hardTypes = isDub ? ['dsub'] : ['hsub'];
+  return [
+    ...servers.filter((server) => softTypes.includes(server.type)),
+    ...servers.filter((server) => hardTypes.includes(server.type)),
+  ];
+}
+
 export function parseServerList(html: string): AnikotoServer[] {
   const servers: AnikotoServer[] = [];
   for (const block of html.matchAll(/<div class="type" data-type="([^"]+)">([\s\S]*?)<\/ul>\s*<\/div>/g)) {
@@ -207,9 +217,10 @@ export async function resolveFromAnikoto(
 
   const serverList = await fetchJson(`${base}/ajax/server/list?servers=${encodeURIComponent(target.ids)}`, watchUrl);
   const servers = parseServerList(String(serverList?.result ?? ''));
-  const wantedTypes = isDub ? ['dub', 'dsub'] : ['sub', 'hsub'];
-  const ordered = servers.filter((server) => wantedTypes.includes(server.type));
-  debug('servidores', servers.map((s) => `${s.type}:${s.name}`), 'elegidos', ordered.map((s) => s.name));
+  // Softsub primero (pistas separadas) y hardsub después: el vídeo limpio es preferible,
+  // pero un hardsub sigue siendo mejor que no reproducir nada.
+  const ordered = orderServersForAudio(servers, isDub);
+  debug('servidores', servers.map((s) => `${s.type}:${s.name}`), 'elegidos', ordered.map((s) => `${s.type}:${s.name}`));
 
   for (const server of ordered.slice(0, 4)) {
     const resolved = await fetchJson(`${base}/ajax/server?get=${encodeURIComponent(server.linkId)}`, `${base}/`);
@@ -270,8 +281,9 @@ export async function resolveFromAnikoto(
         default: Boolean(track.default),
       }));
 
+    const hardsub = server.type === 'hsub' || server.type === 'dsub';
     return {
-      serverName: `Anikoto ${isDub ? 'Dub' : 'Sub'} (${server.name})`,
+      serverName: `Anikoto ${isDub ? 'Dub' : 'Sub'} (${server.name}${hardsub ? ' · hardsub' : ''})`,
       audioLanguage: isDub ? (preferredAudio === 'ingles' ? 'en' : 'es-419') : 'ja',
       quality,
       qualityVerified: master.height > 0,

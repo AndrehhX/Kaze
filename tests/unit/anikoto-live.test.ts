@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { resolveFromAnikoto } from '@/lib/media/providers/stream/providers/anikoto';
-import { resolveSpanishSubtitles } from '@/lib/media/subtitles';
+import { resolveSubtitleTracks } from '@/lib/media/subtitles';
 
 /**
  * Prueba en vivo del proveedor anikoto (red real, sitios de terceros).
@@ -48,9 +48,9 @@ describe.runIf(live)('anikoto live', () => {
     expect(resolved?.audioLanguage).toBe('en');
   }, 180000);
 
-  it('subtítulos en español: los que no cuadran con la duración se descartan', async () => {
-    const loose = await resolveSpanishSubtitles({ anilistId: 20, malId: 20, episodeNumber: 1, format: 'TV' });
-    const checked = await resolveSpanishSubtitles({ anilistId: 20, malId: 20, episodeNumber: 1, format: 'TV', expectedDuration: 1440 });
+  it('subtítulos propios: los que no cuadran con la duración se descartan', async () => {
+    const loose = await resolveSubtitleTracks({ anilistId: 20, malId: 20, episodeNumber: 1, format: 'TV', existingLangs: ['en'] });
+    const checked = await resolveSubtitleTracks({ anilistId: 20, malId: 20, episodeNumber: 1, format: 'TV', expectedDuration: 1440, existingLangs: ['en'] });
     console.log('ES SUBS sin duración', JSON.stringify(loose.map((t) => t.label)), 'con duración', JSON.stringify(checked.map((t) => t.label)));
     expect(Array.isArray(checked)).toBe(true);
     for (const track of checked) expect(track.lang).toBe('es');

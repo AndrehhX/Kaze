@@ -1,16 +1,18 @@
 import { resolveMalId } from "./dub-catalog";
+import { normalizeSubtitleLang, SUBTITLE_LANG_ISO3, subtitleLangLabel } from "./subtitle-languages";
 import type { SubtitleTrackAsset } from "./types";
 
 /**
- * Subtítulos en español para cualquier fuente de vídeo.
+ * Subtítulos propios para cualquier fuente de vídeo.
  *
  * OpenSubtitles v3 (servido por el addon público de Strem.io) no pide clave y
  * su CDN (subs5.strem.io) ya está en la lista blanca del proxy. El id IMDb se
  * saca de los enlaces externos de AniList o, si no está, de la búsqueda pública
  * de IMDb por título.
  *
- * Es "best effort": si no hay subtítulo o algo falla, el vídeo se reproduce
- * igual. Los SRT se convierten a WebVTT en /api/subtitles.
+ * Idiomas: KAZE_SUBTITLE_LANGS (por defecto "es,en"). Solo se piden los que el
+ * vídeo no traiga ya, se ordenan y se valida su duración. Es "best effort": si
+ * no hay subtítulo o algo falla, el vídeo se reproduce igual.
  */
 
 const OPENSUBTITLES_BASE = "https://opensubtitles-v3.strem.io";
@@ -20,6 +22,7 @@ const SUBTITLE_API_PATH = "/api/subtitles";
 const IMDB_TTL_MS = 24 * 3600_000;
 const SUBS_TTL_MS = 6 * 3600_000;
 const MAX_CACHE = 500;
+const MAX_EXTRA_TRACKS = 3;
 
 type ImdbEntry = { imdb: string | null; title: string; at: number };
 type SubsEntry = { tracks: SubtitleTrackAsset[]; at: number };
@@ -61,16 +64,32 @@ export function normalizeSubtitleTitle(value: string): string {
     .trim();
 }
 
+/** Idiomas configurados que aún no trae el vídeo (máx. 3 para no disparar peticiones). */
+export function configuredSubtitleLangs(existingLangs: string[] = []): string[] {
+  if (process.env.KAZE_SPANISH_SUBS_ENABLED === "0") return [];
+  const raw = process.env.KAZE_SUBTITLE_LANGS ?? "es,en";
+  const existing = new Set(existingLangs.map((lang) => normalizeSubtitleLang(lang)).filter(Boolean));
+  return [...new Set(raw.split(",").map((lang) => normalizeSubtitleLang(lang)).filter(Boolean))]
+    .filter((lang) => !existing.has(lang))
+    .slice(0, 3);
+}
+
+export function isSubtitleForLang(track: OpenSubtitlesTrack, lang: string): boolean {
+  if (!track.url) return false;
+  const code = SUBTITLE_LANG_ISO3[lang] ?? lang;
+  return String(track.lang ?? "").toLowerCase() === code;
+}
+
 /** "spa" es el código ISO-639-2 que usa OpenSubtitles para español. */
 export function isSpanishSubtitle(track: OpenSubtitlesTrack): boolean {
-  return /^(spa|es)$/i.test(track.lang ?? "") && Boolean(track.url);
+  return isSubtitleForLang(track, "es");
 }
 
 /**
  * Puntúa un subtítulo por lo bien que su nombre encaja con el anime y el episodio.
  * Penaliza secuelas (Shippuden en un Naruto) que OpenSubtitles etiqueta mal a menudo.
  */
-export function scoreSpanishTrack(track: OpenSubtitlesTrack, opts: { title?: string; episodeNumber?: number } = {}): number {
+export function scoreTrack(track: OpenSubtitlesTrack, opts: { title?: string; episodeNumber?: number } = {}): number {
   const name = normalizeSubtitleTitle(`${track.subtitleFileName ?? ""} ${track.movieReleaseName ?? ""}`);
   if (!name) return 0;
   const title = normalizeSubtitleTitle(opts.title ?? "");
@@ -87,22 +106,34 @@ export function scoreSpanishTrack(track: OpenSubtitlesTrack, opts: { title?: str
   return score;
 }
 
-/** Candidatos en español ordenados de mejor a peor (máx. 3 para validar). */
-export function spanishTracksFrom(
+/** Alias histórico usado por las pruebas. */
+export const scoreSpanishTrack = scoreTrack;
+
+/** Candidatos de un idioma ordenados de mejor a peor (máx. 3 para validar). */
+export function tracksForLang(
   payload: OpenSubtitlesPayload,
+  lang: string,
   opts: { title?: string; episodeNumber?: number } = {},
 ): OpenSubtitlesTrack[] {
   const seen = new Set<string>();
   const candidates = (payload.subtitles ?? []).filter((track) => {
-    if (!isSpanishSubtitle(track) || !track.url || seen.has(track.url)) return false;
+    if (!isSubtitleForLang(track, lang) || !track.url || seen.has(track.url)) return false;
     seen.add(track.url);
     return true;
   });
   return candidates
-    .map((track, index) => ({ track, index, score: scoreSpanishTrack(track, opts) }))
+    .map((track, index) => ({ track, index, score: scoreTrack(track, opts) }))
     .sort((a, b) => b.score - a.score || a.index - b.index)
     .slice(0, 3)
     .map((entry) => entry.track);
+}
+
+/** Candidatos en español (compatibilidad). */
+export function spanishTracksFrom(
+  payload: OpenSubtitlesPayload,
+  opts: { title?: string; episodeNumber?: number } = {},
+): OpenSubtitlesTrack[] {
+  return tracksForLang(payload, "es", opts);
 }
 
 /** Último timestamp (segundos) de un SRT/VTT; 0 si no se puede leer. */
@@ -124,7 +155,7 @@ export function subtitleApiPath(url: string): string {
   return `${SUBTITLE_API_PATH}?url=${encodeURIComponent(url)}`;
 }
 
-/** Deduplica por URL y deja primero las pistas en español. */
+/** Deduplica por URL y deja primero las pistas con `priorityLangs` (español por defecto). */
 export function mergeSubtitleTracks(existing: SubtitleTrackAsset[], extra: SubtitleTrackAsset[]): SubtitleTrackAsset[] {
   const seen = new Set<string>();
   const all = [...extra, ...existing].filter((track) => {
@@ -135,10 +166,10 @@ export function mergeSubtitleTracks(existing: SubtitleTrackAsset[], extra: Subti
   return all.sort((a, b) => Number(b.lang.startsWith("es")) - Number(a.lang.startsWith("es")));
 }
 
-function toTrackAssets(tracks: OpenSubtitlesTrack[]): SubtitleTrackAsset[] {
+function toTrackAssets(tracks: OpenSubtitlesTrack[], lang: string): SubtitleTrackAsset[] {
   return tracks.slice(0, 2).map((track, index) => ({
-    label: index ? "Español (alternativo)" : "Español",
-    lang: "es",
+    label: index ? `${subtitleLangLabel(lang)} (alternativo)` : subtitleLangLabel(lang),
+    lang,
     src: subtitleApiPath(track.url!),
     default: false,
   }));
@@ -214,43 +245,34 @@ async function imdbAndTitleForMal(malId: string): Promise<{ imdb: string | null;
   return { imdb, title };
 }
 
-/**
- * Resuelve hasta dos pistas de subtítulos en español para un episodio.
- * Nunca lanza: devuelve [] si no hay subtítulo o falla la red.
- */
-export async function resolveSpanishSubtitles(input: {
-  anilistId: number;
-  malId?: number | null;
+async function resolveForLang(input: {
+  imdb: string;
+  title: string;
+  lang: string;
   episodeNumber: number;
-  format?: string | null;
+  isMovie: boolean;
   expectedDuration?: number;
 }): Promise<SubtitleTrackAsset[]> {
-  if (process.env.KAZE_SPANISH_SUBS_ENABLED === "0") return [];
-  const malId = input.malId ? String(input.malId) : resolveMalId(input.anilistId);
-  if (!malId) return [];
-  const isMovie = /movie/i.test(input.format ?? "");
-  const cacheKey = `${malId}:${isMovie ? "movie" : input.episodeNumber}:${input.expectedDuration ? Math.round(input.expectedDuration / 60) : 0}`;
+  const { imdb, title, lang, episodeNumber, isMovie, expectedDuration } = input;
+  const cacheKey = `${imdb}:${isMovie ? "movie" : episodeNumber}:${lang}:${expectedDuration ? Math.round(expectedDuration / 60) : 0}`;
   const cached = readCache(subsCache, cacheKey, SUBS_TTL_MS);
   if (cached) return cached.tracks;
 
   let tracks: SubtitleTrackAsset[] = [];
   try {
-    const { imdb, title } = await imdbAndTitleForMal(malId);
-    if (imdb) {
-      const endpoint = isMovie
-        ? `${OPENSUBTITLES_BASE}/subtitles/movie/${imdb}.json`
-        : `${OPENSUBTITLES_BASE}/subtitles/series/${imdb}:1:${input.episodeNumber}.json`;
-      const res = await fetch(endpoint, {
-        headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(3000),
-        cache: "no-store",
-      });
-      if (res.ok) {
-        const payload = (await res.json().catch(() => null)) as OpenSubtitlesPayload | null;
-        if (payload) {
-          const ranked = spanishTracksFrom(payload, { title, episodeNumber: input.episodeNumber });
-          tracks = toTrackAssets(await validateByDuration(ranked, input.expectedDuration));
-        }
+    const endpoint = isMovie
+      ? `${OPENSUBTITLES_BASE}/subtitles/movie/${imdb}.json`
+      : `${OPENSUBTITLES_BASE}/subtitles/series/${imdb}:1:${episodeNumber}.json`;
+    const res = await fetch(endpoint, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(3000),
+      cache: "no-store",
+    });
+    if (res.ok) {
+      const payload = (await res.json().catch(() => null)) as OpenSubtitlesPayload | null;
+      if (payload) {
+        const ranked = tracksForLang(payload, lang, { title, episodeNumber });
+        tracks = toTrackAssets(await validateByDuration(ranked, expectedDuration), lang);
       }
     }
   } catch {
@@ -258,4 +280,31 @@ export async function resolveSpanishSubtitles(input: {
   }
   cacheSet(subsCache, cacheKey, { tracks, at: Date.now() });
   return tracks;
+}
+
+/**
+ * Resuelve pistas de subtítulos propias para los idiomas configurados que el
+ * vídeo no traiga ya. Nunca lanza: devuelve [] si no hay subtítulo o falla la red.
+ */
+export async function resolveSubtitleTracks(input: {
+  anilistId: number;
+  malId?: number | null;
+  episodeNumber: number;
+  format?: string | null;
+  expectedDuration?: number;
+  existingLangs?: string[];
+}): Promise<SubtitleTrackAsset[]> {
+  const langs = configuredSubtitleLangs(input.existingLangs ?? []);
+  if (!langs.length) return [];
+  const malId = input.malId ? String(input.malId) : resolveMalId(input.anilistId);
+  if (!malId) return [];
+  const isMovie = /movie/i.test(input.format ?? "");
+  const { imdb, title } = await imdbAndTitleForMal(malId);
+  if (!imdb) return [];
+
+  const results = await Promise.allSettled(
+    langs.map((lang) => resolveForLang({ imdb, title, lang, episodeNumber: input.episodeNumber, isMovie, expectedDuration: input.expectedDuration })),
+  );
+  const tracks = results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
+  return tracks.slice(0, MAX_EXTRA_TRACKS);
 }

@@ -1,13 +1,18 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  configuredSubtitleLangs,
+  isSubtitleForLang,
   mergeSubtitleTracks,
   normalizeSubtitleTitle,
   parseSubtitleEndSeconds,
   scoreSpanishTrack,
   spanishTracksFrom,
   subtitleApiPath,
+  tracksForLang,
 } from '@/lib/media/subtitles';
-import { parseEpisodeAnchors, parseServerList } from '@/lib/media/providers/stream/providers/anikoto';
+import { orderServersForAudio, parseEpisodeAnchors, parseServerList } from '@/lib/media/providers/stream/providers/anikoto';
+
+afterEach(() => vi.unstubAllEnvs());
 
 describe('subtítulos en español', () => {
   const payload = {
@@ -42,6 +47,21 @@ describe('subtítulos en español', () => {
   it('normaliza títulos y construye la ruta del conversor', () => {
     expect(normalizeSubtitleTitle('Shingeki no Kyojin: ¡El final!')).toBe('shingeki no kyojin el final');
     expect(subtitleApiPath('https://subs5.strem.io/es/1')).toBe('/api/subtitles?url=https%3A%2F%2Fsubs5.strem.io%2Fes%2F1');
+  });
+
+  it('solo pide los idiomas configurados que el vídeo no traiga ya', () => {
+    vi.stubEnv('KAZE_SUBTITLE_LANGS', 'es,en,pt');
+    expect(configuredSubtitleLangs(['en-US'])).toEqual(['es', 'pt']);
+    vi.stubEnv('KAZE_SPANISH_SUBS_ENABLED', '0');
+    expect(configuredSubtitleLangs([])).toEqual([]);
+  });
+
+  it('mapea cada idioma a su código ISO-639-2 de OpenSubtitles', () => {
+    expect(isSubtitleForLang({ lang: 'spa', url: 'u' }, 'es')).toBe(true);
+    expect(isSubtitleForLang({ lang: 'eng', url: 'u' }, 'en')).toBe(true);
+    expect(isSubtitleForLang({ lang: 'eng', url: 'u' }, 'es')).toBe(false);
+    expect(isSubtitleForLang({ lang: 'spa' }, 'es')).toBe(false);
+    expect(tracksForLang(payload, 'en', { title: 'Naruto', episodeNumber: 1 })[0].lang).toBe('eng');
   });
 
   it('fusiona pistas dejando primero las de español y sin repetir URL', () => {
@@ -80,5 +100,16 @@ describe('parseo de anikoto', () => {
     const servers = parseServerList(html);
     expect(servers.map((server) => `${server.type}:${server.name}`)).toEqual(['sub:Vidstream-2', 'sub:HD-2', 'dub:Vidstream-2', 'dl:Kiwi']);
     expect(servers[0]).toMatchObject({ linkId: 'abc', svId: '1' });
+  });
+
+  it('prefiere softsub sobre hardsub sin perder el hardsub como respaldo', () => {
+    const servers = [
+      { linkId: '1', svId: '', name: 'HD-2', type: 'hsub' },
+      { linkId: '2', svId: '', name: 'Vidstream', type: 'sub' },
+      { linkId: '3', svId: '', name: 'Dub', type: 'dub' },
+      { linkId: '4', svId: '', name: 'Dub hard', type: 'dsub' },
+    ];
+    expect(orderServersForAudio(servers, false).map((server) => server.name)).toEqual(['Vidstream', 'HD-2']);
+    expect(orderServersForAudio(servers, true).map((server) => server.name)).toEqual(['Dub', 'Dub hard']);
   });
 });

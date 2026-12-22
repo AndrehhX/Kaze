@@ -2,7 +2,7 @@ import { fetchAniSkipMarkers } from '../aniskip';
 import { isMalIdDubbedInSpanish, resolveMalId } from '../dub-catalog';
 import type { MediaAsset, TimingMarker } from '../types';
 import { isStreamAvailable } from '../stream-availability';
-import { mergeSubtitleTracks, resolveSpanishSubtitles } from '../subtitles';
+import { mergeSubtitleTracks, resolveSubtitleTracks } from '../subtitles';
 import { DIRECT_PROVIDER_HOSTS, mediaUrlForProvider, type DirectMediaProvider } from './stream/http';
 import type { ResolvedStream, StreamResolutionOptions } from './stream/types';
 import { resolveFromAnimeAV1 } from './stream/providers/animeav1';
@@ -110,17 +110,18 @@ export async function resolvePlayableStream(
   const task = resolvePlayableStreamUncached({ ...opts, excludeAssetIds }).then(async (res) => {
     if (res) {
       // Best effort: los subtítulos en español nunca deben bloquear ni tumbar la reproducción.
-      const spanish = await Promise.race([
-        resolveSpanishSubtitles({
+      const extra = await Promise.race([
+        resolveSubtitleTracks({
           anilistId: opts.anilistId,
           malId: opts.malId,
           episodeNumber: opts.episodeNumber,
           format: opts.format,
           expectedDuration: res.asset.durationVerified ? res.asset.duration : undefined,
+          existingLangs: res.asset.subtitles.map((track) => track.lang),
         }).catch(() => []),
         new Promise<[]>((resolve) => setTimeout(() => resolve([]), 2500)),
       ]);
-      if (spanish.length) res.asset.subtitles = mergeSubtitleTracks(res.asset.subtitles ?? [], spanish);
+      if (extra.length) res.asset.subtitles = mergeSubtitleTracks(res.asset.subtitles ?? [], extra);
     }
     streamCache.set(cacheKey, {
       value: res,

@@ -14,6 +14,7 @@ import { useProgress } from "@/stores/progress";
 import { useKazeMotion } from "@/lib/motion";
 import { DemoBadge, ErrorPanel, Skeleton } from "@/components/ui/primitives";
 import { cn, formatDuration } from "@/lib/utils";
+import { normalizeSubtitleLang, subtitleLangLabel } from "@/lib/media/subtitle-languages";
 import { Dialog } from "@/components/ui/dialog";
 import { EpisodeComments } from "@/components/social/episode-comments";
 
@@ -144,6 +145,8 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
     : (grant?.asset.subtitles ?? []).map((track, index) => ({ id: `side-${index}`, label: track.label, lang: track.lang }));
   const hasSubtitleLang = (value: string) =>
     availableSubtitleTracks.some((track) => track.lang === value || track.lang.startsWith(value));
+  const subtitleLanguageOptions = [...new Set(availableSubtitleTracks.map((track) => normalizeSubtitleLang(track.lang)).filter(Boolean))];
+  const effectiveSubtitleLang = subtitleLang && hasSubtitleLang(subtitleLang) ? normalizeSubtitleLang(subtitleLang) : "off";
 
   // Opciones de servidor REALES de este episodio (cada anime, episodio y audio
   // resuelve distinto): solo se muestran las que de verdad tienen fuente, con su
@@ -423,31 +426,19 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                     <div className="flex flex-wrap items-center gap-2 text-xs">
                       <Captions className="size-4 text-accent" />
                       <span className="text-muted font-medium">Subtítulos:</span>
-                      <div className="flex gap-1 rounded-xl bg-elevated p-1 border border-line">
-                        {([["es", "Español"], ["en", "English"], [null, "Off"]] as const).map(([value, label]) => {
-                          const available = value === null || hasSubtitleLang(value);
-                          return (
-                            <button
-                              key={label}
-                              type="button"
-                              disabled={!available}
-                              title={available ? `Subtítulos en ${label}` : `Este episodio no tiene pista de ${label}`}
-                              aria-pressed={subtitleLang === value && available}
-                              onClick={() => setPlayerPrefs({ subtitleLang: value })}
-                              className={cn(
-                                "px-2.5 py-1 rounded-lg text-xs font-semibold transition-all",
-                                subtitleLang === value && available
-                                  ? "bg-accent text-black shadow-sm"
-                                  : available
-                                    ? "text-muted hover:text-fg"
-                                    : "cursor-not-allowed text-muted/40"
-                              )}
-                            >
-                              {label}
-                            </button>
-                          );
-                        })}
-                      </div>
+                      <select
+                        aria-label="Idioma de subtítulos"
+                        value={effectiveSubtitleLang}
+                        onChange={(e) => setPlayerPrefs({ subtitleLang: e.target.value === "off" ? null : e.target.value })}
+                        className="rounded-lg border border-line bg-elevated px-2.5 py-1.5 text-xs font-semibold text-fg outline-none transition-colors focus:border-accent"
+                      >
+                        <option value="off">Off</option>
+                        {subtitleLanguageOptions.map((lang) => (
+                          <option key={lang} value={lang}>
+                            {subtitleLangLabel(lang)}
+                          </option>
+                        ))}
+                      </select>
                       {!availableSubtitleTracks.length && <span className="text-muted/70">· sin pistas (subtítulo incrustado en el video)</span>}
                     </div>
                   </div>
@@ -502,6 +493,14 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                                 : grant.audioLanguage === "es-ES"
                                   ? "Doblaje español (Castellano)"
                                   : "Audio original"}
+                        </span>
+                      )}
+                      {/hardsub/i.test(grant.serverName ?? "") && (
+                        <span
+                          className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[0.6875rem] font-semibold text-amber-300"
+                          title="Los subtítulos vienen incrustados en el video: no se pueden cambiar"
+                        >
+                          Subs integrados
                         </span>
                       )}
                     </div>
