@@ -64,6 +64,8 @@ type Props = {
   onEnded?: () => void;
   onFirstPlay?: () => void;
   onComplete?: () => void;
+  /** Pistas de subtítulos reales del episodio (para que la página no invente opciones). */
+  onTracks?: (tracks: { id: string; label: string; lang: string }[]) => void;
 };
 
 type Menu = null | "root" | "quality" | "speed" | "subs" | "audio" | "caption-style" | "picture";
@@ -81,6 +83,7 @@ export function Player({
   onEnded: onEndedProp,
   onFirstPlay,
   onComplete,
+  onTracks,
 }: Props) {
   const asset = grant.asset;
   const wrapRef = useRef<HTMLDivElement>(null);
@@ -105,6 +108,9 @@ export function Player({
   }, [onAdaptCodec, asset.src]);
 
   const { state: hs, setLevel, setAudio, setHlsSubtitle, hls } = useHls(video, asset, retryKey, handleCodecError);
+  useEffect(() => {
+    onTracks?.(hs.subtitleTracks.map((track) => ({ id: track.id, label: track.label, lang: track.lang })));
+  }, [hs.subtitleTracks, onTracks]);
   const prefs = useSettings((s) => s.player);
   const prefsHydrated = useSettings((s) => s.hydrated);
   const setPrefs = useSettings((s) => s.setPlayer);
@@ -785,6 +791,8 @@ export function Player({
     hs.levels.length === 1
       ? hs.levels[0].label
       : grant.availableServers?.find((option) => option.id === grant.currentServer)?.name ?? "Original";
+  const sourceQualityVerified =
+    hs.levels.length === 1 || grant.availableServers?.find((option) => option.id === grant.currentServer)?.verified === true;
   const VolumeIcon = prefs.muted || prefs.volume === 0 ? VolumeX : prefs.volume < 0.5 ? Volume1 : Volume2;
   const showUi = controlsVisible || !playing || Boolean(fatal);
 
@@ -1124,12 +1132,13 @@ export function Player({
                 label="Calidad de video"
                 onClick={() => setMenu(menu === "quality" ? null : "quality")}
                 pressed={menu === "quality"}
+                className="@max-sm:hidden"
               >
                 <span className="text-[10px] font-black tracking-tight border border-current rounded px-1 py-0.5 leading-none">
-                  {hs.levels.find((l) => l.index === hs.currentLevel)?.label || "1080p"}
+                  {hs.levels.find((l) => l.index === hs.currentLevel)?.label || sourceQuality}
                 </span>
               </CtrlButton>
-              <CtrlButton label={selectedSub ? "Subtítulos activados (C)" : "Subtítulos desactivados (C)"} onClick={() => setMenu(menu === "subs" ? null : "subs")} pressed={Boolean(selectedSub || menu === "subs")}>
+              <CtrlButton label={selectedSub ? "Subtítulos activados (C)" : "Subtítulos desactivados (C)"} onClick={() => setMenu(menu === "subs" ? null : "subs")} pressed={Boolean(selectedSub || menu === "subs")} className="@max-sm:hidden">
                 <Captions className="size-5" />
               </CtrlButton>
               <CtrlButton label="Configuración" onClick={() => setMenu(menu ? null : "root")} pressed={Boolean(menu && menu !== "subs" && menu !== "quality")}>
@@ -1171,12 +1180,14 @@ export function Player({
                       hs.levels.length > 1
                         ? hs.autoLevel
                           ? `Auto${hs.levels.find((l) => l.index === hs.currentLevel) ? ` (${hs.levels.find((l) => l.index === hs.currentLevel)!.label})` : ""}`
-                          : (hs.levels.find((l) => l.index === hs.currentLevel)?.label ?? "1080p")
-                        : "1080p (Full HD)"
+                          : (hs.levels.find((l) => l.index === hs.currentLevel)?.label ?? sourceQuality)
+                        : sourceQuality
                     }
                     onClick={() => setMenu("quality")}
                     disabled={false}
                   />
+                  <MenuRow icon={<Captions className="size-4" />} label="Subtítulos" value={selectedSub?.label ?? "Desactivados"} onClick={() => setMenu("subs")} />
+                  <MenuRow icon={<Maximize className="size-4" />} label="Pantalla completa" value={fullscreen ? "Activa" : ""} onClick={() => void toggleFullscreen()} />
                   <MenuRow icon={<Volume2 className="size-4" />} label="Pista de audio" value={hs.audioTracks.find((a) => a.index === hs.audioTrack)?.label ?? "Predeterminado"} onClick={() => setMenu("audio")} disabled={hs.audioTracks.length < 2} />
                   <MenuRow icon={<Captions className="size-4" />} label="Estilo de subtítulos" value="" onClick={() => setMenu("caption-style")} />
                   <MenuRow
@@ -1264,9 +1275,11 @@ export function Player({
                     </>
                   ) : (
                     <>
-                      <Choice label={sourceQuality} hint="Calidad de la fuente" on={true} onClick={() => {}} />
+                      <Choice label={sourceQuality} hint={sourceQualityVerified ? "Calidad de la fuente" : "Anunciada, sin verificar"} on={true} onClick={() => {}} />
                       <p className="px-3 py-2 text-xs text-white/60">
-                        Esta fuente entrega una sola calidad ({sourceQuality}). Se reproduce tal cual.
+                        {sourceQualityVerified
+                          ? `Esta fuente entrega una sola calidad (${sourceQuality}). Se reproduce tal cual.`
+                          : `Esta fuente anuncia una sola calidad (${sourceQuality}), pero no se ha verificado. Se reproduce tal cual.`}
                       </p>
                     </>
                   )}
@@ -1287,9 +1300,9 @@ export function Player({
                   ))}
                   {!hs.subtitleTracks.length && (
                     <div className="px-3 py-2 text-xs text-white/70">
-                      <p className="font-semibold text-white">Subtítulos en español integrados</p>
+                      <p className="font-semibold text-white">Sin pistas de subtítulos</p>
                       <p className="mt-1 text-white/60">
-                        Los subtítulos en español se encuentran incrustados directamente en el video (Hardsub).
+                        El episodio no ofrece subtítulos seleccionables. Si el video los trae, están incrustados en la imagen y no se pueden cambiar desde aquí.
                       </p>
                     </div>
                   )}

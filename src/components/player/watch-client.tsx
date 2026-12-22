@@ -136,6 +136,14 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   const theater = useSettings((s) => s.player.theater);
   const subtitleLang = useSettings((s) => s.player.subtitleLang);
   const setPlayerPrefs = useSettings((s) => s.setPlayer);
+  // Pistas de subtítulos reales que reporta el reproductor (sidecar, HLS o nativas).
+  const [subtitleTracks, setSubtitleTracks] = useState<{ id: string; label: string; lang: string }[]>([]);
+  // Solo se ofrecen idiomas que existan de verdad: pistas del reproductor o sidecar del grant.
+  const availableSubtitleTracks = subtitleTracks.length
+    ? subtitleTracks
+    : (grant?.asset.subtitles ?? []).map((track, index) => ({ id: `side-${index}`, label: track.label, lang: track.lang }));
+  const hasSubtitleLang = (value: string) =>
+    availableSubtitleTracks.some((track) => track.lang === value || track.lang.startsWith(value));
 
   // Opciones de servidor REALES de este episodio (cada anime, episodio y audio
   // resuelve distinto): solo se muestran las que de verdad tienen fuente, con su
@@ -151,6 +159,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
           name: actualQuality ?? "Fuente actual",
           badge: actualKind === "mp4" ? "MP4" : "HLS",
           description: actualQuality ? "Resolución informada por la fuente" : "La resolución no está verificada",
+          verified: false,
         }]
       : [];
   const fallbackOption: ServerOption = {
@@ -158,6 +167,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
     name: "Fuente actual",
     badge: actualKind === "mp4" ? "MP4" : "HLS",
     description: "La resolución no está verificada",
+    verified: false,
   };
   const activeServerId =
     (preferredServer && serverOptions.some((o) => o.id === preferredServer) ? preferredServer : null) ??
@@ -326,6 +336,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                 isAdaptedCodec={codecPreference === "h264"}
                 onFirstPlay={handleFirstPlay}
                 onComplete={handleComplete}
+                onTracks={setSubtitleTracks}
               />
             )}
             {grant && (
@@ -413,21 +424,31 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                       <Captions className="size-4 text-accent" />
                       <span className="text-muted font-medium">Subtítulos:</span>
                       <div className="flex gap-1 rounded-xl bg-elevated p-1 border border-line">
-                        {([["es", "Español"], ["en", "English"], [null, "Off"]] as const).map(([value, label]) => (
-                          <button
-                            key={label}
-                            type="button"
-                            aria-pressed={subtitleLang === value}
-                            onClick={() => setPlayerPrefs({ subtitleLang: value })}
-                            className={cn(
-                              "px-2.5 py-1 rounded-lg text-xs font-semibold transition-all",
-                              subtitleLang === value ? "bg-accent text-black shadow-sm" : "text-muted hover:text-fg"
-                            )}
-                          >
-                            {label}
-                          </button>
-                        ))}
+                        {([["es", "Español"], ["en", "English"], [null, "Off"]] as const).map(([value, label]) => {
+                          const available = value === null || hasSubtitleLang(value);
+                          return (
+                            <button
+                              key={label}
+                              type="button"
+                              disabled={!available}
+                              title={available ? `Subtítulos en ${label}` : `Este episodio no tiene pista de ${label}`}
+                              aria-pressed={subtitleLang === value && available}
+                              onClick={() => setPlayerPrefs({ subtitleLang: value })}
+                              className={cn(
+                                "px-2.5 py-1 rounded-lg text-xs font-semibold transition-all",
+                                subtitleLang === value && available
+                                  ? "bg-accent text-black shadow-sm"
+                                  : available
+                                    ? "text-muted hover:text-fg"
+                                    : "cursor-not-allowed text-muted/40"
+                              )}
+                            >
+                              {label}
+                            </button>
+                          );
+                        })}
                       </div>
+                      {!availableSubtitleTracks.length && <span className="text-muted/70">· sin pistas (subtítulo incrustado en el video)</span>}
                     </div>
                   </div>
 
@@ -442,7 +463,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                           <button
                             key={option.id}
                             type="button"
-                            title={option.description}
+                            title={option.verified === false ? `${option.description} · Resolución anunciada por el proveedor, sin verificar` : option.description}
                             onClick={() => setPreferredServer(option.id)}
                             className={cn(
                               "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
@@ -452,7 +473,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                             )}
                           >
                             <span>{option.id === "clean" ? "💾" : "📺"}</span>
-                            <span>{option.name}</span>
+                            <span>{option.name}{option.verified === false ? "?" : ""}</span>
                             <span className="text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
                               {option.badge}
                             </span>
@@ -466,12 +487,21 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                       <span>
                         Activo:{" "}
                         <strong className="text-fg">
-                          {activeServerOption.name} {activeServerOption.badge}
+                          {activeServerOption.name}{activeServerOption.verified === false ? "?" : ""} {activeServerOption.badge}
                         </strong>
+                        {activeServerOption.verified === false && <span className="text-muted/70">(resolución sin verificar)</span>}
                       </span>
                       {grant.audioLanguage && (
                         <span className="rounded bg-line px-1.5 py-0.5 text-[0.6875rem] uppercase font-mono text-fg/80">
-                          {grant.audioLanguage === "ja" ? "Sub Español" : grant.audioLanguage === "en" ? "Audio Doblado (Inglés)" : "Audio Doblado"}
+                          {grant.audioLanguage === "ja"
+                            ? "Audio japonés"
+                            : grant.audioLanguage === "en"
+                              ? "Doblaje inglés"
+                              : grant.audioLanguage === "es-419"
+                                ? "Doblaje español (Latino)"
+                                : grant.audioLanguage === "es-ES"
+                                  ? "Doblaje español (Castellano)"
+                                  : "Audio original"}
                         </span>
                       )}
                     </div>

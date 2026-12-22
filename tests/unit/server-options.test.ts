@@ -34,12 +34,14 @@ describe("opciones de calidad del reproductor", () => {
         name: "1080p",
         badge: "HLS",
         description: "Streaming por segmentos",
+        verified: false,
       },
       {
         id: "clean",
         name: "720p",
         badge: "MP4 Directo",
         description: "Directo desde el CDN, sin proxy",
+        verified: false,
       },
     ]);
   });
@@ -52,8 +54,8 @@ describe("opciones de calidad del reproductor", () => {
     });
 
     expect(buildServerOptions("clean", mp4, "fast", hls1080)).toEqual([
-      { id: "clean", name: "1080p", badge: "MP4 Directo", description: "Directo desde el CDN, sin proxy" },
-      { id: "fast", name: "1080p", badge: "HLS", description: "Streaming por segmentos" },
+      { id: "clean", name: "1080p", badge: "MP4 Directo", description: "Directo desde el CDN, sin proxy", verified: false },
+      { id: "fast", name: "1080p", badge: "HLS", description: "Streaming por segmentos", verified: false },
     ]);
   });
 
@@ -71,5 +73,11 @@ describe("opciones de calidad del reproductor", () => {
   it("toma la resoluci├│n declarada y no la inventa desde el nombre del proveedor", () => {
     const mislabeled = stream({ quality: "720p", serverName: "HD (1080p)" });
     expect(buildServerOptions("clean", mislabeled, "fast", null)[0].name).toBe("720p");
+  });
+
+  it("marca como verificada solo la resolución comprobada en el manifiesto", () => {
+    const verified = stream({ quality: "1080p", qualityVerified: true });
+    expect(buildServerOptions("clean", verified, "fast", null)[0].verified).toBe(true);
+    expect(buildServerOptions("clean", stream({ quality: "1080p" }), "fast", null)[0].verified).toBe(false);
   });
 });

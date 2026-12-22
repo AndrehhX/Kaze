@@ -36,6 +36,7 @@ export function buildServerOptions(
       name,
       badge: isHls ? "HLS" : "MP4 Directo",
       description: isHls ? "Streaming por segmentos" : "Directo desde el CDN, sin proxy",
+      verified: stream.qualityVerified === true,
     });
   }
   options.sort((x, y) => {

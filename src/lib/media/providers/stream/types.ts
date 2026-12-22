@@ -21,6 +21,8 @@ export interface ResolvedStream {
   serverName: string;
   audioLanguage: 'es-419' | 'es-ES' | 'ja' | 'en';
   quality: string;
+  /** `quality` sale del manifiesto real, no es una estimación del proveedor. */
+  qualityVerified?: boolean;
   serverType?: 'fast' | 'clean';
   availableServers?: ServerOption[];
 }

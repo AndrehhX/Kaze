@@ -69,6 +69,8 @@ export type ServerOption = {
   name: string;
   badge: string;
   description: string;
+  /** La resolución está comprobada contra el manifiesto; si no, es la anunciada por el proveedor. */
+  verified?: boolean;
 };
 
 export type PlaybackGrant = {
