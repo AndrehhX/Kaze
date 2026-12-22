@@ -385,9 +385,9 @@ function Inner() {
 
         {/* Opciones de Privacidad y Visibilidad */}
         <div>
-          <label className="mb-2 block text-sm font-semibold">
+          <p className="mb-2 block text-sm font-semibold">
             Visibilidad de la sala
-          </label>
+          </p>
           <div className="grid grid-cols-2 gap-3">
             <button
               type="button"

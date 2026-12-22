@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
 import { getMediaDetail } from "@/lib/anilist/service";
+import { siteUrl } from "@/lib/env";
 import { demoProvider } from "@/lib/media/demo-catalog";
 import { cleanDescription } from "@/lib/utils";
 import { snapshotFromMedia } from "@/lib/library/types";
@@ -87,8 +88,33 @@ async function CachedAnimeArticle({ id }: { id: number }) {
     : { seriesId: String(media.id), title };
   const snapshot = snapshotFromMedia(media);
 
+  const cleanDesc = cleanDescription(media.description);
+  const jsonLd = {
+    "@context": "https://schema.org",
+    "@type": "TVSeries",
+    name: title,
+    ...(media.title.native ? { alternateName: media.title.native } : {}),
+    url: `${siteUrl}/anime/${media.id}`,
+    ...(media.coverImage.extraLarge ? { image: media.coverImage.extraLarge } : {}),
+    ...(cleanDesc ? { description: cleanDesc.slice(0, 300) } : {}),
+    ...(media.genres.length ? { genre: media.genres } : {}),
+    ...(media.episodes ? { numberOfEpisodes: media.episodes } : {}),
+    inLanguage: "ja",
+    ...(media.averageScore
+      ? {
+          aggregateRating: {
+            "@type": "AggregateRating",
+            ratingValue: (media.averageScore / 10).toFixed(1),
+            bestRating: 10,
+            ratingCount: Math.max(1, media.popularity ?? 1),
+          },
+        }
+      : {}),
+  };
+
   return (
     <article>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       <DetailHero media={media} />
       <SectionNav />
 

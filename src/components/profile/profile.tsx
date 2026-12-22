@@ -681,7 +681,7 @@ function EditProfile({
 
         {/* Sección Avatar y Portada */}
         <div className="space-y-3">
-          <label className="text-sm font-semibold block">Avatar y Portada</label>
+          <p className="text-sm font-semibold block">Avatar y Portada</p>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div className="space-y-2">
               <label className="k-btn k-btn-outline k-btn-sm w-full cursor-pointer justify-center">

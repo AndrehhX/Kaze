@@ -86,8 +86,8 @@ in `.gitignore`). Release builds enable R8 minification and resource shrinking.
 Production releases are built in GitHub Actions (workflow `Build APK (KAZE)`, manual dispatch):
 bump `versionCode`/`versionName` in `app/build.gradle.kts` first, then run it with release notes.
 It signs with the same keystore (CI secrets), uploads the artifact, and — with deploy on — publishes
-the APK and `app-version.json` to the VPS and PanBot. Local release builds still work via
-`local.properties`. See `docs/COMPILACION_EN_LA_NUBE.md` in the repo root docs.
+the APK and `app-version.json` to the private Azure VMs and syncs the manifest with PanBot. Local
+release builds still work via `local.properties`. See `docs/COMPILACION_EN_LA_NUBE.md`.
 
 ## Content & licences
 Metadata, artwork and reviews come from the AniList API and belong to their owners. Demo video:

@@ -670,8 +670,17 @@ export function AnimeComments({
                         isSpoilerHidden &&
                           "select-none blur-sm filter bg-black/10 rounded px-1 cursor-pointer"
                       )}
+                      role={isSpoilerHidden ? "button" : undefined}
+                      tabIndex={isSpoilerHidden ? 0 : undefined}
+                      aria-label={isSpoilerHidden ? "Mostrar spoiler" : undefined}
                       onClick={() => {
                         if (isSpoilerHidden) {
+                          setRevealedSpoilers((prev) => ({ ...prev, [c.id]: true }));
+                        }
+                      }}
+                      onKeyDown={(e) => {
+                        if (isSpoilerHidden && (e.key === "Enter" || e.key === " ")) {
+                          e.preventDefault();
                           setRevealedSpoilers((prev) => ({ ...prev, [c.id]: true }));
                         }
                       }}

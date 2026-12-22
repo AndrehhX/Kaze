@@ -1,6 +1,6 @@
 # Publica la APK de KAZE Mobile en la VPS y avisa a las apps instaladas.
 #
-# Uso (desde la carpeta crunchy):
+# Uso (desde la raíz del repo Kaze):
 #   powershell -ExecutionPolicy Bypass -File deploy\publish-apk.ps1 -Notes "Qué cambió en esta versión"
 #   ... -Build            compila la versión release antes de publicar
 #   ... -Required         obliga a actualizar (las versiones viejas no pueden cerrar el aviso)

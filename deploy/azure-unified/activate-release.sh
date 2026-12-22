@@ -79,13 +79,17 @@ if ! systemctl restart orunei-web; then
   exit 1
 fi
 
+# 1) El proceso responde. 2) La portada real responde 200: /robots.txt solo no detecta
+# una portada rota (nos pasó: "/" daba 500 y el deploy se daba por bueno).
+ready=0
 for _ in $(seq 1 40); do
-  if curl -fsS -o /dev/null --max-time 3 http://127.0.0.1:3000/robots.txt; then
-    echo "Release activo y healthcheck correcto: $REL"
-    exit 0
-  fi
+  if curl -fsS -o /dev/null --max-time 3 http://127.0.0.1:3000/robots.txt; then ready=1; break; fi
   sleep 1
 done
+if [[ "$ready" == 1 ]] && curl -fsS -o /dev/null --max-time 15 http://127.0.0.1:3000/; then
+  echo "Release activo y healthcheck correcto: $REL"
+  exit 0
+fi
 
 echo "El healthcheck falló para $REL; se conserva el release para diagnóstico." >&2
 journalctl -u orunei-web -n 30 --no-pager >&2 || true

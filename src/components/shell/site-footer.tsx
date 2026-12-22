@@ -19,6 +19,7 @@ export function SiteFooter() {
             <li><Link className="hover:text-primary-ink" href="/discover/moods">Mood Explorer</Link></li>
             <li><Link className="hover:text-primary-ink" href="/discover/roulette">Ruleta de anime</Link></li>
             <li><Link className="hover:text-primary-ink" href="/seasonal">Tabla de temporada</Link></li>
+            <li><Link className="hover:text-primary-ink" href="/estado">Estado del servicio</Link></li>
             <li>
               <a className="hover:text-primary-ink flex items-center gap-1.5" href={APK_DOWNLOAD_URL} rel="noopener noreferrer" download="kaze.apk">
                 <Smartphone className="size-3.5 text-primary" aria-hidden />

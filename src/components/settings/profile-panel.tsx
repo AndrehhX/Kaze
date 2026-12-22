@@ -282,9 +282,9 @@ export function ProfileSettingsPanel() {
           </div>
 
           <div>
-            <label className="text-xs font-bold uppercase tracking-wider text-muted block mb-3">
+            <p className="text-xs font-bold uppercase tracking-wider text-muted block mb-3">
               Marcos Animados para el Avatar
-            </label>
+            </p>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {AVATAR_FRAMES.map((f) => {
                 const active = (form.avatar_frame || "none") === f.id;
