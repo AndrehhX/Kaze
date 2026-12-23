@@ -38,6 +38,7 @@ type AniFlowPlay = {
   intro?: { start?: number; end?: number } | null;
   outro?: { start?: number; end?: number } | null;
   subtitles?: AniFlowSubtitle[];
+  allServers?: { subtitles?: AniFlowSubtitle[] }[];
 };
 
 async function fetchText(
@@ -147,6 +148,20 @@ function subtitleTracks(play: AniFlowPlay): ResolvedStream['asset']['subtitles']
   return tracks.sort((a, b) => Number(b.lang.startsWith('es')) - Number(a.lang.startsWith('es')));
 }
 
+/** Idiomas que solo aparecen en otros servidores del mismo episodio (el dub suele traer menos). */
+function extraSubtitleLangs(play: AniFlowPlay, present: Set<string>) {
+  const extra: ResolvedStream['asset']['subtitles'] = [];
+  const seen = new Set(present);
+  for (const server of play.allServers ?? []) {
+    for (const track of subtitleTracks({ subtitles: server.subtitles })) {
+      if (seen.has(track.lang)) continue;
+      seen.add(track.lang);
+      extra.push(track);
+    }
+  }
+  return extra;
+}
+
 function markersFrom(play: AniFlowPlay) {
   const markers: { kind: 'intro' | 'outro'; start: number; end: number }[] = [];
   if (play.intro && Number(play.intro.end) > 0) {
@@ -195,26 +210,10 @@ export async function resolveFromAniFlow(
     const master = await inspectMaster(m3u8);
     if (codecPreference === 'h264' && /av01/i.test(master.codecs) && !/avc1/i.test(master.codecs)) continue;
 
-    let subtitles = subtitleTracks(play);
-    if (isEnglish) {
-      // El servidor dub trae menos pistas que el sub: se completan los idiomas
-      // que falten desde el mismo episodio en japonés (mismo servidor).
-      const subText = await fetchText(
-        `${ANIFLOW_BASE}/api/anime/play?anilistId=${anilistId}&episode=${episode}&audio=jp&server=${server}`,
-        ANIFLOW_TIMEOUT_MS,
-        'application/json',
-      );
-      if (subText) {
-        try {
-          const subPlay = JSON.parse(subText) as AniFlowPlay;
-          const present = new Set(subtitles.map((track) => track.lang));
-          subtitles = [...subtitles, ...subtitleTracks(subPlay).filter((track) => !present.has(track.lang))]
-            .sort((a, b) => Number(b.lang.startsWith('es')) - Number(a.lang.startsWith('es')));
-        } catch {
-          // Sin JSON válido se queda con las pistas del dub.
-        }
-      }
-    }
+    // La lista allServers del mismo episodio aporta idiomas que el servidor elegido no lista.
+    const own = subtitleTracks(play);
+    const subtitles = [...own, ...extraSubtitleLangs(play, new Set(own.map((track) => track.lang)))]
+      .sort((a, b) => Number(b.lang.startsWith('es')) - Number(a.lang.startsWith('es')));
 
     return {
       serverName: `AniFlow ${play.serverName || server}`,

@@ -24,7 +24,7 @@ describe.runIf(live)('aniflow live', () => {
 
   it('resuelve el doblaje inglés', async () => {
     const resolved = await resolveFromAniFlow(113415, 1, 'ingles');
-    console.log('ANIFLOW-EN', JSON.stringify({ serverName: resolved?.serverName, audio: resolved?.audioLanguage }));
+    console.log('ANIFLOW-EN', JSON.stringify({ serverName: resolved?.serverName, audio: resolved?.audioLanguage, subs: resolved?.asset.subtitles.map((s) => s.lang) }));
     expect(resolved?.audioLanguage).toBe('en');
   }, 120000);
 });
