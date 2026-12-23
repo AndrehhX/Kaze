@@ -5,7 +5,7 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { LayoutGroup, motion } from "motion/react";
-import { Captions, Coffee, Info, Keyboard, Play, Popcorn, Server, Volume2 } from "lucide-react";
+import { Captions, Coffee, Info, Keyboard, MonitorPlay, Play, Popcorn, Server, Volume2 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { PlaybackGrant, ServerOption } from "@/lib/media/types";
 import { Player } from "./player";
@@ -15,6 +15,7 @@ import { useKazeMotion } from "@/lib/motion";
 import { DemoBadge, ErrorPanel, Skeleton } from "@/components/ui/primitives";
 import { cn, formatDuration } from "@/lib/utils";
 import { normalizeSubtitleLang, subtitleLangLabel } from "@/lib/media/subtitle-languages";
+import { CODEC_PREF_KEY, initialCodecPreference, type CodecPreference } from "@/lib/media/codec-preference";
 import { Dialog } from "@/components/ui/dialog";
 import { EpisodeComments } from "@/components/social/episode-comments";
 
@@ -99,20 +100,6 @@ const SHORTCUTS: [string, string][] = [
   ["0–9", "Saltar a 0–90%"],
 ];
 
-/**
- * Detecta si el cliente es iPadOS o iOS (Safari Apple sin decodificador AV1 por hardware).
- * En estos dispositivos, AV1 genera un bloqueo de 15 segundos antes de que el navegador lance error.
- * Al solicitar H.264 directamente, el reproductor carga de forma instantánea (<0.5s).
- * En PC (Windows, Linux) y Android se mantiene inalterado AnimeAV1 1080p Ultra Rápido.
- */
-function isAppleOrNonAV1(): boolean {
-  if (typeof window === "undefined") return false;
-  const ua = window.navigator.userAgent;
-  const isIOS = /iPad|iPhone|iPod/.test(ua);
-  const isIPadOS = window.navigator.platform === "MacIntel" && window.navigator.maxTouchPoints > 1;
-  return isIOS || isIPadOS;
-}
-
 let nextPlayback: { key: string; expiresAt: number } | null = null;
 
 export function WatchClient({ seriesId, episodeId }: { seriesId: string; episodeId: string }) {
@@ -124,9 +111,19 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   // null = sin elección explícita: se reproduce el servidor de más calidad y los
   // botones se marcan según lo que de verdad se esté reproduciendo.
   const [preferredServer, setPreferredServer] = useState<"fast" | "clean" | null>(null);
-  const [codecPreference, setCodecPreference] = useState<"av1" | "h264">(() =>
-    isAppleOrNonAV1() ? "h264" : "av1"
+  // H.264 en Apple (sin AV1 por hardware) o si la persona eligió "compatible"
+  // porque su equipo mostraba la imagen en verde con AV1.
+  const [codecPreference, setCodecPreference] = useState<CodecPreference>(() =>
+    typeof window === "undefined" ? "av1" : initialCodecPreference(window.localStorage.getItem(CODEC_PREF_KEY), window.navigator)
   );
+  const chooseCodec = useCallback((next: CodecPreference) => {
+    setCodecPreference(next);
+    try {
+      window.localStorage.setItem(CODEC_PREF_KEY, next);
+    } catch {
+      // Sin almacenamiento: la elección dura solo esta sesión.
+    }
+  }, []);
   const { data: grant, isLoading, isPlaceholderData, error, refetch } = usePlaybackGrant(
     seriesId,
     episodeId,
@@ -256,8 +253,8 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   }, [seriesId, episodeId, grant, preferredAudio, preferredServer]);
 
   const handleAdaptToH264 = useCallback(() => {
-    setCodecPreference("h264");
-  }, []);
+    chooseCodec("h264");
+  }, [chooseCodec]);
 
   // iOS/iPadOS ya se detecta en el estado inicial de codecPreference (no hace falta un efecto).
 
@@ -497,6 +494,23 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         </span>
                       )}
                     </div>
+                  </div>
+
+                  {/* Fila 3: Compatibilidad del códec (imagen verde o negra con AV1) */}
+                  <div className="pt-3 border-t border-line/60 flex flex-wrap items-center gap-2 text-xs">
+                    <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-muted">
+                      <MonitorPlay className="size-3.5 text-primary" /> Códec:
+                    </span>
+                    <select
+                      aria-label="Códec de video"
+                      value={codecPreference}
+                      onChange={(e) => chooseCodec(e.target.value as CodecPreference)}
+                      className="rounded-lg border border-line bg-elevated px-2.5 py-1.5 text-xs font-semibold text-fg outline-none transition-colors focus:border-accent"
+                    >
+                      <option value="av1">Automático (mejor calidad)</option>
+                      <option value="h264">H.264 (compatible)</option>
+                    </select>
+                    <span className="text-muted/70">Si ves la imagen en verde o en negro con sonido, cambia a H.264.</span>
                   </div>
 
                   {(preferredAudio === "latino" || preferredAudio === "ingles") && grant.audioLanguage === "ja" && (
