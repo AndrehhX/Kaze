@@ -14,7 +14,7 @@ export const ALLOWLIST = [
   'wyzie.io', 'sub.wyzie.io', 'subdl.com', 'api.subdl.com', 'dl.subdl.com', 'anixo.buzz',
   'megavid.buzz', 'megavid.se', 'cp.megavid.buzz', 'cdn.megavid.buzz', 'analytics.anixo.buzz',
   'strem.io', 'subs5.strem.io', 'opensubtitles-v3.strem.io', 'v3-cinemeta.strem.io',
-  'commondatastorage.googleapis.com', 'test-streams.mux.dev',
+  'commondatastorage.googleapis.com', 'test-streams.mux.dev', 'aniflow.cc',
 ];
 
 const AZURE_SUFFIXES = [

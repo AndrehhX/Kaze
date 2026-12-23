@@ -107,6 +107,7 @@ const ALLOWED_CDN_DOMAINS = [
   'analytics.anixo.buzz',
   'mysubsplay.com',
   'animeheaven.me',
+  'aniflow.cc',
   'strem.io',
   'subs5.strem.io',
   'opensubtitles-v3.strem.io',

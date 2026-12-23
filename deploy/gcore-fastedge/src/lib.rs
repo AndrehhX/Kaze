@@ -82,6 +82,7 @@ const ALLOWLIST: &[&str] = &[
     "v3-cinemeta.strem.io",
     "commondatastorage.googleapis.com",
     "test-streams.mux.dev",
+    "aniflow.cc",
 ];
 
 fn azure_host(host: &str) -> bool {

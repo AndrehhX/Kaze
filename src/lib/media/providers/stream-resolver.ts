@@ -10,6 +10,7 @@ import type { ResolvedStream, StreamResolutionOptions } from './stream/types';
 import { resolveFromAnimeAV1 } from './stream/providers/animeav1';
 import { resolveFromAnimeFLV } from './stream/providers/animeflv';
 import { resolveFromAnikoto } from './stream/providers/anikoto';
+import { resolveFromAniFlow } from './stream/providers/aniflow';
 import { resolveFromAnimeHeaven } from './stream/providers/animeheaven';
 import { resolveFromJKanime } from './stream/providers/jkanime';
 import { resolveFromLatanime } from './stream/providers/latanime';
@@ -223,6 +224,9 @@ async function resolvePlayableStreamUncached(
   // Anikoto solo entrega HLS: se ofrece en el servidor "fast" y como último recurso.
   const tryAni = (aud: string) =>
     onlyRequestedKind(resolveFromAnikoto(opts.title, opts.episodeNumber, aud, opts.titleRomaji, 'fast', opts.format, opts.sourceEpisodeOffset, opts.codecPreference), 'fast');
+  // AniFlow resuelve por ID de AniList y entrega HLS 1080p (Katana → Buzz): va primero.
+  const tryFlow = (aud: string) =>
+    onlyRequestedKind(resolveFromAniFlow(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
   // AnimeHeaven solo tiene MP4 en japonés subtitulado en inglés.
   const tryHeaven = () =>
     onlyRequestedKind(resolveFromAnimeHeaven(opts.title, opts.episodeNumber, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), 'clean');
@@ -230,9 +234,10 @@ async function resolvePlayableStreamUncached(
   // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino o Castellano) ---
   if (isDubRequested) {
     if (opts.preferredAudio === 'ingles') {
-      // Solo anikoto entrega audio inglés verificado: los proveedores en español
-      // no deben interpretar "ingles" como su doblaje latino.
-      if (!wantClean) streamResult = await tryAni('ingles');
+      // AniFlow ofrece doblaje inglés real; anikoto queda de respaldo. Los
+      // proveedores en español no deben interpretar "ingles" como su doblaje latino.
+      if (!wantClean) streamResult = await tryFlow('ingles');
+      if (!streamResult && !wantClean) streamResult = await tryAni('ingles');
     } else if (wantClean) {
       if (!forceH264) {
         // Mismo criterio que en SUB: el MP4 1080p de AnimeAV1 gana al MP4 720p de Latanime
@@ -257,7 +262,8 @@ async function resolvePlayableStreamUncached(
 
     if (streamResult) {
       const markers = await markersPromise;
-      streamResult.asset.markers = markers;
+      // AniSkip manda; si no tiene marcas, se conservan las que dio el proveedor (AniFlow).
+      if (markers.length) streamResult.asset.markers = markers;
       streamResult.availableServers = [serverOptionFor(streamResult)];
       if (!streamResult.serverType) {
         streamResult.serverType = streamResult.serverName.includes('Limpio') || streamResult.serverName.includes('Directo') ? 'clean' : 'fast';
@@ -278,7 +284,8 @@ async function resolvePlayableStreamUncached(
         if (!streamResult) streamResult = await tryFlv('clean');
         if (!streamResult) streamResult = await tryHeaven();
       } else {
-        streamResult = await tryJk();
+        streamResult = await tryFlow('sub');
+        if (!streamResult) streamResult = await tryJk();
         if (!streamResult) streamResult = await tryMc('fast');
       }
     } else {
@@ -291,7 +298,8 @@ async function resolvePlayableStreamUncached(
         if (!streamResult) streamResult = await tryFlv('clean');
         if (!streamResult) streamResult = await tryHeaven();
       } else {
-        streamResult = await tryJk();
+        streamResult = await tryFlow('sub');
+        if (!streamResult) streamResult = await tryJk();
         if (!streamResult) streamResult = await tryAv1('sub', 'fast');
         if (!streamResult) streamResult = await tryMc('fast');
         if (!streamResult) streamResult = await tryAni('sub');
@@ -300,7 +308,8 @@ async function resolvePlayableStreamUncached(
 
     if (streamResult) {
       const markers = await markersPromise;
-      streamResult.asset.markers = markers;
+      // AniSkip manda; si no tiene marcas, se conservan las que dio el proveedor (AniFlow).
+      if (markers.length) streamResult.asset.markers = markers;
       streamResult.availableServers = [serverOptionFor(streamResult)];
       if (!streamResult.serverType) {
         streamResult.serverType = streamResult.serverName.includes('Limpio') || streamResult.serverName.includes('Directo') ? 'clean' : 'fast';
@@ -317,6 +326,7 @@ async function resolvePlayableStreamUncached(
     streamResult = await tryLat('latino', serverPref);
     if (!streamResult && !forceH264) streamResult = await tryAv1('latino', serverPref);
   }
+  if (!streamResult && serverPref === 'fast') streamResult = await tryFlow('sub');
   if (!streamResult && serverPref === 'fast') streamResult = await tryJk('fast');
   if (!streamResult) streamResult = await tryMc(serverPref);
   if (!streamResult && serverPref === 'clean') streamResult = await tryFlv('clean');
@@ -326,7 +336,8 @@ async function resolvePlayableStreamUncached(
   // --- E. Inyectar marcas AniSkip y lista de servidores disponibles ---
   if (streamResult) {
     const markers = await markersPromise;
-    streamResult.asset.markers = markers;
+    // AniSkip manda; si no tiene marcas, se conservan las que dio el proveedor (AniFlow).
+    if (markers.length) streamResult.asset.markers = markers;
     streamResult.availableServers = [serverOptionFor(streamResult)];
     if (!streamResult.serverType) {
       streamResult.serverType = streamResult.serverName.includes('Limpio') || streamResult.serverName.includes('Directo') ? 'clean' : 'fast';
