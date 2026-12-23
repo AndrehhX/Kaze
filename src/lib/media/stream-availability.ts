@@ -1,9 +1,9 @@
 import type { MediaAsset } from "./types";
 import { isAuthorizedCdnUrl } from "./stream-policy";
+import { proxyOrigins } from "./providers/stream/http";
 
 const PROBE_TIMEOUT_MS = 3_500;
 const MAX_PLAYLIST_DEPTH = 2;
-const DEFAULT_PROXY_URL = "https://orunei-stream.thealex230820.workers.dev/api/stream/proxy";
 
 function isPublicHttpsUrl(url: URL): boolean {
   const host = url.hostname.toLowerCase();
@@ -16,27 +16,12 @@ function isPublicHttpsUrl(url: URL): boolean {
   return true;
 }
 
-function configuredProxyOrigins(): string[] {
-  const configured = [process.env.NEXT_PUBLIC_STREAM_PROXY_URL, process.env.NEXT_PUBLIC_STREAM_PROXY_URL_2]
-    .filter((value): value is string => Boolean(value));
-  const origins = (configured.length ? configured : [DEFAULT_PROXY_URL])
-    .map((value) => {
-      try {
-        return new URL(value).origin;
-      } catch {
-        return null;
-      }
-    })
-    .filter((value): value is string => Boolean(value));
-  return [...new Set(origins)];
-}
-
 function isSafeProbeUrl(value: string): boolean {
   try {
     const url = new URL(value);
     const proxiedTarget = url.searchParams.get("url");
     if (!proxiedTarget) return isAuthorizedCdnUrl(url.toString());
-    return configuredProxyOrigins().includes(url.origin) && isPublicHttpsUrl(url) && isAuthorizedCdnUrl(proxiedTarget);
+    return proxyOrigins().includes(url.origin) && isPublicHttpsUrl(url) && isAuthorizedCdnUrl(proxiedTarget);
   } catch {
     return false;
   }

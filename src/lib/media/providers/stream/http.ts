@@ -2,7 +2,22 @@ export const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const PROXY_BASE = process.env.NEXT_PUBLIC_STREAM_PROXY_URL || 'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy';
-const PROXY_BASE_SECONDARY = process.env.NEXT_PUBLIC_STREAM_PROXY_URL_2 || '';
+// Segunda cuenta de Cloudflare: reparte la cuota entre ambos Workers. El vídeo nunca
+// pasa por la VM; solo el manifiesto y sus segmentos, servidos por Cloudflare.
+const PROXY_BASE_SECONDARY = process.env.NEXT_PUBLIC_STREAM_PROXY_URL_2 || 'https://orunei-stream.orunei2.workers.dev/api/stream/proxy';
+
+/** Orígenes de proxy válidos (uno o dos Workers). */
+export function proxyOrigins(): string[] {
+  return [...new Set([PROXY_BASE, PROXY_BASE_SECONDARY]
+    .map((value) => {
+      try {
+        return new URL(value).origin;
+      } catch {
+        return null;
+      }
+    })
+    .filter((value): value is string => Boolean(value)))];
+}
 
 /**
  * Reparte de forma estable entre los Workers configurados: cada manifiesto cae
