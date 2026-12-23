@@ -19,6 +19,12 @@ describe("preferencia de códec del reproductor", () => {
     expect(initialCodecPreference(null, windows)).toBe("av1");
   });
 
+  it("pide H.264 cuando el navegador no puede decodificar AV1 (pantalla negra)", () => {
+    expect(initialCodecPreference(null, windows, false)).toBe("h264");
+    expect(initialCodecPreference(null, windows, true)).toBe("av1");
+    expect(initialCodecPreference("av1", windows, false)).toBe("h264");
+  });
+
   it("respeta la elección manual de H.264 (pantalla verde con AV1)", () => {
     expect(initialCodecPreference("h264", windows)).toBe("h264");
   });
