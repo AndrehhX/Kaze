@@ -66,7 +66,7 @@ data class DownloadedEpisode(
     val totalEpisodes: Int? = null,
     val fileSizeBytes: Long = 0,
     val downloadedAt: Long = System.currentTimeMillis(),
-    val audioOption: String = "sub", // "sub" o "latino"
+    val audioOption: String = "sub", // "sub", "latino" o "ingles"
     val quality: Int = 720,
     val status: DownloadStatus = DownloadStatus.COMPLETED,
     val progress: Float = 1f,

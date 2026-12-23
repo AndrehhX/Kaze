@@ -114,11 +114,13 @@ data class RoomUi(
 
 enum class PartyAudio(val key: String, val label: String) {
     SUB("sub", "Subtitulado"),
-    LATINO("latino", "Español latino");
+    LATINO("latino", "Español latino"),
+    ENGLISH("ingles", "Inglés");
 
     fun matches(source: PlaybackSource): Boolean = when (this) {
         SUB -> source.audioLanguage == null || source.audioLanguage == "ja"
         LATINO -> source.audioLanguage == "es-419"
+        ENGLISH -> source.audioLanguage == "en"
     }
 }
 
@@ -254,8 +256,11 @@ class PartyRoomViewModel @Inject constructor(
             }
             if (src == null) {
                 val message = (result as? Outcome.Failure)?.error?.userMessage
-                    ?: if (audio == PartyAudio.LATINO) "Este episodio aún no está disponible en español latino."
-                    else "No hay una fuente subtitulada disponible para este episodio."
+                    ?: when (audio) {
+                        PartyAudio.LATINO -> "Este episodio aún no está disponible en español latino."
+                        PartyAudio.ENGLISH -> "Este episodio aún no está disponible en inglés."
+                        PartyAudio.SUB -> "No hay una fuente subtitulada disponible para este episodio."
+                    }
                 _ui.update { it.copy(switchingAudio = null, playbackError = message) }
                 return@launch
             }

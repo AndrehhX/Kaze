@@ -473,7 +473,14 @@ private fun InfoPanel(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, m
         Text("Episodio ${r?.episode ?: ""}", style = Kaze.type.headline, color = c.text)
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                listOfNotNull(r?.totalEpisodes?.let { "de $it" }, if (ui.currentAudioOption == "latino") "Doblaje latino" else "Japonés con subtítulos").joinToString(" · "),
+                listOfNotNull(
+                    r?.totalEpisodes?.let { "de $it" },
+                    when (ui.currentAudioOption) {
+                        "latino" -> "Doblaje latino"
+                        "ingles" -> "Doblaje inglés"
+                        else -> "Japonés con subtítulos"
+                    },
+                ).joinToString(" · "),
                 style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.weight(1f),
             )
             KazeIconButton(
@@ -497,10 +504,10 @@ private fun InfoPanel(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, m
                 }
             }
         }
-        // Audio: dos opciones en una sola pastilla (Japonés / Latino), sin banderas gigantes.
+        // Audio: una pastilla con las opciones disponibles (Japonés / Latino / Inglés), sin banderas gigantes.
         if (ui.isDubbedAvailable || ui.source?.isDubbedAvailable == true) {
             Segmented(
-                listOf("sub" to "Japonés", "latino" to "Español latino"), ui.currentAudioOption, vm::switchAudio,
+                listOf("sub" to "Japonés", "latino" to "Español latino", "ingles" to "Inglés"), ui.currentAudioOption, vm::switchAudio,
             )
         }
         ui.resumedFromMs?.let { Text("Retomado desde ${formatTime(it)}", style = Kaze.type.bodySmall, color = c.textMuted) }
@@ -577,7 +584,11 @@ private fun PlayerSettingsSheet(ui: PlayerUi, vm: PlayerViewModel, showStats: Bo
     val prefs by vm.prefs.collectAsStateWithLifecycle()
     var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
     val dubbed = ui.isDubbedAvailable || ui.source?.isDubbedAvailable == true
-    val audioLabel = if (ui.currentAudioOption == "latino") "Español latino" else "Japonés"
+    val audioLabel = when (ui.currentAudioOption) {
+        "latino" -> "Español latino"
+        "ingles" -> "Inglés"
+        else -> "Japonés"
+    }
     val subsLabel = if (ui.subtitlesOff || ui.textTracks.none { it.selected }) "Desactivados" else ui.textTracks.first { it.selected }.label
     val qualityLabel = if (ui.autoQuality) "Automática" else ui.qualities.firstOrNull { it.selected }?.label ?: "Automática"
     ModalBottomSheet(onDismiss, containerColor = c.surface, shape = Kaze.style.sheetShape) {
@@ -608,6 +619,7 @@ private fun PlayerSettingsSheet(ui: PlayerUi, vm: PlayerViewModel, showStats: Bo
                 SettingsPage.AUDIO -> {
                     RadioRow("Japonés (subtitulado)", ui.currentAudioOption == "sub") { vm.switchAudio("sub"); page = SettingsPage.MAIN }
                     if (dubbed) RadioRow("Español latino (doblado)", ui.currentAudioOption == "latino") { vm.switchAudio("latino"); page = SettingsPage.MAIN }
+                    RadioRow("Inglés (doblado)", ui.currentAudioOption == "ingles") { vm.switchAudio("ingles"); page = SettingsPage.MAIN }
                     if (ui.audioTracks.size > 1) {
                         SubHeader("Pistas de este video")
                         ui.audioTracks.forEach { a -> RadioRow(a.label, a.selected) { vm.selectAudio(a) } }

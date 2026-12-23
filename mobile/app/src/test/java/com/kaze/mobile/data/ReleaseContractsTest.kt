@@ -146,6 +146,8 @@ class ReleaseContractsTest {
         assertFalse(PartyAudio.LATINO.matches(source))
         assertTrue(PartyAudio.LATINO.matches(source.copy(audioLanguage = "es-419")))
         assertFalse(PartyAudio.SUB.matches(source.copy(audioLanguage = "es-419")))
+        assertTrue(PartyAudio.ENGLISH.matches(source.copy(audioLanguage = "en")))
+        assertFalse(PartyAudio.ENGLISH.matches(source))
     }
 
     private suspend fun signIn() {

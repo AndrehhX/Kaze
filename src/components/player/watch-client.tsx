@@ -26,18 +26,24 @@ export async function requestGrant(
   preferredServer?: "fast" | "clean",
   codecPreference?: "av1" | "h264"
 ): Promise<PlaybackGrant> {
-  const params = new URLSearchParams({ seriesId, episodeId });
-  if (preferredAudio) params.set("preferredAudio", preferredAudio);
-  if (preferredServer) params.set("preferredServer", preferredServer);
-  if (codecPreference) params.set("codecPreference", codecPreference);
+  const payload = {
+    seriesId,
+    episodeId,
+    ...(preferredAudio ? { preferredAudio } : {}),
+    ...(preferredServer ? { preferredServer } : {}),
+    ...(codecPreference ? { codecPreference } : {}),
+  };
 
-  // Intentar obtener la sesión de streaming con tolerancia activa a cold-starts de Serverless
+  // Intentar obtener la sesión de streaming con tolerancia activa a cold-starts de Serverless.
+  // Se usa POST (igual que la app Android): Cloudflare no cachea POST, así que tras un
+  // despliegue nunca se sirve una sesión vieja con un stream ya caducado.
   const maxAttempts = 5;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     try {
-      const res = await fetch(`/api/playback/session?${params.toString()}`, {
-        method: "GET",
-        headers: { Accept: "application/json" },
+      const res = await fetch(`/api/playback/session`, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
       });
       const body = await res.json().catch(() => null);
       if (res.ok && body?.grant) {

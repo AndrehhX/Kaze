@@ -238,7 +238,7 @@ class PlayerViewModel @Inject constructor(
                     uri = item.localConfiguration?.uri?.toString().orEmpty(), mimeType = item.localConfiguration?.mimeType ?: "application/x-mpegURL",
                     mediaTitle = "Descargado", attribution = "Reproducción sin conexión",
                     entitlement = PlaybackEntitlement.Licensed("offline", Long.MAX_VALUE),
-                    audioLanguage = if (offAudio == "latino") "es-419" else "ja", isDubbedAvailable = false,
+                    audioLanguage = when (offAudio) { "latino" -> "es-419"; "ingles" -> "en"; else -> "ja" }, isDubbedAvailable = false,
                 )
                 val resume = if (resumeProgress) progressRepo.get(request.animeId, request.episode)?.takeIf { !it.completed && it.positionMs > 10_000 }?.positionMs else null
                 player.setMediaSource(DefaultMediaSourceFactory(downloadRepo.playbackDataSourceFactory).createMediaSource(item), resume ?: 0L)

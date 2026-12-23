@@ -682,7 +682,7 @@ private fun DownloadRow(d: DownloadedEpisode, vm: LibraryViewModel, onPlay: (Dow
             Text("Episodio ${d.episode}", style = Kaze.type.body, color = c.text)
             Text(
                 when (d.status) {
-                    DownloadStatus.COMPLETED -> "${d.quality}p · ${formatBytes(d.fileSizeBytes)} · ${if (d.audioOption == "latino") "Latino" else "Japonés"}"
+                    DownloadStatus.COMPLETED -> "${d.quality}p · ${formatBytes(d.fileSizeBytes)} · ${when (d.audioOption) { "latino" -> "Latino"; "ingles" -> "Inglés"; else -> "Japonés" }}"
                     DownloadStatus.DOWNLOADING -> "Descargando ${(d.progress * 100).toInt()}% · ${formatBytes(d.fileSizeBytes)}"
                     DownloadStatus.QUEUED -> "Preparando…"
                     DownloadStatus.PAUSED -> "En pausa · ${(d.progress * 100).toInt()}%"
