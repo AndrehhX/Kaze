@@ -15,10 +15,11 @@ import { useNow } from "@/lib/hooks";
 
 type Report = {
   id: string;
-  target_type: "review" | "discussion" | "comment" | "profile" | "watch_party_message";
+  target_type: "review" | "discussion" | "comment" | "profile" | "watch_party_message" | "playback";
   target_id: string;
   reason: string;
   details: string;
+  staff_reply: string | null;
   status: "open" | "reviewing" | "actioned" | "dismissed";
   created_at: string;
   reporter: { username: string } | null;
@@ -69,6 +70,7 @@ function Target({ r }: { r: Report }) {
   });
   if (r.target_type === "profile") return <p className="text-sm text-muted">Profile id {r.target_id}</p>;
   if (r.target_type === "watch_party_message") return <p className="text-sm text-muted">Watch-party message {r.target_id} (messages are visible to room members only)</p>;
+  if (r.target_type === "playback") return <p className="text-sm text-muted">Reproducción {r.target_id.replace(":", " · EP ")}</p>;
   if (isLoading) return <Skeleton className="h-12" />;
   if (!data) return <p className="text-sm text-muted">El contenido ya no existe.</p>;
   const href = r.target_type === "discussion" ? `/community/discussions/${r.target_id}` : r.target_type === "review" ? `/community/reviews#${r.target_id}` : data.target_type === "discussion" ? `/community/discussions/${data.target_id}` : `/community/reviews#${data.target_id}`;
@@ -95,7 +97,7 @@ function Queue() {
     queryFn: async () => {
       const q = getSupabaseBrowser()!
         .from("reports")
-        .select("id, target_type, target_id, reason, details, status, created_at, reporter:profiles!reports_reporter_id_fkey(username)")
+        .select("id, target_type, target_id, reason, details, staff_reply, status, created_at, reporter:profiles!reports_reporter_id_fkey(username)")
         .order("created_at", { ascending: filter === "open" })
         .limit(100);
       const { data, error } = await (filter === "open" ? q.in("status", ["open", "reviewing"]) : q.in("status", ["actioned", "dismissed"]));
@@ -121,6 +123,21 @@ function Queue() {
       qc.invalidateQueries({ queryKey: ["mod-target"] });
       qc.invalidateQueries({ queryKey: ["reviews"] });
       qc.invalidateQueries({ queryKey: ["discussions"] });
+    },
+    onError: (e) => toast.error(friendlyDbError(e)),
+  });
+
+  const reply = useMutation({
+    mutationFn: async ({ r, text }: { r: Report; text: string }) => {
+      const { error } = await getSupabaseBrowser()!
+        .from("reports")
+        .update({ staff_reply: text, replied_at: new Date().toISOString() })
+        .eq("id", r.id);
+      if (error) throw error;
+    },
+    onSuccess: () => {
+      toast.success("Respuesta enviada");
+      qc.invalidateQueries({ queryKey: ["reports"] });
     },
     onError: (e) => toast.error(friendlyDbError(e)),
   });
@@ -166,9 +183,32 @@ function Queue() {
                 </button>
               )}
             </div>
+            {filter === "open" ? (
+              <ReplyBox initial={r.staff_reply ?? ""} pending={reply.isPending} onSend={(text) => reply.mutate({ r, text })} />
+            ) : (
+              r.staff_reply && <p className="mt-3 text-sm text-muted">Respuesta: “{r.staff_reply}”</p>
+            )}
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+function ReplyBox({ initial, pending, onSend }: { initial: string; pending: boolean; onSend: (text: string) => void }) {
+  const [text, setText] = useState(initial);
+  return (
+    <div className="mt-3 flex flex-wrap items-center gap-2">
+      <input
+        className="k-input min-w-0 flex-1 text-sm"
+        maxLength={1000}
+        placeholder="Respuesta para el usuario (la verá en Mis reportes)..."
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+      />
+      <button className="k-btn k-btn-primary k-btn-sm" disabled={pending || !text.trim()} onClick={() => onSend(text.trim())}>
+        Responder
+      </button>
     </div>
   );
 }

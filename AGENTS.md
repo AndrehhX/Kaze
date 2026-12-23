@@ -97,3 +97,11 @@ powershell -ExecutionPolicy Bypass -File deploy\publish-apk.ps1 -Build -Notes "�
 3. Explica al dueño qué cambió, qué no pudiste comprobar y pide permiso para desplegar.
 
 Más documentación: `README.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOY_VPS.md`, `docs/GUIA_MUDANZA_VPS.md`, `docs/MANGA.md`, `mobile/README.md`.
+
+## Reportes de usuarios
+
+Cuando el dueño pida «ver un reporte» (de la web, la app o un ticket de PanBot):
+1. **Investiga**: reproduce el caso con el anime, episodio, servidor y audio reportados, y encuentra la causa real; no la supongas.
+2. **Prueba**: confirma el fallo y después el arreglo antes de darlo por resuelto.
+3. **Resuelve**: aplica el arreglo y despliega si hace falta.
+4. **Responde**: si se arregló, resume qué era y deja una respuesta breve lista para el usuario que lo reportó (en su ticket de Discord).
