@@ -44,6 +44,7 @@ const { registerStarboard } = await import("./starboard.mjs");
 const { registerAi, AI_COMMANDS } = await import("./ai.mjs");
 const { registerOrunei, ORUNEI_COMMANDS } = await import("./orunei-link.mjs");
 const { registerPresence, chirpPcm } = await import("./presence.mjs");
+const { startPlaybackReportPoller } = await import("./playback-reports.mjs");
 
 const TOKEN = process.env.DISCORD_TOKEN;
 if (!TOKEN) throw new Error("Falta DISCORD_TOKEN en /opt/panbot/.env");
@@ -785,4 +786,5 @@ client.once(Events.ClientReady, async () => {
     console.error("[comandos] no se pudieron registrar:", e.message);
   }
 });
+startPlaybackReportPoller(client);
 client.login(TOKEN).catch(console.error);
