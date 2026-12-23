@@ -18,6 +18,7 @@ import { cn, formatDuration } from "@/lib/utils";
 import { CODEC_PREF_KEY, initialCodecPreference, type CodecPreference } from "@/lib/media/codec-preference";
 import { Dialog } from "@/components/ui/dialog";
 import { EpisodeComments } from "@/components/social/episode-comments";
+import { PLAYBACK_REASONS, ReportButton } from "@/components/social/report";
 
 export async function requestGrant(
   seriesId: string,
@@ -336,7 +337,29 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
             {grant && (
               <div className={cn("mt-5", theater && "container-k")}>
                 {/* Selector de Audio, Subtítulos y Servidores debajo del reproductor */}
-                <div className="mb-5 rounded-2xl border border-line bg-surface/85 p-3.5 sm:p-4 backdrop-blur shadow-sm space-y-3.5">
+                <div className="relative mb-5 rounded-2xl border border-line bg-surface/85 p-3.5 sm:p-4 backdrop-blur shadow-sm space-y-3.5">
+                  <span className="absolute right-3 top-3 z-10">
+                    <ReportButton
+                      floating
+                      targetType="playback"
+                      targetId={`${seriesId}:${episodeId}`}
+                      label="Reportar problema"
+                      title="Reportar un problema de reproducción"
+                      description="Es privado: solo lo ve el staff. Cuéntanos qué falla (y en qué anime/episodio) y lo revisamos."
+                      reasons={PLAYBACK_REASONS}
+                      context={{
+                        anime: grant.series.title,
+                        anilistId: grant.series.anilistId,
+                        episodio: grant.episode.number,
+                        servidor: grant.serverName,
+                        audio: grant.audioLanguage,
+                        pistas_sub: grant.asset.subtitles.length,
+                        resolucion: grant.availableServers?.[0]?.name,
+                        codec: codecPreference,
+                        navegador: typeof navigator !== "undefined" ? navigator.userAgent.slice(0, 140) : "",
+                      }}
+                    />
+                  </span>
                   {/* Fila 1: Idioma de Audio y Subtítulos */}
                   <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
                     <div className="flex flex-wrap items-center gap-2">
