@@ -10,6 +10,7 @@ import type { ResolvedStream, StreamResolutionOptions } from './stream/types';
 import { resolveFromAnimeAV1 } from './stream/providers/animeav1';
 import { resolveFromAnimeFLV } from './stream/providers/animeflv';
 import { resolveFromAnikoto } from './stream/providers/anikoto';
+import { resolveFromAnimeHeaven } from './stream/providers/animeheaven';
 import { resolveFromJKanime } from './stream/providers/jkanime';
 import { resolveFromLatanime } from './stream/providers/latanime';
 import { resolveFromMonosChinos } from './stream/providers/monoschinos';
@@ -63,11 +64,13 @@ export async function resolveDirectProviderTestCandidate(
 }
 
 /** URL real del CDN para un asset envuelto por el proxy, solo si está en la lista blanca. */
-function directMediaTarget(asset: { direct?: string; src: string }): string | null {
-  if (asset.direct) return asset.direct;
+function directMediaTarget(asset: { direct?: string; src: string }): { url: string; referer?: string } | null {
+  if (asset.direct) return { url: asset.direct };
   try {
-    const target = new URL(asset.src).searchParams.get('url');
-    return target && isAuthorizedCdnUrl(target) ? target : null;
+    const outer = new URL(asset.src);
+    const target = outer.searchParams.get('url');
+    if (!target || !isAuthorizedCdnUrl(target)) return null;
+    return { url: target, referer: outer.searchParams.get('referer') ?? undefined };
   } catch {
     return null;
   }
@@ -126,7 +129,7 @@ export async function resolvePlayableStream(
       const target = directMediaTarget(res.asset);
       const resolution = target
         ? await Promise.race([
-            probeMp4Resolution(target).catch(() => null),
+            probeMp4Resolution(target.url, target.referer).catch(() => null),
             new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
           ])
         : null;
@@ -220,6 +223,9 @@ async function resolvePlayableStreamUncached(
   // Anikoto solo entrega HLS: se ofrece en el servidor "fast" y como último recurso.
   const tryAni = (aud: string) =>
     onlyRequestedKind(resolveFromAnikoto(opts.title, opts.episodeNumber, aud, opts.titleRomaji, 'fast', opts.format, opts.sourceEpisodeOffset, opts.codecPreference), 'fast');
+  // AnimeHeaven solo tiene MP4 en japonés subtitulado en inglés.
+  const tryHeaven = () =>
+    onlyRequestedKind(resolveFromAnimeHeaven(opts.title, opts.episodeNumber, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), 'clean');
 
   // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino o Castellano) ---
   if (isDubRequested) {
@@ -270,6 +276,7 @@ async function resolvePlayableStreamUncached(
       if (wantClean) {
         streamResult = await tryMc('clean');
         if (!streamResult) streamResult = await tryFlv('clean');
+        if (!streamResult) streamResult = await tryHeaven();
       } else {
         streamResult = await tryJk();
         if (!streamResult) streamResult = await tryMc('fast');
@@ -282,6 +289,7 @@ async function resolvePlayableStreamUncached(
         streamResult = await tryAv1('sub', 'clean');
         if (!streamResult) streamResult = await tryMc('clean');
         if (!streamResult) streamResult = await tryFlv('clean');
+        if (!streamResult) streamResult = await tryHeaven();
       } else {
         streamResult = await tryJk();
         if (!streamResult) streamResult = await tryAv1('sub', 'fast');
@@ -312,6 +320,7 @@ async function resolvePlayableStreamUncached(
   if (!streamResult && serverPref === 'fast') streamResult = await tryJk('fast');
   if (!streamResult) streamResult = await tryMc(serverPref);
   if (!streamResult && serverPref === 'clean') streamResult = await tryFlv('clean');
+  if (!streamResult && serverPref === 'clean') streamResult = await tryHeaven();
   if (!streamResult && serverPref === 'fast') streamResult = await tryAni(isDubbed ? 'latino' : 'sub');
 
   // --- E. Inyectar marcas AniSkip y lista de servidores disponibles ---

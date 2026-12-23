@@ -106,6 +106,7 @@ const ALLOWED_CDN_DOMAINS = [
   'megavid.se',
   'analytics.anixo.buzz',
   'mysubsplay.com',
+  'animeheaven.me',
   'strem.io',
   'subs5.strem.io',
   'opensubtitles-v3.strem.io',

@@ -90,10 +90,14 @@ export function findMoovAtEnd(buf: Buffer, fileSize: number): Mp4Resolution | nu
   return null;
 }
 
-async function fetchRange(url: string, start: number, end: number): Promise<{ buf: Buffer; total: number | null } | null> {
+async function fetchRange(url: string, start: number, end: number, referer?: string): Promise<{ buf: Buffer; total: number | null } | null> {
   try {
     const res = await fetch(url, {
-      headers: { Range: `bytes=${start}-${end}`, 'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36' },
+      headers: {
+        Range: `bytes=${start}-${end}`,
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124.0.0.0 Safari/537.36',
+        ...(referer ? { Referer: referer } : {}),
+      },
       signal: AbortSignal.timeout(2500),
       cache: 'no-store',
     });
@@ -110,14 +114,14 @@ async function fetchRange(url: string, start: number, end: number): Promise<{ bu
 }
 
 /** Resolución real del MP4, o null si no se puede comprobar. */
-export async function probeMp4Resolution(url: string): Promise<Mp4Resolution | null> {
+export async function probeMp4Resolution(url: string, referer?: string): Promise<Mp4Resolution | null> {
   if (!url || !/^https:\/\//i.test(url)) return null;
-  const head = await fetchRange(url, 0, HEADER_BYTES - 1);
+  const head = await fetchRange(url, 0, HEADER_BYTES - 1, referer);
   if (!head) return null;
   const moov = findMoov(head.buf);
   if (moov.resolution) return moov.resolution;
   if (moov.start != null && moov.size != null && moov.size <= MAX_MOOV_BYTES) {
-    const chunk = await fetchRange(url, moov.start, moov.start + moov.size - 1);
+    const chunk = await fetchRange(url, moov.start, moov.start + moov.size - 1, referer);
     if (chunk) {
       const inner = findMoov(chunk.buf);
       if (inner.resolution) return inner.resolution;
@@ -125,7 +129,7 @@ export async function probeMp4Resolution(url: string): Promise<Mp4Resolution | n
   }
   if (head.total && head.total > head.buf.length) {
     const tailStart = Math.max(0, head.total - TAIL_BYTES);
-    const tail = await fetchRange(url, tailStart, head.total - 1);
+    const tail = await fetchRange(url, tailStart, head.total - 1, referer);
     if (tail) return findMoovAtEnd(tail.buf, head.total);
   }
   return null;
