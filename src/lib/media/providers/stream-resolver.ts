@@ -2,7 +2,9 @@ import { fetchAniSkipMarkers } from '../aniskip';
 import { isMalIdDubbedInSpanish, resolveMalId } from '../dub-catalog';
 import type { MediaAsset, TimingMarker } from '../types';
 import { isStreamAvailable } from '../stream-availability';
+import { isAuthorizedCdnUrl } from '../stream-policy';
 import { mergeSubtitleTracks, resolveSubtitleTracks } from '../subtitles';
+import { probeMp4Resolution } from '../mp4-probe';
 import { DIRECT_PROVIDER_HOSTS, mediaUrlForProvider, type DirectMediaProvider } from './stream/http';
 import type { ResolvedStream, StreamResolutionOptions } from './stream/types';
 import { resolveFromAnimeAV1 } from './stream/providers/animeav1';
@@ -60,8 +62,18 @@ export async function resolveDirectProviderTestCandidate(
   return null;
 }
 
-const streamCache = new Map<string, { value: ResolvedStream | null; expiresAt: number }>();
-const streamInflight = new Map<string, Promise<ResolvedStream | null>>();
+/** URL real del CDN para un asset envuelto por el proxy, solo si está en la lista blanca. */
+function directMediaTarget(asset: { direct?: string; src: string }): string | null {
+  if (asset.direct) return asset.direct;
+  try {
+    const target = new URL(asset.src).searchParams.get('url');
+    return target && isAuthorizedCdnUrl(target) ? target : null;
+  } catch {
+    return null;
+  }
+}
+
+const streamCache = new Map<string, { value: ResolvedStream | null; expiresAt: number }>();const streamInflight = new Map<string, Promise<ResolvedStream | null>>();
 const STREAM_TTL_HIT_MS = 20 * 60_000;
 const STREAM_TTL_MISS_MS = 3 * 60_000;
 
@@ -108,6 +120,21 @@ export async function resolvePlayableStream(
   if (pending) return pending;
 
   const task = resolvePlayableStreamUncached({ ...opts, excludeAssetIds }).then(async (res) => {
+    if (res?.asset.kind === 'mp4') {
+      // La resolución del MP4 la anuncia el proveedor: se comprueba en la cabecera
+      // del propio archivo (Range) y solo entonces se marca como verificada.
+      const target = directMediaTarget(res.asset);
+      const resolution = target
+        ? await Promise.race([
+            probeMp4Resolution(target).catch(() => null),
+            new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500)),
+          ])
+        : null;
+      if (resolution) {
+        res.quality = `${resolution.height}p`;
+        res.qualityVerified = true;
+      }
+    }
     if (res) {
       // Best effort: los subtítulos en español nunca deben bloquear ni tumbar la reproducción.
       const extra = await Promise.race([

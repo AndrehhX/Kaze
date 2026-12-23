@@ -3,7 +3,7 @@
 import { useInfiniteQuery } from "@tanstack/react-query";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { Bookmark, BookmarkPlus, LayoutGrid, List, Loader2, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
+import { Bookmark, BookmarkPlus, Languages, LayoutGrid, List, Loader2, RotateCcw, Search, SlidersHorizontal, X } from "lucide-react";
 import { useEffect, useMemo, useRef, useState, useTransition } from "react";
 import { toast } from "sonner";
 import { activeFilterCount, FORMATS, genreLabel, parseBrowseParams, SEASONS, serializeBrowseParams, SORTS, SOURCES, STATUSES } from "@/lib/anilist/browse-params";
@@ -16,6 +16,7 @@ import { EmptyState, ErrorPanel, SafeImage } from "@/components/ui/primitives";
 import { Dialog } from "@/components/ui/dialog";
 import { Highlight } from "@/components/shell/command-palette";
 import { useLocal } from "@/stores/local";
+import { isMalIdDubbedInSpanish } from "@/lib/media/dub-catalog";
 import { useDebounced, useMediaQuery } from "@/lib/hooks";
 import { cn, formatLabel, formatNumber, statusLabel } from "@/lib/utils";
 
@@ -30,6 +31,7 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
   const [q, setQ] = useState(params.search ?? "");
   const debouncedQ = useDebounced(q, 450);
   const [view, setView] = useState<"grid" | "list">("grid");
+  const [onlyDubbed, setOnlyDubbed] = useState(false);
   const [sheet, setSheet] = useState(false);
   const desktop = useMediaQuery("(min-width: 1024px)");
   const pushSearch = useLocal((s) => s.pushSearch);
@@ -65,6 +67,11 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
     return (query.data?.pages ?? []).flatMap((p) => p.media).filter((m) => !seen.has(m.id) && seen.add(m.id));
   }, [query.data]);
   const total = query.data?.pages[0]?.pageInfo.total;
+  // Filtro local: el catálogo de doblajes es nuestro, AniList no lo conoce.
+  const visibleItems = useMemo(
+    () => (onlyDubbed ? items.filter((m) => m.idMal && isMalIdDubbedInSpanish(m.idMal)) : items),
+    [items, onlyDubbed],
+  );
 
   const sentinel = useRef<HTMLDivElement>(null);
   useEffect(() => {
@@ -124,13 +131,25 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
               </option>
             ))}
           </select>
-          <div className="flex justify-self-end rounded-[var(--k-radius-btn)] bg-[var(--k-btn-ghost)] p-1" role="group" aria-label="Vista de resultados">
-            <button className={cn("k-btn k-btn-icon k-btn-sm", view === "grid" ? "bg-surface shadow" : "")} aria-pressed={view === "grid"} aria-label="Vista en cuadrícula" onClick={() => setView("grid")}>
-              <LayoutGrid className="size-4" />
+          <div className="flex items-center justify-self-end gap-2">
+            <button
+              type="button"
+              aria-pressed={onlyDubbed}
+              onClick={() => setOnlyDubbed((value) => !value)}
+              title="Solo animes con doblaje en español conocido"
+              className={cn("k-btn k-btn-sm !min-h-12 gap-1.5", onlyDubbed ? "k-btn-primary" : "k-btn-outline")}
+            >
+              <Languages className="size-4" aria-hidden />
+              <span className="max-sm:sr-only">Con doblaje</span>
             </button>
-            <button className={cn("k-btn k-btn-icon k-btn-sm", view === "list" ? "bg-surface shadow" : "")} aria-pressed={view === "list"} aria-label="Vista en lista" onClick={() => setView("list")}>
-              <List className="size-4" />
-            </button>
+            <div className="flex rounded-[var(--k-radius-btn)] bg-[var(--k-btn-ghost)] p-1" role="group" aria-label="Vista de resultados">
+              <button className={cn("k-btn k-btn-icon k-btn-sm", view === "grid" ? "bg-surface shadow" : "")} aria-pressed={view === "grid"} aria-label="Vista en cuadrícula" onClick={() => setView("grid")}>
+                <LayoutGrid className="size-4" />
+              </button>
+              <button className={cn("k-btn k-btn-icon k-btn-sm", view === "list" ? "bg-surface shadow" : "")} aria-pressed={view === "list"} aria-label="Vista en lista" onClick={() => setView("list")}>
+                <List className="size-4" />
+              </button>
+            </div>
           </div>
         </div>
       </div>
@@ -141,23 +160,37 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
         <div className="min-w-0" aria-live="polite" aria-busy={query.isLoading}>
           {query.isLoading && <GridSkeleton />}
           {query.isError && <ErrorPanel title="La búsqueda no está disponible" message={(query.error as Error).message} onRetry={() => query.refetch()} />}
-          {query.isSuccess && !items.length && (
-            <EmptyState
-              icon={<Search className="size-6" />}
-              jp="空"
-              title="Nada coincide con esos filtros"
-              body={params.search ? `No encontramos anime para «${params.search}». Revisa la ortografía o prueba con el título en romaji.` : "Prueba a quitar uno o dos filtros."}
-              action={
-                <button className="k-btn k-btn-outline k-btn-sm" onClick={() => router.replace(pathname)}>
-                  <RotateCcw className="size-4" aria-hidden /> Quitar filtros
-                </button>
-              }
-            />
+          {query.isSuccess && !visibleItems.length && (
+            onlyDubbed && items.length ? (
+              <EmptyState
+                icon={<Languages className="size-6" />}
+                jp="声"
+                title="Ninguno de estos tiene doblaje en español"
+                body="El filtro «Con doblaje» solo deja los animes con doblaje latino o castellano registrado. Quítalo para ver todo el catálogo."
+                action={
+                  <button className="k-btn k-btn-outline k-btn-sm" onClick={() => setOnlyDubbed(false)}>
+                    <RotateCcw className="size-4" aria-hidden /> Quitar filtro
+                  </button>
+                }
+              />
+            ) : (
+              <EmptyState
+                icon={<Search className="size-6" />}
+                jp="空"
+                title="Nada coincide con esos filtros"
+                body={params.search ? `No encontramos anime para «${params.search}». Revisa la ortografía o prueba con el título en romaji.` : "Prueba a quitar uno o dos filtros."}
+                action={
+                  <button className="k-btn k-btn-outline k-btn-sm" onClick={() => router.replace(pathname)}>
+                    <RotateCcw className="size-4" aria-hidden /> Quitar filtros
+                  </button>
+                }
+              />
+            )
           )}
-          {items.length > 0 &&
+          {visibleItems.length > 0 &&
             (view === "grid" ? (
               <ul className="grid grid-cols-2 gap-x-4 gap-y-8 xs:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 3xl:grid-cols-6">
-                {items.map((m) => (
+                {visibleItems.map((m) => (
                   <li key={m.id}>
                     <AnimeCard media={m} layoutScope="discover" sizes="(max-width:640px) 45vw, (max-width:1280px) 22vw, 200px" />
                   </li>
@@ -165,7 +198,7 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
               </ul>
             ) : (
               <ul className="k-card divide-y divide-line">
-                {items.map((m) => (
+                {visibleItems.map((m) => (
                   <ListRow key={m.id} m={m} q={params.search ?? ""} />
                 ))}
               </ul>
