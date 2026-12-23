@@ -5,7 +5,8 @@ import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { LayoutGroup, motion } from "motion/react";
-import { Captions, Coffee, Info, Keyboard, MonitorPlay, Play, Popcorn, Server, Volume2 } from "lucide-react";
+import * as DM from "@radix-ui/react-dropdown-menu";
+import { Check, ChevronDown, Coffee, Info, Keyboard, MonitorPlay, Play, Popcorn, Server, Volume2 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { PlaybackGrant, ServerOption } from "@/lib/media/types";
 import { Player } from "./player";
@@ -14,7 +15,6 @@ import { useProgress } from "@/stores/progress";
 import { useKazeMotion } from "@/lib/motion";
 import { DemoBadge, ErrorPanel, Skeleton } from "@/components/ui/primitives";
 import { cn, formatDuration } from "@/lib/utils";
-import { normalizeSubtitleLang, subtitleLangLabel } from "@/lib/media/subtitle-languages";
 import { CODEC_PREF_KEY, initialCodecPreference, type CodecPreference } from "@/lib/media/codec-preference";
 import { Dialog } from "@/components/ui/dialog";
 import { EpisodeComments } from "@/components/social/episode-comments";
@@ -132,18 +132,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
     codecPreference
   );
   const theater = useSettings((s) => s.player.theater);
-  const subtitleLang = useSettings((s) => s.player.subtitleLang);
   const setPlayerPrefs = useSettings((s) => s.setPlayer);
-  // Pistas de subtítulos reales que reporta el reproductor (sidecar, HLS o nativas).
-  const [subtitleTracks, setSubtitleTracks] = useState<{ id: string; label: string; lang: string }[]>([]);
-  // Solo se ofrecen idiomas que existan de verdad: pistas del reproductor o sidecar del grant.
-  const availableSubtitleTracks = subtitleTracks.length
-    ? subtitleTracks
-    : (grant?.asset.subtitles ?? []).map((track, index) => ({ id: `side-${index}`, label: track.label, lang: track.lang }));
-  const hasSubtitleLang = (value: string) =>
-    availableSubtitleTracks.some((track) => track.lang === value || track.lang.startsWith(value));
-  const subtitleLanguageOptions = [...new Set(availableSubtitleTracks.map((track) => normalizeSubtitleLang(track.lang)).filter(Boolean))];
-  const effectiveSubtitleLang = subtitleLang && hasSubtitleLang(subtitleLang) ? normalizeSubtitleLang(subtitleLang) : "off";
 
   // Opciones de servidor REALES de este episodio (cada anime, episodio y audio
   // resuelve distinto): solo se muestran las que de verdad tienen fuente, con su
@@ -336,7 +325,6 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                 isAdaptedCodec={codecPreference === "h264"}
                 onFirstPlay={handleFirstPlay}
                 onComplete={handleComplete}
-                onTracks={setSubtitleTracks}
               />
             )}
             {grant && (
@@ -382,11 +370,11 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                           title={grant.isEnglishDubAvailable === true ? "Doblaje inglés disponible" : grant.isEnglishDubAvailable === false ? "No hay una fuente inglesa verificada" : "Se comprobará al elegirlo"}
                           className={cn(
                             "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
-                            grant.isEnglishDubAvailable
-                              ? preferredAudio === "ingles"
-                                ? "bg-primary text-black shadow-sm"
+                            preferredAudio === "ingles"
+                              ? "bg-primary text-black shadow-sm"
+                              : grant.isEnglishDubAvailable === false
+                                ? "cursor-not-allowed text-muted/55 opacity-60"
                                 : "text-muted hover:text-fg"
-                              : "cursor-not-allowed text-muted/55 opacity-60"
                           )}
                         >
                           <span>🇺🇸</span>
@@ -418,25 +406,6 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                           <span className="hidden sm:inline">Japonés sub</span>
                         </button>
                       </div>
-                    </div>
-
-                    <div className="flex flex-wrap items-center gap-2 text-xs">
-                      <Captions className="size-4 text-accent" />
-                      <span className="text-muted font-medium">Subtítulos:</span>
-                      <select
-                        aria-label="Idioma de subtítulos"
-                        value={effectiveSubtitleLang}
-                        onChange={(e) => setPlayerPrefs({ subtitleLang: e.target.value === "off" ? null : e.target.value })}
-                        className="rounded-lg border border-line bg-elevated px-2.5 py-1.5 text-xs font-semibold text-fg outline-none transition-colors focus:border-accent"
-                      >
-                        <option value="off">Off</option>
-                        {subtitleLanguageOptions.map((lang) => (
-                          <option key={lang} value={lang}>
-                            {subtitleLangLabel(lang)}
-                          </option>
-                        ))}
-                      </select>
-                      {!availableSubtitleTracks.length && <span className="text-muted/70">· sin pistas disponibles</span>}
                     </div>
                   </div>
 
@@ -501,15 +470,15 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                     <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-muted">
                       <MonitorPlay className="size-3.5 text-primary" /> Códec:
                     </span>
-                    <select
-                      aria-label="Códec de video"
+                    <MenuSelect
+                      ariaLabel="Códec de video"
                       value={codecPreference}
-                      onChange={(e) => chooseCodec(e.target.value as CodecPreference)}
-                      className="rounded-lg border border-line bg-elevated px-2.5 py-1.5 text-xs font-semibold text-fg outline-none transition-colors focus:border-accent"
-                    >
-                      <option value="av1">Automático (mejor calidad)</option>
-                      <option value="h264">H.264 (compatible)</option>
-                    </select>
+                      onChange={(value) => chooseCodec(value as CodecPreference)}
+                      options={[
+                        { value: "av1", label: "Automático (mejor calidad)" },
+                        { value: "h264", label: "H.264 (compatible)" },
+                      ]}
+                    />
                     <span className="text-muted/70">Si ves la imagen en verde o en negro con sonido, cambia a H.264.</span>
                   </div>
 
@@ -672,5 +641,52 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
         </dl>
       </Dialog>
     </LayoutGroup>
+  );
+}
+
+/** Select con menú propio (Radix) para no depender del desplegable nativo del sistema. */
+function MenuSelect({
+  value,
+  options,
+  onChange,
+  ariaLabel,
+}: {
+  value: string;
+  options: { value: string; label: string }[];
+  onChange: (value: string) => void;
+  ariaLabel: string;
+}) {
+  const current = options.find((option) => option.value === value) ?? options[0];
+  return (
+    <DM.Root>
+      <DM.Trigger asChild>
+        <button
+          type="button"
+          aria-label={ariaLabel}
+          className="flex items-center gap-2 rounded-lg border border-line bg-elevated px-2.5 py-1.5 text-xs font-semibold text-fg outline-none transition-colors hover:border-accent focus-visible:border-accent"
+        >
+          {current?.label}
+          <ChevronDown className="size-3.5 opacity-70" aria-hidden />
+        </button>
+      </DM.Trigger>
+      <DM.Portal>
+        <DM.Content
+          align="start"
+          sideOffset={6}
+          className="z-50 min-w-52 overflow-hidden rounded-xl border border-line bg-surface p-1 shadow-xl"
+        >
+          {options.map((option) => (
+            <DM.Item
+              key={option.value}
+              onSelect={() => onChange(option.value)}
+              className="flex cursor-pointer items-center gap-2 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-muted outline-none data-[highlighted]:bg-elevated data-[highlighted]:text-fg"
+            >
+              {option.label}
+              {option.value === value && <Check className="ml-auto size-3.5 text-primary" aria-hidden />}
+            </DM.Item>
+          ))}
+        </DM.Content>
+      </DM.Portal>
+    </DM.Root>
   );
 }

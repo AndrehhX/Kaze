@@ -79,11 +79,27 @@ describe('AniFlow', () => {
     expect(resolved?.asset.subtitles.map((s) => s.lang)).toEqual(['es', 'en']);
   });
 
-  it('pide el doblaje inglés con audio=en', async () => {
+  it('pide el doblaje inglés con audio=en y completa los idiomas que falten desde el sub', async () => {
     const calls: string[] = [];
     mockFetch((url) => {
       calls.push(url);
-      if (url.includes('/api/anime/play')) return new Response(playJson({ serverName: 'Katana Dub' }), { status: 200 });
+      if (url.includes('/api/anime/play')) {
+        if (url.includes('audio=jp')) {
+          return new Response(playJson({
+            subtitles: [
+              { language: 'Spanish', label: 'Spanish', subtitleUrl: '/api/proxy/subtitles?url=es-sub.vtt' },
+              { language: 'Russian', label: 'Russian', subtitleUrl: '/api/proxy/subtitles?url=ru-sub.vtt' },
+            ],
+          }), { status: 200 });
+        }
+        return new Response(playJson({
+          serverName: 'Katana Dub',
+          subtitles: [
+            { language: 'English', label: 'English', subtitleUrl: '/api/proxy/subtitles?url=en-dub.vtt' },
+            { language: 'Spanish', label: 'Spanish', subtitleUrl: '/api/proxy/subtitles?url=es-dub.vtt' },
+          ],
+        }), { status: 200 });
+      }
       if (url === MASTER) return new Response(MASTER_TEXT, { status: 200 });
       if (url === VARIANT) return new Response(VARIANT_TEXT, { status: 200 });
       return null;
@@ -91,8 +107,10 @@ describe('AniFlow', () => {
 
     const resolved = await resolveFromAniFlow(113415, 1, 'ingles');
     expect(calls[0]).toContain('audio=en');
+    expect(calls.some((url) => url.includes('audio=jp'))).toBe(true);
     expect(resolved?.audioLanguage).toBe('en');
     expect(resolved?.asset.id).toBe('aniflow-hls-katana-1-en');
+    expect(resolved?.asset.subtitles.map((s) => s.lang)).toEqual(['es', 'en', 'ru']);
   });
 
   it('no intenta doblaje español (AniFlow no lo tiene) y no gasta peticiones', async () => {
