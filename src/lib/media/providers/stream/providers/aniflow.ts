@@ -11,7 +11,7 @@ import type { ResolvedStream } from '../types';
  */
 
 const ANIFLOW_BASE = 'https://api.aniflow.cc';
-const ANIFLOW_TIMEOUT_MS = 3500;
+const ANIFLOW_TIMEOUT_MS = 8000;
 const ANIFLOW_SERVERS = ['katana', 'buzz'] as const;
 
 /** Interruptor de producción: apágalo con KAZE_ANIFLOW_ENABLED=0 sin desplegar. */
@@ -173,6 +173,58 @@ function markersFrom(play: AniFlowPlay) {
   return markers;
 }
 
+async function resolveServer(
+  server: (typeof ANIFLOW_SERVERS)[number],
+  anilistId: number,
+  episode: number,
+  audio: string,
+  isEnglish: boolean,
+  codecPreference?: 'av1' | 'h264',
+): Promise<ResolvedStream | null> {
+  const id = `aniflow-hls-${server}-${episode}-${isEnglish ? 'en' : 'sub'}`;
+  const text = await fetchText(
+    `${ANIFLOW_BASE}/api/anime/play?anilistId=${anilistId}&episode=${episode}&audio=${audio}&server=${server}`,
+    ANIFLOW_TIMEOUT_MS,
+    'application/json',
+  );
+  if (!text) return null;
+  let play: AniFlowPlay;
+  try {
+    play = JSON.parse(text) as AniFlowPlay;
+  } catch {
+    return null;
+  }
+  if (!play.success) return null;
+
+  const m3u8 = play.fullM3u8 || (play.m3u8 ? new URL(play.m3u8, ANIFLOW_BASE).href : null);
+  if (!m3u8) return null;
+
+  const master = await inspectMaster(m3u8);
+  if (codecPreference === 'h264' && /av01/i.test(master.codecs) && !/avc1/i.test(master.codecs)) return null;
+
+  // La lista allServers del mismo episodio aporta idiomas que el servidor elegido no lista.
+  const own = subtitleTracks(play);
+  const subtitles = [...own, ...extraSubtitleLangs(play, new Set(own.map((track) => track.lang)))]
+    .sort((a, b) => Number(b.lang.startsWith('es')) - Number(a.lang.startsWith('es')));
+
+  return {
+    serverName: `AniFlow ${play.serverName || server}`,
+    audioLanguage: isEnglish ? 'en' : 'ja',
+    quality: master.height ? `${master.height}p` : '1080p',
+    qualityVerified: master.height > 0,
+    serverType: 'fast',
+    asset: {
+      id,
+      kind: 'hls',
+      src: toClientProxyUrl(m3u8, `${ANIFLOW_BASE}/`),
+      subtitles,
+      markers: markersFrom(play),
+      duration: master.duration || Math.round(Number(play.refDuration) || 0) || 1440,
+      durationVerified: master.duration > 0,
+    },
+  };
+}
+
 export async function resolveFromAniFlow(
   anilistId: number,
   episode: number,
@@ -186,51 +238,14 @@ export async function resolveFromAniFlow(
   const isEnglish = preferredAudio === 'ingles';
   const audio = isEnglish ? 'en' : 'jp';
 
-  for (const server of ANIFLOW_SERVERS) {
-    const id = `aniflow-hls-${server}-${episode}-${isEnglish ? 'en' : 'sub'}`;
-    if (excludeAssetIds.includes(id)) continue;
-
-    const text = await fetchText(
-      `${ANIFLOW_BASE}/api/anime/play?anilistId=${anilistId}&episode=${episode}&audio=${audio}&server=${server}`,
-      ANIFLOW_TIMEOUT_MS,
-      'application/json',
-    );
-    if (!text) continue;
-    let play: AniFlowPlay;
-    try {
-      play = JSON.parse(text) as AniFlowPlay;
-    } catch {
-      continue;
-    }
-    if (!play.success) continue;
-
-    const m3u8 = play.fullM3u8 || (play.m3u8 ? new URL(play.m3u8, ANIFLOW_BASE).href : null);
-    if (!m3u8) continue;
-
-    const master = await inspectMaster(m3u8);
-    if (codecPreference === 'h264' && /av01/i.test(master.codecs) && !/avc1/i.test(master.codecs)) continue;
-
-    // La lista allServers del mismo episodio aporta idiomas que el servidor elegido no lista.
-    const own = subtitleTracks(play);
-    const subtitles = [...own, ...extraSubtitleLangs(play, new Set(own.map((track) => track.lang)))]
-      .sort((a, b) => Number(b.lang.startsWith('es')) - Number(a.lang.startsWith('es')));
-
-    return {
-      serverName: `AniFlow ${play.serverName || server}`,
-      audioLanguage: isEnglish ? 'en' : 'ja',
-      quality: master.height ? `${master.height}p` : '1080p',
-      qualityVerified: master.height > 0,
-      serverType: 'fast',
-      asset: {
-        id,
-        kind: 'hls',
-        src: toClientProxyUrl(m3u8, `${ANIFLOW_BASE}/`),
-        subtitles,
-        markers: markersFrom(play),
-        duration: master.duration || Math.round(Number(play.refDuration) || 0) || 1440,
-        durationVerified: master.duration > 0,
-      },
-    };
+  // Los dos servidores se piden a la vez y se prefiere Katana: si la API tarda,
+  // el peor caso es un timeout, no dos en cadena.
+  const tasks = ANIFLOW_SERVERS
+    .filter((server) => !excludeAssetIds.includes(`aniflow-hls-${server}-${episode}-${isEnglish ? 'en' : 'sub'}`))
+    .map((server) => resolveServer(server, anilistId, episode, audio, isEnglish, codecPreference).catch(() => null));
+  for (const task of tasks) {
+    const found = await task;
+    if (found) return found;
   }
   return null;
 }

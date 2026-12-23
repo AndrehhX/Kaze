@@ -106,8 +106,8 @@ describe('AniFlow', () => {
     });
 
     const resolved = await resolveFromAniFlow(113415, 1, 'ingles');
-    expect(calls.filter((url) => url.includes('/api/anime/play')).length).toBe(1);
     expect(calls[0]).toContain('audio=en');
+    expect(calls.every((url) => !url.includes('/api/anime/play') || url.includes('audio=en'))).toBe(true);
     expect(resolved?.audioLanguage).toBe('en');
     expect(resolved?.asset.id).toBe('aniflow-hls-katana-1-en');
     expect(resolved?.asset.subtitles.map((s) => s.lang)).toEqual(['es', 'en', 'ru']);
