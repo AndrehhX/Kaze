@@ -14,6 +14,7 @@ import {
   ListVideo,
   Loader2,
   Maximize,
+  Cast,
   Minimize,
   Pause,
   PictureInPicture2,
@@ -495,6 +496,25 @@ export function Player({
     }
   }, [video]);
 
+  // Transmitir a TV: API estándar (Chromecast en Chrome) o AirPlay en Safari/iOS.
+  const [castAvailable, setCastAvailable] = useState(false);
+  useEffect(() => {
+    if (!video) return;
+    const hasRemote = "remote" in video && Boolean((video as HTMLVideoElement).remote);
+    const hasAirPlay = typeof (video as unknown as { webkitShowPlaybackTargetPicker?: () => void }).webkitShowPlaybackTargetPicker === "function";
+    setCastAvailable(hasRemote || hasAirPlay);
+  }, [video]);
+
+  const openCast = useCallback(async () => {
+    if (!video) return;
+    try {
+      if (video.remote) await video.remote.prompt();
+      else (video as unknown as { webkitShowPlaybackTargetPicker: () => void }).webkitShowPlaybackTargetPicker();
+    } catch {
+      toast.error("No se pudo abrir la transmisión a TV");
+    }
+  }, [video]);
+
   // ── Controls auto-hide ─────────────────────────────────────────────
   const poke = useCallback(() => {
     setControlsVisible(true);
@@ -829,7 +849,7 @@ export function Player({
         )}
         data-controls={showUi ? "on" : "off"}
       >
-        <video ref={refVideo} className="absolute inset-0 size-full" style={videoFilter ? { filter: videoFilter } : undefined} playsInline crossOrigin={frameAccessible ? "anonymous" : undefined} preload="metadata" onClick={() => (menu ? setMenu(null) : togglePlay())} onDoubleClick={toggleFullscreen}>
+        <video ref={refVideo} className="absolute inset-0 size-full" style={videoFilter ? { filter: videoFilter } : undefined} playsInline crossOrigin={frameAccessible ? "anonymous" : undefined} preload="metadata" {...({ "x-webkit-airplay": "allow" } as Record<string, string>)} onClick={() => (menu ? setMenu(null) : togglePlay())} onDoubleClick={toggleFullscreen}>
           {asset.subtitles.map((s, i) => (
             <track key={s.src} ref={(el) => void (subTrackEls.current[`side-${i}`] = el)} kind="subtitles" src={s.src} srcLang={s.lang} label={s.label} />
           ))}
@@ -1147,6 +1167,11 @@ export function Player({
               <CtrlButton label="Imagen en imagen (I)" onClick={togglePip} pressed={pip} className="@max-xl:hidden">
                 <PictureInPicture2 className="size-5" />
               </CtrlButton>
+              {castAvailable && (
+                <CtrlButton label="Transmitir a TV" onClick={openCast} className="@max-xl:hidden">
+                  <Cast className="size-5" />
+                </CtrlButton>
+              )}
               <CtrlButton label={prefs.theater ? "Salir de modo teatro (T)" : "Modo teatro (T)"} onClick={() => setPrefs({ theater: !prefs.theater })} pressed={prefs.theater} className="max-lg:hidden @max-lg:hidden">
                 <RectangleHorizontal className="size-5" />
               </CtrlButton>

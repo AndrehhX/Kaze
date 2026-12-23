@@ -93,13 +93,25 @@ function AuthorCard({ id, username }: { id: string; username: string }) {
     staleTime: 10 * 60_000,
     queryFn: async (): Promise<AuthorPreview> => {
       const sb = getSupabaseBrowser()!;
-      const [{ data: p }, { count }, { data: reviews }] = await Promise.all([
+      const [{ data: p }, { count }, { data: reviews }, { data: myComments }] = await Promise.all([
         sb.from("profiles").select("username, display_name, avatar_url, banner_url, bio").eq("id", id).maybeSingle(),
         sb.from("comments").select("id", { count: "exact", head: true }).eq("user_id", id),
         sb.from("reviews").select("like_count").eq("user_id", id),
+        sb.from("comments").select("id").eq("user_id", id).limit(500),
       ]);
-      const likes = ((reviews ?? []) as { like_count: number | null }[]).reduce((n, r) => n + (r.like_count ?? 0), 0);
-      return { profile: p as AuthorPreview["profile"], comments: count ?? 0, likes };
+      const reviewLikes = ((reviews ?? []) as { like_count: number | null }[]).reduce((n, r) => n + (r.like_count ?? 0), 0);
+      // Los me gusta de comentarios viven en content_likes; sin esto la tarjeta no sumaba los likes dados.
+      const commentIds = ((myComments ?? []) as { id: string }[]).map((c) => c.id);
+      let commentLikes = 0;
+      if (commentIds.length) {
+        const { count: likeCount } = await sb
+          .from("content_likes")
+          .select("id", { count: "exact", head: true })
+          .eq("target_type", "comment")
+          .in("target_id", commentIds);
+        commentLikes = likeCount ?? 0;
+      }
+      return { profile: p as AuthorPreview["profile"], comments: count ?? 0, likes: reviewLikes + commentLikes };
     },
   });
   const p = q.data?.profile;
@@ -173,6 +185,8 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
     // 23505 = clave duplicada (doble clic): el like ya estaba, no es un fallo.
     if (e && e.code !== "23505") toast.error(friendlyDbError(e));
     else qc.invalidateQueries({ queryKey: ["comment-likes", targetType, targetId] });
+    // La tarjeta del autor muestra los me gusta recibidos: se refresca al dar/quitar el like.
+    qc.invalidateQueries({ queryKey: ["author-preview"] });
   };
 
   if (isLoading) return <Skeleton className="h-20" />;
