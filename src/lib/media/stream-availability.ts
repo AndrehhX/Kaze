@@ -2,7 +2,7 @@ import type { MediaAsset } from "./types";
 import { isAuthorizedCdnUrl } from "./stream-policy";
 import { proxyOrigins } from "./providers/stream/http";
 
-const PROBE_TIMEOUT_MS = 3_500;
+const PROBE_TIMEOUT_MS = 5_000;
 const MAX_PLAYLIST_DEPTH = 2;
 
 function isPublicHttpsUrl(url: URL): boolean {
