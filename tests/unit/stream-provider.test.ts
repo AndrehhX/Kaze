@@ -458,6 +458,19 @@ describe('Stream Resolver Season Matching', () => {
   });
 });
 
+describe('reparto entre Workers', () => {
+  it('reparte de forma estable entre los Workers configurados', async () => {
+    const { proxyBaseFor } = await import('@/lib/media/providers/stream/http');
+    const a = 'https://a.workers.dev/api/stream/proxy';
+    const b = 'https://b.workers.dev/api/stream/proxy';
+    expect(proxyBaseFor('https://cdn.example/one.m3u8', [a])).toBe(a);
+    const urls = Array.from({ length: 20 }, (_, i) => `https://cdn.example/ep-${i}.m3u8`);
+    const picked = new Set(urls.map((url) => proxyBaseFor(url, [a, b])));
+    expect([...picked].sort()).toEqual([a, b].sort());
+    for (const url of urls) expect(proxyBaseFor(url, [a, b])).toBe(proxyBaseFor(url, [a, b]));
+  });
+});
+
 describe('createPlaybackGrant guards & hybrid resolver', () => {
   const originalFetch = globalThis.fetch;
 

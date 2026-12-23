@@ -16,12 +16,19 @@ function isPublicHttpsUrl(url: URL): boolean {
   return true;
 }
 
-function configuredProxyOrigin(): string | null {
-  try {
-    return new URL(process.env.NEXT_PUBLIC_STREAM_PROXY_URL || DEFAULT_PROXY_URL).origin;
-  } catch {
-    return null;
-  }
+function configuredProxyOrigins(): string[] {
+  const configured = [process.env.NEXT_PUBLIC_STREAM_PROXY_URL, process.env.NEXT_PUBLIC_STREAM_PROXY_URL_2]
+    .filter((value): value is string => Boolean(value));
+  const origins = (configured.length ? configured : [DEFAULT_PROXY_URL])
+    .map((value) => {
+      try {
+        return new URL(value).origin;
+      } catch {
+        return null;
+      }
+    })
+    .filter((value): value is string => Boolean(value));
+  return [...new Set(origins)];
 }
 
 function isSafeProbeUrl(value: string): boolean {
@@ -29,7 +36,7 @@ function isSafeProbeUrl(value: string): boolean {
     const url = new URL(value);
     const proxiedTarget = url.searchParams.get("url");
     if (!proxiedTarget) return isAuthorizedCdnUrl(url.toString());
-    return url.origin === configuredProxyOrigin() && isPublicHttpsUrl(url) && isAuthorizedCdnUrl(proxiedTarget);
+    return configuredProxyOrigins().includes(url.origin) && isPublicHttpsUrl(url) && isAuthorizedCdnUrl(proxiedTarget);
   } catch {
     return false;
   }

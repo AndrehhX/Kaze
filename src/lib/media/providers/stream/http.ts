@@ -2,6 +2,18 @@ export const USER_AGENT =
   'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36';
 
 const PROXY_BASE = process.env.NEXT_PUBLIC_STREAM_PROXY_URL || 'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy';
+const PROXY_BASE_SECONDARY = process.env.NEXT_PUBLIC_STREAM_PROXY_URL_2 || '';
+
+/**
+ * Reparte de forma estable entre los Workers configurados: cada manifiesto cae
+ * entero en uno solo (sus segmentos también), así el HLS no se rompe.
+ */
+export function proxyBaseFor(targetUrl: string, bases: string[] = [PROXY_BASE, PROXY_BASE_SECONDARY].filter(Boolean)): string {
+  if (bases.length < 2) return bases[0] ?? PROXY_BASE;
+  let hash = 0;
+  for (let i = 0; i < targetUrl.length; i++) hash = (hash * 31 + targetUrl.charCodeAt(i)) | 0;
+  return bases[Math.abs(hash) % bases.length];
+}
 
 export type DirectMediaProvider = 'zilla-hls' | 'jkanime-hls' | 'anikoto-hls' | 'aniflow-hls' | 'animeheaven' | 'okru' | 'mp4upload' | 'yourupload';
 
@@ -42,7 +54,8 @@ export function toClientProxyUrl(targetUrl: string, referer = '', origin = ''): 
   if (referer) p.set('referer', referer);
   if (origin) p.set('origin', origin);
   const isHlsManifest = /\.m3u8(?:$|[?#])/i.test(targetUrl) || /\/m3u8\//i.test(targetUrl);
-  const basePath = isHlsManifest ? `${PROXY_BASE}/stream.m3u8` : PROXY_BASE;
+  const base = proxyBaseFor(targetUrl);
+  const basePath = isHlsManifest ? `${base}/stream.m3u8` : base;
   return `${basePath}?${p.toString()}`;
 }
 
