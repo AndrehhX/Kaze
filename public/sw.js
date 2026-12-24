@@ -1,6 +1,6 @@
 // Subir la versión al desplegar cambios: el activate borra las cachés viejas
 // (si no, los trozos de /_next/static se quedan servidos para siempre).
-const CACHE_NAME = 'kaze-pwa-v3';
+const CACHE_NAME = 'kaze-pwa-v4';
 const OFFLINE_URL = '/';
 
 const PRECACHE_ASSETS = [
@@ -105,7 +105,7 @@ self.addEventListener('fetch', (event) => {
   );
 });
 
-// ── Avisos push (episodios nuevos). El servidor envía { title, body, url, icon, tag } ──
+// ── Avisos push (episodios nuevos, logros…). El servidor envía { title, body, url, icon, image, tag } ──
 self.addEventListener('push', (event) => {
   let data = {};
   try {
@@ -118,6 +118,7 @@ self.addEventListener('push', (event) => {
     self.registration.showNotification(title, {
       body: data.body || '',
       icon: data.icon || '/icon-192.png',
+      image: data.image || undefined,
       badge: '/icon-192.png',
       tag: data.tag || undefined,
       renotify: Boolean(data.tag),

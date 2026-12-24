@@ -6,7 +6,7 @@ import { toast } from "sonner";
 
 type State = "loading" | "unsupported" | "unavailable" | "denied" | "off" | "on" | "busy";
 
-const SW_URL = "/sw.js?v=4";
+const SW_URL = "/sw.js?v=5";
 
 function b64ToUint8(base64: string) {
   const pad = "=".repeat((4 - (base64.length % 4)) % 4);
@@ -106,8 +106,8 @@ export function PushToggle() {
           {state === "denied"
             ? "Bloqueados. Actívalos desde el candado de la barra de direcciones."
             : state === "on"
-              ? "Te avisamos de cada episodio nuevo de lo que sigues."
-              : "Recibe un aviso cuando salga un episodio de lo que sigues."}
+              ? "Te avisamos de episodios nuevos y logros desbloqueados."
+              : "Recibe un aviso cuando salga un episodio de lo que sigues o desbloquees un logro."}
         </span>
       </span>
       {state !== "denied" && (

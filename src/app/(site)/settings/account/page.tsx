@@ -3,6 +3,7 @@ import { Suspense } from "react";
 import { AccountSettings } from "@/components/settings/panels";
 import { MyReports } from "@/components/social/my-reports";
 import { RequestAnime } from "@/components/anime/request-anime";
+import { SubtitleUploadDialog } from "@/components/anime/subtitle-upload-dialog";
 
 export const metadata: Metadata = { title: "Cuenta · Configuración" };
 
@@ -14,6 +15,7 @@ export default function Page() {
       </Suspense>
       <MyReports />
       <RequestAnime />
+      <SubtitleUploadDialog />
     </>
   );
 }

@@ -30,14 +30,14 @@ export function ServiceWorkerRegister() {
       if (cancelled) return;
       await Promise.all(
         regs
-          .filter((r) => !((r.active || r.waiting || r.installing)?.scriptURL ?? "").includes("v=4"))
+          .filter((r) => !((r.active || r.waiting || r.installing)?.scriptURL ?? "").includes("v=5"))
           .map((r) => r.unregister().catch(() => {})),
       );
       if (cancelled) return;
       try {
         // updateViaCache "none": sw.js nunca se sirve de la caché HTTP (Cloudflare
         // lo cachea horas y, si no, el navegador seguía con el service worker viejo).
-        const reg = await navigator.serviceWorker.register("/sw.js?v=4", { updateViaCache: "none" });
+        const reg = await navigator.serviceWorker.register("/sw.js?v=5", { updateViaCache: "none" });
         // Comprueba si hay versión nueva aunque el navegador limite a 24 h la revisión.
         reg.update().catch(() => {});
         console.log("[KAZE PWA] Service Worker registrado con alcance:", reg.scope);

@@ -13,6 +13,7 @@ import { useSettings } from "@/stores/settings";
 import { EmptyState } from "@/components/ui/primitives";
 import { titleCase } from "@/lib/utils";
 import { genreLabel } from "@/lib/anilist/browse-params";
+import { FunStats } from "./fun-stats";
 import { Badge, type ProfileData } from "./profile";
 
 const C = (i: number) => `var(--k-chart-${(i % 5) + 1})`;
@@ -144,6 +145,13 @@ export function AnimeDna({ d }: { d: ProfileData }) {
           </Card>
         </div>
       </div>
+      <section className="k-card p-5" aria-labelledby="fun-h">
+        <h3 id="fun-h" className="font-display text-lg">Datos curiosos</h3>
+        <p className="mt-1 text-xs text-muted">Comparaciones divertidas calculadas con tus horas y episodios reales.</p>
+        <div className="mt-4">
+          <FunStats dna={dna} />
+        </div>
+      </section>
       {d.isMe && gamification && <SeasonGoal entries={d.entries} userId={d.guest ? null : (d.profile?.id ?? null)} remoteGoal={ach.goal} onSaved={() => ach.refetch()} />}
       {(gamification || !d.isMe) && (
         <Card title="Todos los logros">

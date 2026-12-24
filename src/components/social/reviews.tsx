@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { mediaHref } from "@/lib/media-href";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Heart, MessageSquare, PenLine, Star, Trash2 } from "lucide-react";
+import { Heart, MessageSquare, PenLine, Share2, Star, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -175,6 +175,19 @@ export function ReviewCard({ r, liked, showMedia }: { r: Review; liked: boolean;
       qc.invalidateQueries({ queryKey: ["reviews"] });
     }
   };
+  const share = async () => {
+    const url = `${location.origin}/community/reviews#${r.id}`;
+    const text = `Reseña de ${r.media_snapshot.title}: ${r.title}`;
+    try {
+      if (navigator.share) await navigator.share({ title: r.title, text, url });
+      else {
+        await navigator.clipboard.writeText(url);
+        toast.success("Enlace copiado", { description: url });
+      }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") toast.error("No se pudo compartir la reseña");
+    }
+  };
 
   if (editing) return <ReviewComposer mediaId={r.media_id} snapshot={r.media_snapshot} existing={r} onDone={() => setEditing(false)} />;
 
@@ -221,6 +234,9 @@ export function ReviewCard({ r, liked, showMedia }: { r: Review; liked: boolean;
         </button>
         <button className="k-btn k-btn-ghost k-btn-sm" onClick={() => setComments((c) => !c)} aria-expanded={comments}>
           <MessageSquare className="size-4" aria-hidden /> {r.comment_count}
+        </button>
+        <button className="k-btn k-btn-ghost k-btn-sm" onClick={share} aria-label="Compartir reseña">
+          <Share2 className="size-4" aria-hidden />
         </button>
         <span className="ml-auto" />
         {me === r.user_id ? (

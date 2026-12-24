@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Ban, Check, Search, UserMinus, UserPlus, Users, X } from "lucide-react";
+import { Ban, Check, Search, Share2, UserMinus, UserPlus, Users, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
@@ -214,6 +214,7 @@ export function FriendsPage() {
 
 function FriendsInner() {
   const me = useAuth((s) => s.user?.id)!;
+  const profile = useAuth((s) => s.profile);
   const [q, setQ] = useState("");
   const dq = useDebounced(q.trim(), 300);
   const friends = useFriendsList();
@@ -234,6 +235,25 @@ function FriendsInner() {
     },
   });
   const incoming = requests.data?.incoming.length ?? 0;
+  const invite = async () => {
+    const url = profile?.username
+      ? `${location.origin}/profile/${encodeURIComponent(profile.username)}`
+      : location.origin;
+    try {
+      if (navigator.share) {
+        await navigator.share({
+          title: "KAZE — anime y manga en español",
+          text: "Ven a KAZE: catálogo, manga y watch parties. Te dejo mi perfil:",
+          url,
+        });
+      } else {
+        await navigator.clipboard.writeText(url);
+        toast.success("Enlace copiado", { description: url });
+      }
+    } catch (err) {
+      if ((err as Error).name !== "AbortError") toast.error("No se pudo compartir el enlace");
+    }
+  };
 
   return (
     <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_380px]">
@@ -279,6 +299,13 @@ function FriendsInner() {
       </div>
 
       <aside className="space-y-6">
+        <section aria-labelledby="invite-h" className="k-card p-4">
+          <h2 id="invite-h" className="font-display text-lg">Invitar amigos</h2>
+          <p className="mt-1 text-xs text-muted">Comparte tu perfil con quien quieras: podrán añadirte y ver tu actividad pública.</p>
+          <button type="button" className="k-btn k-btn-primary k-btn-sm mt-3 w-full" onClick={invite}>
+            <Share2 className="size-4" aria-hidden /> Compartir mi perfil
+          </button>
+        </section>
         <Link href="/friends/requests" className={cn("k-card flex items-center justify-between p-4", incoming > 0 && "ring-2 ring-accent")}>
           <span className="font-semibold">Solicitudes de amistad</span>
           <span className="k-chip">{incoming} pendientes</span>

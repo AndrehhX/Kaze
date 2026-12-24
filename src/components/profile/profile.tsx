@@ -163,13 +163,22 @@ export function useProfileData(username: string): ProfileData {
   }
 
   const p = remote.data?.profile ? normalizeProfile(remote.data.profile) : null;
-  const remoteEntries = remote.data?.entries ?? [];
+  const remoteEntriesRaw = remote.data?.entries ?? [];
+  // Privacidad por faceta: si el dueño oculta favoritos o historial, no se muestran a terceros.
+  const remoteEntries = p
+    ? remoteEntriesRaw.map((e) => ({
+        ...e,
+        favorite: p.show_favorites ? e.favorite : false,
+        // El historial en curso se oculta si el dueño lo pide; los completados siguen contando para estadísticas.
+        progress: p.show_watch_history || e.status === "COMPLETED" ? e.progress : 0,
+      }))
+    : [];
   return {
     profile: p,
     isMe: false,
     guest: false,
     entries: remoteEntries,
-    listsHidden: Boolean(p && (!p.show_lists || (remoteEntries.length === 0 && p.visibility !== "public"))),
+    listsHidden: Boolean(p && (!p.show_lists || (remoteEntriesRaw.length === 0 && p.visibility !== "public"))),
     loading: remote.isLoading,
     notFound: remote.isSuccess && !remote.data,
   };
@@ -261,7 +270,10 @@ export function ProfileShell({
   // Tu propio perfil sigue el tema que tienes activo en la web (y se anima con el cambio de tema).
   // Los perfiles ajenos se ven con el tema que eligió su dueño.
   const pTheme: ThemeId = d.isMe ? siteTheme : isThemeId(p.profile_theme) ? p.profile_theme : "midnight";
-  const favorites = d.entries.filter((e) => e.favorite);
+  const favorites = d.isMe || p.show_favorites ? d.entries.filter((e) => e.favorite) : [];
+  const featuredEntry =
+    (d.isMe || p.show_favorites) && p.favorite_anime?.[0] ? d.entries.find((e) => e.mediaId === p.favorite_anime[0]) ?? null : null;
+  const bannerEntry = featuredEntry ?? favorites[0] ?? null;
   const name = p.display_name || p.username;
   const base = `/profile/${p.username}`;
 
@@ -304,9 +316,9 @@ export function ProfileShell({
           {p.banner_url ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={p.banner_url} alt="" className="size-full object-cover" />
-          ) : favorites[0]?.media.banner ? (
+          ) : bannerEntry?.media.banner ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={favorites[0].media.banner} alt="" className="size-full object-cover opacity-70" />
+            <img src={bannerEntry.media.banner} alt="" className="size-full object-cover opacity-70" />
           ) : (
             <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_20%_20%,var(--k-primary),transparent_55%),radial-gradient(ellipse_at_90%_60%,var(--k-accent),transparent_50%)] opacity-60" />
           )}
@@ -448,10 +460,22 @@ export function ProfileShell({
 /** Pestaña Principal del Perfil */
 export function ProfileOverview({ d }: { d: ProfileData }) {
   const gamification = useSettings((s) => s.gamification);
-  const activity = useUserActivity(d.guest || !isSupabaseConfigured ? undefined : d.profile?.id, 15);
-  const { achievements } = useAchievements(d.entries, d.guest ? null : (d.profile?.id ?? null), d.isMe);
   const p = normalizeProfile(d.profile);
+  const showFavorites = d.isMe || p.show_favorites;
+  const showHistory = d.isMe || p.show_watch_history;
+  const showActivity = p.show_activity;
+  const activity = useUserActivity(d.guest || !isSupabaseConfigured || !showActivity ? undefined : d.profile?.id, 15);
+  const { achievements } = useAchievements(d.entries, d.guest ? null : (d.profile?.id ?? null), d.isMe);
   const custom = useMemo(() => parseProfileCustom(p.pinned_sections), [p.pinned_sections]);
+  const visibleShowcases = useMemo(
+    () =>
+      custom.showcases.filter((s) => {
+        if (s.type === "watching") return showHistory;
+        if (s.type === "favorites" || s.type === "featured" || s.type === "characters") return showFavorites;
+        return true;
+      }),
+    [custom.showcases, showFavorites, showHistory],
+  );
   const dna = useMemo(() => computeDna(d.entries), [d.entries]);
   const showAch = gamification || !d.isMe;
 
@@ -469,7 +493,7 @@ export function ProfileOverview({ d }: { d: ProfileData }) {
     <div className="grid gap-10 lg:grid-cols-[1fr_340px]">
       <div className="space-y-12">
         {/* Estadísticas superiores (se omiten si el usuario eligió el escaparate de estadísticas) */}
-        {!custom.showcases.some((x) => x.type === "stats") && (
+        {!visibleShowcases.some((x) => x.type === "stats") && (
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[
               ["Títulos", dna.total],
@@ -486,7 +510,7 @@ export function ProfileOverview({ d }: { d: ProfileData }) {
         )}
 
         {/* Escaparates elegidos por el usuario (estilo Steam); por defecto: destacado, favoritos, personajes y viendo ahora */}
-        <ShowcaseList showcases={custom.showcases} d={{ entries: d.entries, achievements, dna, profile: p, badgeNode: (a) => <Badge key={a.id} a={a} /> }} />
+        <ShowcaseList showcases={visibleShowcases} d={{ entries: d.entries, achievements, dna, profile: p, badgeNode: (a) => <Badge key={a.id} a={a} /> }} />
 
         {/* Manga: lectura actual y favoritos (respeta la privacidad de listas vía RLS) */}
         <ProfileMangaShelf userId={d.guest ? null : (d.profile?.id ?? null)} isMe={d.isMe} />
@@ -511,7 +535,7 @@ export function ProfileOverview({ d }: { d: ProfileData }) {
           </section>
         )}
 
-        {!d.guest && isSupabaseConfigured && (
+        {!d.guest && isSupabaseConfigured && showActivity && (
           <section aria-labelledby="act-h">
             <h2 id="act-h" className="font-display text-lg mb-3">
               Actividad reciente
@@ -523,6 +547,25 @@ export function ProfileOverview({ d }: { d: ProfileData }) {
                 error={activity.error}
                 empty={<p className="py-6 text-center text-sm text-muted">Sin actividad compartida aún.</p>}
               />
+            </div>
+          </section>
+        )}
+
+        {!d.guest && isSupabaseConfigured && !showActivity && d.isMe && (
+          <section aria-labelledby="act-h">
+            <h2 id="act-h" className="font-display text-lg mb-3">
+              Actividad reciente
+            </h2>
+            <div className="k-card p-4 text-sm text-muted">
+              <p className="flex items-center gap-2 font-medium text-fg">
+                <Lock className="size-4" aria-hidden /> Tu actividad está oculta
+              </p>
+              <p className="mt-1">
+                Nadie más puede ver tus animes empezados, completados o calificados.{" "}
+                <Link href="/settings/privacy" className="font-semibold text-primary-ink underline">
+                  Cambiar en Privacidad
+                </Link>
+              </p>
             </div>
           </section>
         )}

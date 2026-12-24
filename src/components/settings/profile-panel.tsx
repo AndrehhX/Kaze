@@ -78,8 +78,8 @@ export function ProfileSettingsPanel() {
   const libraryList = useMemo(() => Object.values(libraryEntries), [libraryEntries]);
   const favoriteTitles = useMemo(() => libraryList.filter((e) => e.favorite || e.status === "COMPLETED" || e.status === "CURRENT"), [libraryList]);
 
-  // Manejador de subida de imágenes (archivo local)
-  const handleFileUpload = (kind: "avatar" | "banner", file: File) => {
+  // Sube avatar/portada a Supabase Storage (las URLs data: no pasan el CHECK https de profiles).
+  const handleFileUpload = async (kind: "avatar" | "banner", file: File) => {
     if (!["image/png", "image/jpeg", "image/webp", "image/avif", "image/gif"].includes(file.type)) {
       return toast.error("Formato no soportado. Usa PNG, JPEG, GIF o WebP.");
     }
@@ -88,18 +88,34 @@ export function ProfileSettingsPanel() {
     }
 
     setBusy(kind);
-    const reader = new FileReader();
-    reader.onload = () => {
-      const dataUrl = reader.result as string;
-      setForm((prev) => ({ ...prev, [kind === "avatar" ? "avatar_url" : "banner_url"]: dataUrl }));
+    try {
+      let url = "";
+      const db = getSupabaseBrowser();
+      if (isAuth && authProfile?.id && db) {
+        const ext = file.type === "image/jpeg" ? "jpg" : file.type.split("/")[1];
+        const path = `${authProfile.id}/${kind}-${Date.now()}.${ext}`;
+        const { error } = await db.storage.from("profile-media").upload(path, file, { contentType: file.type, upsert: false });
+        if (error) throw error;
+        url = db.storage.from("profile-media").getPublicUrl(path).data.publicUrl;
+      } else {
+        // Invitado: se guarda en el perfil local del dispositivo.
+        url = await new Promise<string>((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => resolve(reader.result as string);
+          reader.onerror = () => reject(new Error("No se pudo leer la imagen"));
+          reader.readAsDataURL(file);
+        });
+      }
+      setForm((prev) => ({ ...prev, [kind === "avatar" ? "avatar_url" : "banner_url"]: url }));
+      setDirty(true);
+      toast.success(kind === "avatar" ? "Foto de perfil subida" : "Portada subida", {
+        description: "Pulsa «Guardar cambios en tu perfil» para aplicarla.",
+      });
+    } catch (e) {
+      toast.error(`No se pudo subir la imagen: ${(e as Error).message}`);
+    } finally {
       setBusy(null);
-      toast.success(kind === "avatar" ? "Foto de perfil cargada" : "Portada cargada");
-    };
-    reader.onerror = () => {
-      setBusy(null);
-      toast.error("Error al leer el archivo de imagen.");
-    };
-    reader.readAsDataURL(file);
+    }
   };
 
   // Guardar cambios totales
@@ -115,6 +131,7 @@ export function ProfileSettingsPanel() {
       avatar_frame: form.avatar_frame === "none" ? null : form.avatar_frame,
       profile_theme: form.profile_theme,
       favorite_genres: form.favorite_genres.slice(0, 10),
+      favorite_anime: form.favorite_anime.slice(0, 24),
       visibility: form.visibility as "public" | "friends" | "private",
     };
 
@@ -470,7 +487,7 @@ export function ProfileSettingsPanel() {
               ))}
             </select>
             <p className="text-xs text-muted">
-              El anime seleccionado aparecerá en una tarjeta panorámica destacada en la parte superior de tu universo.
+              El anime seleccionado aparece en el escaparate «Anime destacado» de tu perfil. Puedes cambiar el orden o quitar escaparates más abajo.
             </p>
           </div>
         </Panel>

@@ -5,7 +5,7 @@
  * perfil, escritura solo del dueño por RLS). Así no hace falta cambiar el esquema.
  */
 
-export type ShowcaseType = "featured" | "favorites" | "badges" | "stats" | "text" | "watching" | "genres" | "characters";
+export type ShowcaseType = "featured" | "favorites" | "badges" | "stats" | "text" | "watching" | "genres" | "characters" | "fun";
 
 export type Showcase =
   | { type: "featured"; mediaId?: number | null }
@@ -15,7 +15,8 @@ export type Showcase =
   | { type: "text"; title: string; body: string }
   | { type: "watching" }
   | { type: "genres" }
-  | { type: "characters" };
+  | { type: "characters" }
+  | { type: "fun" };
 
 export type ProfileBackground = { url: string; blur: number; dim: number };
 
@@ -35,6 +36,7 @@ export const SHOWCASE_INFO: Record<ShowcaseType, { label: string; description: s
   watching: { label: "Viendo ahora", description: "Lo que estás siguiendo en este momento." },
   genres: { label: "Mis géneros", description: "Tus géneros más vistos." },
   characters: { label: "Personajes favoritos", description: "Tus personajes favoritos." },
+  fun: { label: "Datos curiosos", description: "Comparaciones divertidas: temporadas de Game of Thrones, días sin dormir y más." },
 };
 
 /** Orden por defecto: equivale al perfil de antes de la personalización. */
@@ -77,6 +79,7 @@ function parseShowcase(raw: unknown): Showcase | null {
     case "watching":
     case "genres":
     case "characters":
+    case "fun":
       return { type: r.type };
     default:
       return null;

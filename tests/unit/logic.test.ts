@@ -8,7 +8,7 @@ import { browseVariables } from "@/lib/anilist/service";
 import { activeCues, cueText } from "@/components/player/captions";
 import { safeRedirectPath, seasonOf, cleanDescription } from "@/lib/utils";
 import { buildEpisodes } from "@/lib/episodes";
-import { computeAchievements, computeDna } from "@/lib/dna";
+import { computeAchievements, computeDna, computeFunStats } from "@/lib/dna";
 import { mergeMoodResults } from "@/lib/moods";
 import { isEffectivelyComplete } from "@/stores/progress";
 import type { MediaCard } from "@/lib/anilist/types";
@@ -268,6 +268,19 @@ describe("misc domain logic", () => {
     const ach = computeAchievements(lib);
     expect(ach.find((a) => a.id === "first-finish")?.earned).toBe(true);
     expect(ach.find((a) => a.id === "ten-complete")?.earned).toBe(false);
+  });
+
+  it("turns real DNA data into fun comparisons without inventing stats", () => {
+    const lib = [entry({ status: "COMPLETED", progress: 12, score: 90 })];
+    const stats = computeFunStats(computeDna(lib));
+    const byId = Object.fromEntries(stats.map((s) => [s.id, s]));
+    expect(byId.got.value).toBe("0,5"); // 4,8 h de 9,5 h por temporada
+    expect(byId["no-sleep"].value).toBe("288 min"); // 4,8 h aún no llegan a un día entero
+    expect(byId["one-piece"].value).toBe("1,1%"); // 12 de ~1100 episodios
+    expect(byId["score-style"].value).toBe("90/100");
+    expect(byId["finish-rate"].value).toBe("100%");
+    expect(byId["top-genre"].value).toBe("Acción");
+    expect(computeFunStats(computeDna([]))).toEqual([]);
   });
 
   it("ranks multi-mood matches first", () => {

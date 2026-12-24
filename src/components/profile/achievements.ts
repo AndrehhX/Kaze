@@ -61,17 +61,39 @@ export function useAchievements(entries: LibraryEntry[], userId: string | null, 
     return list.map((a) => (persisted.has(a.id) && !a.earned ? { ...a, earned: true, progress: a.target } : a));
   }, [entries, extras.data, habits]);
 
-  // Persist newly earned badges for the owner (insert-only; RLS checks ownership).
+  // Persist newly earned badges for the owner (insert-only; RLS checks ownership),
+  // then ask the server to create the notification + push once per achievement.
   const saved = useRef(new Set<string>());
   useEffect(() => {
     if (!enabled || !isMe || !extras.data) return;
-    const fresh = achievements.filter((a) => a.earned && !extras.data!.persisted.includes(a.id) && !saved.current.has(a.id));
+    const persisted = extras.data.persisted;
+    const fresh = achievements.filter((a) => a.earned && !persisted.includes(a.id) && !saved.current.has(a.id));
     if (!fresh.length) return;
     fresh.forEach((a) => saved.current.add(a.id));
-    getSupabaseBrowser()!
-      .from("user_achievements")
-      .upsert(fresh.map((a) => ({ user_id: userId, achievement_id: a.id })), { onConflict: "user_id,achievement_id", ignoreDuplicates: true })
-      .then(({ error }) => error && console.warn("[kaze] achievement sync failed", error.message));
+    // Primera sincronización de una cuenta antigua: si hay muchos de golpe se guardan
+    // sin llenar la campana de notificaciones retroactivas.
+    const notifyIds = persisted.length > 0 || fresh.length <= 1 ? fresh.map((a) => a.id) : [];
+    void (async () => {
+      const { error } = await getSupabaseBrowser()!
+        .from("user_achievements")
+        .upsert(fresh.map((a) => ({ user_id: userId, achievement_id: a.id })), { onConflict: "user_id,achievement_id", ignoreDuplicates: true });
+      if (error) {
+        fresh.forEach((a) => saved.current.delete(a.id));
+        console.warn("[kaze] achievement sync failed", error.message);
+        return;
+      }
+      if (!notifyIds.length) return;
+      try {
+        await fetch("/api/achievements/unlock", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ ids: notifyIds }),
+          keepalive: true,
+        });
+      } catch {
+        // El logro ya quedó guardado; el siguiente intento lo reintentará.
+      }
+    })();
   }, [achievements, enabled, isMe, extras.data, userId]);
 
   return { achievements, goal: extras.data?.goal ?? null, loading: extras.isLoading && enabled, refetch: extras.refetch };

@@ -1,13 +1,17 @@
 "use client";
 
 import Link from "next/link";
+import { useQuery } from "@tanstack/react-query";
 import { useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, ImagePlus, LayoutGrid, Plus, Save, Trash2, X } from "lucide-react";
+import { ArrowDown, ArrowUp, Check, ImagePlus, LayoutGrid, Plus, Save, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
-import { useAuth } from "@/stores/auth";
+import { useAuth, type Profile } from "@/stores/auth";
 import { useLibrary } from "@/stores/library";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
+import { api } from "@/lib/api-client";
 import { useAchievements } from "@/components/profile/achievements";
+import { SafeImage } from "@/components/ui/primitives";
+import { cn } from "@/lib/utils";
 import {
   MAX_BADGES,
   MAX_SHOWCASES,
@@ -23,6 +27,7 @@ import {
 } from "@/lib/profile-custom";
 
 const MAX_UPLOAD = 5 * 1024 * 1024; // límite del bucket profile-media
+const MAX_CHARACTERS = 12;
 
 function newShowcase(type: ShowcaseType): Showcase {
   if (type === "badges") return { type, ids: [] };
@@ -32,17 +37,17 @@ function newShowcase(type: ShowcaseType): Showcase {
 }
 
 export function ShowcaseEditor() {
+  const status = useAuth((s) => s.status);
   const profile = useAuth((s) => s.profile);
   const user = useAuth((s) => s.user);
-  const entriesMap = useLibrary((s) => s.entries);
-  const entries = useMemo(() => Object.values(entriesMap), [entriesMap]);
-  const { achievements } = useAchievements(entries, user?.id ?? null, true);
-  const initial = useMemo(() => parseProfileCustom(profile?.pinned_sections), [profile?.pinned_sections]);
-  const [bg, setBg] = useState<ProfileBackground | null>(initial.background);
-  const [bgInput, setBgInput] = useState(initial.background?.url ?? "");
-  const [list, setList] = useState<Showcase[]>(initial.showcases);
-  const [busy, setBusy] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+
+  if (status === "loading") {
+    return (
+      <section className="k-card mt-6 p-6">
+        <div className="k-skeleton h-48 rounded-xl" />
+      </section>
+    );
+  }
 
   if (!profile || !user) {
     return (
@@ -52,19 +57,62 @@ export function ShowcaseEditor() {
     );
   }
 
+  // Montar el editor solo cuando el perfil ya está cargado evita que los useState
+  // se inicialicen con valores por defecto y pisen lo guardado al pulsar Guardar.
+  return <ShowcaseEditorInner key={profile.id} profile={profile} userId={user.id} />;
+}
+
+function ShowcaseEditorInner({ profile, userId }: { profile: Profile; userId: string }) {
+  const entriesMap = useLibrary((s) => s.entries);
+  const entries = useMemo(() => Object.values(entriesMap), [entriesMap]);
+  const { achievements } = useAchievements(entries, userId, true);
+  const initial = useMemo(() => parseProfileCustom(profile.pinned_sections), [profile.pinned_sections]);
+  const [bg, setBg] = useState<ProfileBackground | null>(initial.background);
+  const [bgInput, setBgInput] = useState(initial.background?.url ?? "");
+  const [list, setList] = useState<Showcase[]>(initial.showcases);
+  const [chars, setChars] = useState(profile.favorite_characters ?? []);
+  const [charMedia, setCharMedia] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+
+  const charQuery = useQuery({
+    queryKey: ["showcase-characters", charMedia],
+    enabled: Boolean(charMedia),
+    staleTime: 5 * 60_000,
+    queryFn: async () => {
+      const { media } = await api.media(Number(charMedia));
+      return media.characters.edges.slice(0, 18).map((edge) => ({
+        id: edge.node.id,
+        name: edge.node.name.full,
+        image: edge.node.image.large,
+      }));
+    },
+  });
+
   const used = new Set(list.filter((s) => s.type !== "text").map((s) => s.type));
   const addable = (Object.keys(SHOWCASE_INFO) as ShowcaseType[]).filter((t) => t === "text" || !used.has(t));
   const earned = achievements.filter((a) => a.earned);
   const candidates = entries.filter((e) => e.favorite || e.status === "COMPLETED").sort((a, b) => Number(b.favorite) - Number(a.favorite)).slice(0, 80);
 
-  const move = (i: number, d: number) => setList((l) => {
-    const j = i + d;
-    if (j < 0 || j >= l.length) return l;
-    const c = [...l];
-    [c[i], c[j]] = [c[j], c[i]];
-    return c;
-  });
+  const move = (i: number, d: number) =>
+    setList((l) => {
+      const j = i + d;
+      if (j < 0 || j >= l.length) return l;
+      const c = [...l];
+      [c[i], c[j]] = [c[j], c[i]];
+      return c;
+    });
   const update = (i: number, s: Showcase) => setList((l) => l.map((x, k) => (k === i ? s : x)));
+
+  const toggleChar = (c: { id: number; name: string; image: string | null }) =>
+    setChars((prev) => {
+      if (prev.some((x) => x.id === c.id)) return prev.filter((x) => x.id !== c.id);
+      if (prev.length >= MAX_CHARACTERS) {
+        toast.error(`Puedes elegir hasta ${MAX_CHARACTERS} personajes favoritos`);
+        return prev;
+      }
+      return [...prev, c];
+    });
 
   const applyBgUrl = () => {
     const url = safeImageUrl(bgInput);
@@ -96,10 +144,13 @@ export function ShowcaseEditor() {
   const save = async () => {
     setBusy("save");
     const custom: ProfileCustom = parseProfileCustom({ v: 1, background: bg, showcases: list });
-    const { error } = await getSupabaseBrowser()!.from("profiles").update({ pinned_sections: custom }).eq("id", profile.id);
+    const { error } = await getSupabaseBrowser()!
+      .from("profiles")
+      .update({ pinned_sections: custom, favorite_characters: chars.slice(0, MAX_CHARACTERS) })
+      .eq("id", profile.id);
     setBusy(null);
     if (error) return toast.error(`No se pudo guardar: ${error.message}`);
-    useAuth.setState({ profile: { ...profile, pinned_sections: custom } });
+    useAuth.setState({ profile: { ...profile, pinned_sections: custom, favorite_characters: chars.slice(0, MAX_CHARACTERS) } });
     setList(custom.showcases);
     toast.success("Perfil personalizado guardado");
   };
@@ -223,6 +274,55 @@ export function ShowcaseEditor() {
                     </div>
                   )}
                   <p className="mt-2 text-xs text-muted">{s.ids.length}/{MAX_BADGES} elegidas · sin elegir se muestran las primeras ganadas.</p>
+                </div>
+              )}
+
+              {s.type === "characters" && (
+                <div className="mt-3 space-y-3">
+                  {chars.length > 0 && (
+                    <ul className="flex flex-wrap gap-1.5" aria-label="Personajes favoritos elegidos">
+                      {chars.map((c) => (
+                        <li key={c.id}>
+                          <button type="button" className="k-chip" data-active aria-pressed onClick={() => toggleChar(c)} title="Quitar de favoritos">
+                            {c.name} ×
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                  <select className="k-input" value={charMedia} onChange={(e) => setCharMedia(e.target.value)} aria-label="Anime para elegir personajes">
+                    <option value="">Elegir personajes de un anime…</option>
+                    {candidates.map((e) => <option key={e.mediaId} value={e.mediaId}>{e.media.title}</option>)}
+                  </select>
+                  {charMedia && charQuery.isLoading && <p className="text-xs text-muted">Cargando personajes…</p>}
+                  {charQuery.isError && <p className="text-xs text-danger">No se pudieron cargar los personajes. Prueba con otro anime.</p>}
+                  {charQuery.data && charQuery.data.length > 0 && (
+                    <ul className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+                      {charQuery.data.map((c) => {
+                        const on = chars.some((x) => x.id === c.id);
+                        return (
+                          <li key={c.id}>
+                            <button
+                              type="button"
+                              onClick={() => toggleChar(c)}
+                              aria-pressed={on}
+                              className={cn(
+                                "flex w-full items-center gap-2 rounded-lg border p-2 text-left text-xs transition-colors",
+                                on ? "border-primary bg-primary/10" : "border-line hover:border-primary/60",
+                              )}
+                            >
+                              <span className="relative size-9 shrink-0 overflow-hidden rounded-full bg-elevated">
+                                <SafeImage src={c.image ?? ""} alt="" fill sizes="36px" className="object-cover" />
+                              </span>
+                              <span className="min-w-0 flex-1 truncate font-medium">{c.name}</span>
+                              {on && <Check className="size-3.5 shrink-0 text-primary" />}
+                            </button>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  )}
+                  <p className="text-xs text-muted">{chars.length}/{MAX_CHARACTERS} elegidos · se muestran en el escaparate «Personajes favoritos».</p>
                 </div>
               )}
 

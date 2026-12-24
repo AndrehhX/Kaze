@@ -9,6 +9,7 @@ import * as DM from "@radix-ui/react-dropdown-menu";
 import { Check, ChevronDown, Coffee, Info, Keyboard, MonitorPlay, Play, Popcorn, Server, Volume2 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { PlaybackGrant, ServerOption } from "@/lib/media/types";
+import { UseCustomSubtitleUploader } from "@/components/anime/request-anime";
 import { Player } from "./player";
 import { useSettings } from "@/stores/settings";
 import { useProgress } from "@/stores/progress";

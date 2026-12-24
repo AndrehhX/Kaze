@@ -3,7 +3,7 @@ import webpush from "web-push";
 import { removeSubscription, subscriptionsFor, type PushSubscriptionJSON } from "@/lib/push/store";
 
 /** Lo que muestra el service worker (public/sw.js → evento "push"). */
-export type PushMessage = { title: string; body: string; url: string; icon?: string; tag?: string };
+export type PushMessage = { title: string; body: string; url: string; icon?: string; image?: string; tag?: string };
 
 let configured: boolean | null = null;
 

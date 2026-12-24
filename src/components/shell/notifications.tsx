@@ -1,6 +1,7 @@
 "use client";
 
 import * as DM from "@radix-ui/react-dropdown-menu";
+import Image from "next/image";
 import Link from "next/link";
 import { Bell, CheckCheck } from "lucide-react";
 import { useEffect } from "react";
@@ -21,6 +22,8 @@ export type Notification = {
   created_at: string;
   actor: { username: string; display_name: string; avatar_url: string | null } | null;
 };
+
+const CHIBI = "/logros/chibi-feliz-192.png";
 
 const useNotifs = create<{ items: Notification[]; set: (i: Notification[]) => void }>((set) => ({
   items: [],
@@ -43,7 +46,10 @@ function describe(n: Notification): { text: string; href: string } {
     case "watch_party_invite":
       return { text: `${who} te invitó a “${n.payload.title ?? "una sala de cine"}”`, href: `/watch-parties/${n.payload.room_id}` };
     case "achievement":
-      return { text: `Logro desbloqueado: ${n.payload.name ?? ""}`, href: "/profile" };
+      return {
+        text: `Logro desbloqueado: ${n.payload.name ?? ""}${n.payload.description ? ` — ${n.payload.description}` : ""}`,
+        href: n.payload.username ? `/profile/${n.payload.username}` : "/profile",
+      };
     case "system":
       // Avisos del sistema (p. ej. payload.type "new_episode"): texto y enlace vienen en el payload.
       return { text: n.payload.message ?? "Actualización", href: n.payload.href?.startsWith("/") ? n.payload.href : "/" };
@@ -91,7 +97,13 @@ export function useNotificationFeed(userId?: string | null) {
           if (!alive || !data) return;
           const n = data as unknown as Notification;
           useNotifs.setState((s) => ({ items: [n, ...s.items.filter((x) => x.id !== n.id)].slice(0, 50) }));
-          toast(describe(n).text);
+          const text = describe(n).text;
+          if (n.kind === "achievement") {
+            toast(text, {
+              icon: <Image src={CHIBI} alt="" width={40} height={40} className="size-10 rounded-full object-cover" />,
+              duration: 6000,
+            });
+          } else toast(text);
         } catch {}
       })
       .subscribe();
@@ -150,7 +162,11 @@ function NotificationBellContent({ userId }: { userId: string }) {
                     href={d.href}
                     className={cn("flex gap-3 rounded-[min(var(--k-radius-btn),12px)] px-3 py-2.5 text-sm outline-none data-[highlighted]:bg-[var(--k-btn-ghost)]", !n.read_at && "bg-primary/[0.07]")}
                   >
-                    <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-accent")} aria-hidden />
+                    {n.kind === "achievement" ? (
+                      <Image src={CHIBI} alt="" width={36} height={36} className="mt-0.5 size-9 shrink-0 rounded-full object-cover ring-2 ring-accent/40" />
+                    ) : (
+                      <span className={cn("mt-1.5 size-2 shrink-0 rounded-full", n.read_at ? "bg-transparent" : "bg-accent")} aria-hidden />
+                    )}
                     <span className="min-w-0 flex-1">
                       <span className="block">{d.text}</span>
                       <span className="text-xs text-muted">{now ? relativeTime(new Date(n.created_at).getTime(), now) : ""}</span>

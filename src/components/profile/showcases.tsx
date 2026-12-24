@@ -5,11 +5,12 @@ import { Fragment, type ReactNode } from "react";
 import { Play, Quote, Sparkles } from "lucide-react";
 import { SafeImage } from "@/components/ui/primitives";
 import { genreLabel } from "@/lib/anilist/browse-params";
-import type { Achievement, Dna } from "@/lib/dna";
+import { computeFunStats, type Achievement, type Dna } from "@/lib/dna";
 import type { LibraryEntry } from "@/lib/library/types";
 import { levelFromXp, levelTier, experience, type Showcase } from "@/lib/profile-custom";
 import { formatNumber } from "@/lib/utils";
 import type { Profile } from "@/stores/auth";
+import { FunStats } from "./fun-stats";
 
 export type ShowcaseData = {
   entries: LibraryEntry[];
@@ -30,7 +31,9 @@ function Card({ id, title, children }: { id: string; title: string; children: Re
 
 function Featured({ s, d }: { s: Extract<Showcase, { type: "featured" }>; d: ShowcaseData }) {
   const favorites = d.entries.filter((e) => e.favorite);
-  const anime = (s.mediaId && d.entries.find((e) => e.mediaId === s.mediaId)) || favorites[0] || null;
+  // Prioridad: anime elegido en el escaparate → "Anime para la Vitrina" del panel → primer favorito de la biblioteca.
+  const preferredId = s.mediaId ?? d.profile.favorite_anime?.[0] ?? null;
+  const anime = (preferredId != null && d.entries.find((e) => e.mediaId === preferredId)) || favorites[0] || null;
   if (!anime) return null;
   return (
     <section aria-label="Anime destacado" className="relative overflow-hidden rounded-2xl border border-line bg-surface/85 p-6 shadow-xl backdrop-blur-md">
@@ -166,6 +169,15 @@ function Genres({ d }: { d: ShowcaseData }) {
   );
 }
 
+function Fun({ d }: { d: ShowcaseData }) {
+  if (!computeFunStats(d.dna).length) return null;
+  return (
+    <Card id="sc-fun" title="Datos curiosos">
+      <FunStats dna={d.dna} />
+    </Card>
+  );
+}
+
 function Badges({ s, d }: { s: Extract<Showcase, { type: "badges" }>; d: ShowcaseData }) {
   const chosen = s.ids.map((id) => d.achievements.find((a) => a.id === id)).filter((a): a is Achievement => Boolean(a));
   const list = chosen.length ? chosen : d.achievements.filter((a) => a.earned).slice(0, 6);
@@ -206,6 +218,8 @@ export function ShowcaseList({ showcases, d }: { showcases: Showcase[]; d: Showc
             return <Stats key={key} d={d} />;
           case "genres":
             return <Genres key={key} d={d} />;
+          case "fun":
+            return <Fun key={key} d={d} />;
           case "badges":
             return <Badges key={key} s={s} d={d} />;
           case "text":

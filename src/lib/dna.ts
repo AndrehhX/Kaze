@@ -1,4 +1,5 @@
 import type { LibraryEntry } from "@/lib/library/types";
+import { genreLabel } from "@/lib/anilist/browse-params";
 
 /** "Anime DNA": descriptive statistics computed only from real library data. */
 export type Dna = {
@@ -79,6 +80,93 @@ export function computeDna(entries: LibraryEntry[]): Dna {
 }
 
 export type Achievement = { id: string; name: string; description: string; icon: string; category: string; progress: number; target: number; earned: boolean };
+
+/** Comparaciones divertidas calculadas solo con las estadísticas reales del perfil. */
+export type FunStat = { id: string; emoji: string; label: string; value: string; hint: string };
+
+const GOT_SEASON_HOURS = 9.5; // 10 episodios × ~57 min
+const ONE_PIECE_EPISODES = 1100;
+
+const groupInt = (n: number) => Math.max(0, Math.round(n)).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ".");
+const oneDecimal = (n: number) => n.toFixed(1).replace(".", ",");
+
+export function computeFunStats(dna: Dna): FunStat[] {
+  const out: FunStat[] = [];
+  const hours = Math.max(0, dna.hours);
+  if (hours > 0) {
+    const got = hours / GOT_SEASON_HOURS;
+    const gotLabel = got >= 10 ? groupInt(got) : oneDecimal(got);
+    out.push({
+      id: "got",
+      emoji: "🐉",
+      label: "Temporadas de Game of Thrones",
+      value: gotLabel,
+      hint:
+        hours >= GOT_SEASON_HOURS
+          ? `Tus ${groupInt(hours)} h de anime equivalen a ${gotLabel} temporadas de Poniente.`
+          : `Con ${Math.round(hours * 60)} min ya casi completas una temporada de Game of Thrones.`,
+    });
+    const days = hours / 24;
+    out.push({
+      id: "no-sleep",
+      emoji: "🌙",
+      label: "Días sin dormir",
+      value: days >= 1 ? oneDecimal(days) : `${Math.round(hours * 60)} min`,
+      hint: days >= 1 ? `Si lo vieras del tirón pasarías ${oneDecimal(days)} días frente a la pantalla.` : "Todavía te cabe todo en una tarde larga.",
+    });
+  }
+  if (dna.episodes > 0) {
+    const pct = Math.min(100, (dna.episodes / ONE_PIECE_EPISODES) * 100);
+    out.push({
+      id: "one-piece",
+      emoji: "🏴‍☠️",
+      label: "Del viaje de Luffy",
+      value: pct >= 10 ? `${Math.round(pct)}%` : `${oneDecimal(pct)}%`,
+      hint: `Llevas ${groupInt(dna.episodes)} episodios de los ~${groupInt(ONE_PIECE_EPISODES)} de One Piece.`,
+    });
+  }
+  if (dna.meanScore != null) {
+    const label = dna.meanScore >= 85 ? "generoso" : dna.meanScore >= 70 ? "de buen ojo" : dna.meanScore >= 55 ? "exigente" : "implacable";
+    out.push({
+      id: "score-style",
+      emoji: dna.meanScore >= 70 ? "🌟" : "🧐",
+      label: "Tu estilo puntuando",
+      value: `${dna.meanScore}/100`,
+      hint: `Nota media de ${dna.scored} ${dna.scored === 1 ? "título puntuado" : "títulos puntuados"}: eres ${label}.`,
+    });
+  }
+  if (dna.completionRate != null && dna.completed > 0) {
+    const pct = Math.round(dna.completionRate * 100);
+    out.push({
+      id: "finish-rate",
+      emoji: "🏁",
+      label: "Lo que terminas",
+      value: `${pct}%`,
+      hint: pct >= 80 ? "Casi nunca dejas una historia a medias." : pct >= 50 ? "Terminas más de la mitad de lo que empiezas." : "Exploras sin miedo a dejar cosas a medias.",
+    });
+  }
+  if (dna.genres[0]) {
+    const top = dna.genres[0];
+    out.push({
+      id: "top-genre",
+      emoji: "🎭",
+      label: "Tu género dominante",
+      value: genreLabel(top.name),
+      hint: `Aparece en el ${Math.round(top.share * 100)}% de tus animes (${top.count} ${top.count === 1 ? "título" : "títulos"}).`,
+    });
+  }
+  if (dna.studios[0] && dna.studios[0].count >= 2) {
+    const studio = dna.studios[0];
+    out.push({
+      id: "top-studio",
+      emoji: "🎬",
+      label: "Estudio de confianza",
+      value: studio.name,
+      hint: `Has visto ${studio.count} animes de este estudio.`,
+    });
+  }
+  return out.slice(0, 6);
+}
 
 export type AchievementExtras = {
   reviews?: number;
