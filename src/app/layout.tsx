@@ -106,6 +106,11 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="es" translate="no" data-theme={DEFAULT_THEME} className={`${fontVariables} notranslate`} suppressHydrationWarning>
       <head>
+        {/* Sin Referer hacia los CDN de origen: mp4upload responde 403 si recibe el de
+            orunei.sbs. El atributo referrerpolicy del <video> lo ignora Chrome y la
+            cabecera de /watch no sobrevive a la navegación SPA desde Inicio, así que el
+            documento entero va sin referrer. */}
+        <meta name="referrer" content="no-referrer" />
         <meta name="google" content="notranslate" />
         {/* JSON-LD Schema estructurado para Google Search */}
         <script

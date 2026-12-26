@@ -10,7 +10,10 @@ import type { ResolvedStream } from '../types';
  *
  * https://animeheaven.me no está detrás de Cloudflare. Flujo:
  *   /fastsearch.php?xhr=1&s=  →  /anime.php?{id}  →  /gate.php (con la clave del episodio)
- * El gate devuelve un <video><source src="https://ct.animeheaven.me/video.mp4?...">.
+ * El gate devuelve un <video id='vid'> con varios <source> de MP4 directo y unos
+ * cuantos comentados de antemano que solo son un aviso ("watch episode on
+ * animeheaven.me"). Se leen tras quitar los comentarios HTML y se descarta el
+ * placeholder fijo de ct.animeheaven.me.
  * La jar de cookies se conserva porque el gate puede depender de la sesión.
  */
 
@@ -116,6 +119,30 @@ async function fetchEpisodes(animeId: string): Promise<HeavenEpisode[]> {
   return unique;
 }
 
+/** Clave del aviso comentado de ct.animeheaven.me (no es un episodio real). */
+export const HEAVEN_PLACEHOLDER_KEY = '2c523c8cd9cc129bd13fc7407fa81220';
+
+/**
+ * Extrae el MP4 real del HTML del gate. Los `<source>` comentados son el aviso
+ * de "watch episode on animeheaven.me"; los reales llevan la clave del episodio
+ * y, si hay alternativas de error (`&error`, `&error2`), se prefiere la primera.
+ */
+export function extractHeavenSource(html: string, episodeKey = ''): string | null {
+  const clean = html.replace(/<!--[\s\S]*?-->/g, '');
+  const sources: string[] = [];
+  for (const match of clean.matchAll(/<source\b[^>]*\bsrc=['"]([^'"]+)['"]/gi)) {
+    const src = match[1].replace(/&amp;/g, '&');
+    if (!/^https?:\/\//i.test(src)) continue;
+    if (src.includes(HEAVEN_PLACEHOLDER_KEY)) continue;
+    sources.push(src);
+  }
+  if (!sources.length) return null;
+  const key = episodeKey ? decodeURIComponent(episodeKey) : '';
+  const matching = key ? sources.filter((src) => src.includes(key)) : sources;
+  const pool = matching.length ? matching : sources;
+  return pool.find((src) => !/[?&](?:error2?|bot)\b/i.test(src)) ?? pool[0];
+}
+
 async function gateStream(episodeKey: string, referer: string): Promise<string | null> {
   const cookie = [cookieJar, `key=${episodeKey}`].filter(Boolean).join('; ');
   const res = await heavenFetch(`${BASE}/gate.php`, referer, {
@@ -128,8 +155,7 @@ async function gateStream(episodeKey: string, referer: string): Promise<string |
   const html = await res.text();
   // El gate a veces devuelve un reproductor genérico: nunca se expone como episodio.
   if (/watch\s+episode\s+on\s+animeheaven\.me/i.test(html)) return null;
-  const source = html.match(/<source[^>]+src=['"]([^'"]+)['"]/i)?.[1];
-  return source && /^https?:/i.test(source) ? source : null;
+  return extractHeavenSource(html, episodeKey);
 }
 
 /** AnimeHeaven solo sirve subtitulado en inglés, así que no se ofrece para doblajes. */
