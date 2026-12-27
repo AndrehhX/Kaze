@@ -57,7 +57,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     expect(matchBestSlug(['kaiketsu-zorro'], 'Kaiketsu Zorro', 'Kaiketsu Zorro')).toBe('kaiketsu-zorro');
   });
 
-  it('el doblaje inglés consulta primero AniFlow y luego anikoto, nunca los proveedores en español', async () => {
+  it('el doblaje inglés consulta primero AniFlow, luego AniDap y anikoto, nunca los proveedores en español', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -73,14 +73,14 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     expect(result).toBeNull();
     const consulted = providerHosts(hosts);
     expect(consulted.length).toBeGreaterThan(0);
-    expect(consulted.every((host) => /aniflow|anikoto/i.test(host))).toBe(true);
-    expectOrder(consulted, ['api.aniflow.cc', 'anikototv.bz']);
+    expect(consulted.every((host) => /aniflow|aniembed|anidap|anikoto/i.test(host))).toBe(true);
+    expectOrder(consulted, ['api.aniflow.cc', 'aniembed.se', 'anikototv.bz']);
     for (const spanish of ['jkanime.net', 'animeav1.com', 'monoschinos.st', 'www3.animeflv.net', 'latanime.org']) {
       expect(firstIndexOf(consulted, spanish)).toBe(-1);
     }
   });
 
-  it('sub + fast solo consulta proveedores HLS: AniFlow → JKanime → AnimeAV1 → MonosChinos', async () => {
+  it('sub + fast solo consulta proveedores HLS: AniFlow → AniDap → JKanime → AnimeAV1 → MonosChinos', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -95,7 +95,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     });
 
     expect(result).toBeNull();
-    expectOrder(providerHosts(hosts), ['api.aniflow.cc', 'jkanime.net', 'animeav1.com', 'monoschinos.st']);
+    expectOrder(providerHosts(hosts), ['api.aniflow.cc', 'aniembed.se', 'jkanime.net', 'animeav1.com', 'monoschinos.st']);
     expect(firstIndexOf(providerHosts(hosts), 'www3.animeflv.net')).toBe(-1);
   });
 
@@ -139,7 +139,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     expect(firstIndexOf(providerHosts(hosts), 'jkanime.net')).toBe(-1);
   });
 
-  it('por defecto fast (sin idioma) y sin doblaje: AniFlow → JKanime → MonosChinos', async () => {
+  it('por defecto fast (sin idioma) y sin doblaje: AniFlow → AniDap → JKanime → MonosChinos', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -153,7 +153,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     });
 
     expect(result).toBeNull();
-    expectOrder(providerHosts(hosts), ['api.aniflow.cc', 'jkanime.net', 'monoschinos.st']);
+    expectOrder(providerHosts(hosts), ['api.aniflow.cc', 'aniembed.se', 'jkanime.net', 'monoschinos.st']);
     expect(firstIndexOf(providerHosts(hosts), 'www3.animeflv.net')).toBe(-1);
     expect(firstIndexOf(providerHosts(hosts), 'animeav1.com')).toBe(-1);
   });
@@ -183,7 +183,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     expect(firstIndexOf(seen, 'www3.animeflv.net')).toBe(-1);
   });
 
-  it('por defecto fast con doblaje conocido: Latanime → AnimeAV1 → AniFlow → JKanime → MonosChinos', async () => {
+  it('por defecto fast con doblaje conocido: Latanime → AnimeAV1 → AniFlow → AniDap → JKanime → MonosChinos', async () => {
     const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
     const hosts: string[] = [];
     recordFetchHosts(hosts);
@@ -203,6 +203,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
       'latanime.org',
       'animeav1.com',
       'api.aniflow.cc',
+      'aniembed.se',
       'jkanime.net',
       'monoschinos.st',
     ]);

@@ -10,6 +10,7 @@ import type { ResolvedStream, StreamResolutionOptions } from './stream/types';
 import { resolveFromAnimeAV1 } from './stream/providers/animeav1';
 import { resolveFromAnimeFLV } from './stream/providers/animeflv';
 import { resolveFromAnikoto } from './stream/providers/anikoto';
+import { resolveFromAniDap } from './stream/providers/anidap';
 import { resolveFromAniFlow } from './stream/providers/aniflow';
 import { resolveFromAnimeHeaven } from './stream/providers/animeheaven';
 import { resolveFromJKanime } from './stream/providers/jkanime';
@@ -227,6 +228,9 @@ async function resolvePlayableStreamUncached(
   // AniFlow resuelve por ID de AniList y entrega HLS 1080p (Katana → Buzz): va primero.
   const tryFlow = (aud: string) =>
     onlyRequestedKind(resolveFromAniFlow(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
+  // AniDap (Kite → Yuki → Zuna → Beep) es el respaldo HLS de AniFlow en sub japonés y dub inglés.
+  const tryAdp = (aud: string) =>
+    onlyRequestedKind(resolveFromAniDap(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
   // AnimeHeaven solo tiene MP4 en japonés subtitulado en inglés.
   const tryHeaven = () =>
     onlyRequestedKind(resolveFromAnimeHeaven(opts.title, opts.episodeNumber, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), 'clean');
@@ -234,9 +238,10 @@ async function resolvePlayableStreamUncached(
   // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino o Castellano) ---
   if (isDubRequested) {
     if (opts.preferredAudio === 'ingles') {
-      // AniFlow ofrece doblaje inglés real; anikoto queda de respaldo. Los
+      // AniFlow ofrece doblaje inglés real; AniDap y anikoto quedan de respaldo. Los
       // proveedores en español no deben interpretar "ingles" como su doblaje latino.
       if (!wantClean) streamResult = await tryFlow('ingles');
+      if (!streamResult && !wantClean) streamResult = await tryAdp('ingles');
       if (!streamResult && !wantClean) streamResult = await tryAni('ingles');
     } else if (wantClean) {
       if (!forceH264) {
@@ -285,6 +290,7 @@ async function resolvePlayableStreamUncached(
         if (!streamResult) streamResult = await tryHeaven();
       } else {
         streamResult = await tryFlow('sub');
+        if (!streamResult) streamResult = await tryAdp('sub');
         if (!streamResult) streamResult = await tryJk();
         if (!streamResult) streamResult = await tryMc('fast');
       }
@@ -299,6 +305,7 @@ async function resolvePlayableStreamUncached(
         if (!streamResult) streamResult = await tryHeaven();
       } else {
         streamResult = await tryFlow('sub');
+        if (!streamResult) streamResult = await tryAdp('sub');
         if (!streamResult) streamResult = await tryJk();
         if (!streamResult) streamResult = await tryAv1('sub', 'fast');
         if (!streamResult) streamResult = await tryMc('fast');
@@ -327,6 +334,7 @@ async function resolvePlayableStreamUncached(
     if (!streamResult && !forceH264) streamResult = await tryAv1('latino', serverPref);
   }
   if (!streamResult && serverPref === 'fast') streamResult = await tryFlow('sub');
+  if (!streamResult && serverPref === 'fast') streamResult = await tryAdp('sub');
   if (!streamResult && serverPref === 'fast') streamResult = await tryJk('fast');
   if (!streamResult) streamResult = await tryMc(serverPref);
   if (!streamResult && serverPref === 'clean') streamResult = await tryFlv('clean');

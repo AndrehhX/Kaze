@@ -12,7 +12,7 @@ export const ALLOWLIST = [
   'jkdesa.com', 'jkanime.net', 'ok.ru', 'okcdn.ru', 'odnoklassniki.ru', 'mp4upload.com',
   'yourupload.com', 'streamwish.to', 'streamwish.com', 'filemoon.sx', 'filemoon.to', 'mega.nz',
   'wyzie.io', 'sub.wyzie.io', 'subdl.com', 'api.subdl.com', 'dl.subdl.com', 'anixo.buzz',
-  'megavid.buzz', 'megavid.se', 'cp.megavid.buzz', 'cdn.megavid.buzz', 'analytics.anixo.buzz',
+  'megavid.buzz', 'megavid.se', 'cp.megavid.buzz', 'cdn.megavid.buzz', 'analytics.anixo.buzz', '123movieshd.se',
   'strem.io', 'subs5.strem.io', 'opensubtitles-v3.strem.io', 'v3-cinemeta.strem.io',
   'commondatastorage.googleapis.com', 'test-streams.mux.dev', 'aniflow.cc',
 ];

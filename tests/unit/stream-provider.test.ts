@@ -17,6 +17,8 @@ describe('Stream Security Policy & SSRF Protection', () => {
     expect(isAuthorizedCdnUrl('https://cdn.megavid.buzz/ep1.ts')).toBe(true);
     expect(isAuthorizedCdnUrl('https://anixo.buzz/stream.m3u8')).toBe(true);
     expect(isAuthorizedCdnUrl('https://api.aniflow.cc/api/proxy/m3u8?url=x')).toBe(true);
+    expect(isAuthorizedCdnUrl('https://sc.123movieshd.se/uwu/token/master.txt')).toBe(true);
+    expect(isAuthorizedCdnUrl('https://sv.123movieshd.se/uwu/token/asset.txt')).toBe(true);
     expect(isAuthorizedCdnUrl('https://www3.animeflv.net/video.mp4')).toBe(true);
     expect(isAuthorizedCdnUrl('https://test-streams.mux.dev/x36xhzz/x36xhzz.m3u8')).toBe(true);
   });

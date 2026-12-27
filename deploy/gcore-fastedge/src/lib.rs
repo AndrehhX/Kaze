@@ -73,6 +73,7 @@ const ALLOWLIST: &[&str] = &[
     "anixo.buzz",
     "megavid.buzz",
     "megavid.se",
+    "123movieshd.se",
     "cp.megavid.buzz",
     "cdn.megavid.buzz",
     "analytics.anixo.buzz",

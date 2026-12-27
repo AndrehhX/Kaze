@@ -104,6 +104,7 @@ const ALLOWED_CDN_DOMAINS = [
   'cp.megavid.buzz',
   'cdn.megavid.buzz',
   'megavid.se',
+  '123movieshd.se',
   'analytics.anixo.buzz',
   'mysubsplay.com',
   'animeheaven.me',
@@ -755,8 +756,18 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
     return new Response(vttText, { status: upstreamResp.status, headers });
   }
 
-  const isVideoChunk = url.includes('.ts') || url.includes('.m4s') || url.includes('.mp4') || url.includes('.png') || url.includes('.jpg') || url.includes('/segs/') || url.includes('.html');
-  const finalType = isVideoChunk ? (url.includes('.mp4') || url.includes('/segs/') || url.includes('.html') ? 'video/mp4' : 'video/mp2t') : (contentType || 'application/octet-stream');
+  // AniDap (123movieshd.se) sirve los segmentos TS disfrazados de image/jpeg en /uwu/<token>/... (sin extensión).
+  let isUwuMedia = false;
+  try {
+    const parsedUrl = new URL(url);
+    isUwuMedia = /(?:^|\.)123movieshd\.se$/i.test(parsedUrl.hostname) && parsedUrl.pathname.startsWith('/uwu/') && !parsedUrl.pathname.endsWith('.txt');
+  } catch {}
+  const isVideoChunk = isUwuMedia || url.includes('.ts') || url.includes('.m4s') || url.includes('.mp4') || url.includes('.png') || url.includes('.jpg') || url.includes('/segs/') || url.includes('.html');
+  const finalType = isUwuMedia
+    ? 'video/mp2t'
+    : isVideoChunk
+      ? (url.includes('.mp4') || url.includes('/segs/') || url.includes('.html') ? 'video/mp4' : 'video/mp2t')
+      : (contentType || 'application/octet-stream');
   headers.set('Content-Type', finalType);
 
   if (upstreamResp.status === 206 || url.includes(':183') || url.includes(':282')) {

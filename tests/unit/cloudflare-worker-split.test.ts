@@ -173,4 +173,54 @@ describe('reparto HLS entre Worker y VPS', () => {
 
     expect(response.status).toBe(403);
   });
+
+  it('permite el CDN de AniDap: reescribe master.txt, sirve subtítulos y marca segmentos /uwu/ como video/mp2t', async () => {
+    const origin = 'https://aniembed.se';
+    const referer = 'https://aniembed.se/';
+    const master = 'https://sc.123movieshd.se/uwu/v1.token.aaaa/master.txt';
+    const params = `url=${encodeURIComponent(master)}&referer=${encodeURIComponent(referer)}&origin=${encodeURIComponent(origin)}`;
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response('#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\n/uwu/v1.v.aaaa/variant.txt\n', {
+        status: 200,
+        headers: { 'content-type': 'application/vnd.apple.mpegurl' },
+      }))
+      .mockResolvedValueOnce(new Response(new Uint8Array([0x47, 0x40]), {
+        status: 206,
+        headers: { 'content-type': 'image/jpeg' },
+      }))
+      .mockResolvedValueOnce(new Response('WEBVTT\n\n00:00.000 --> 00:01.000\nhola\n', {
+        status: 200,
+        headers: { 'content-type': 'text/vtt; charset=utf-8' },
+      }));
+
+    const manifestResponse = await worker.fetch(
+      new Request(`https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?${params}`),
+      {},
+    );
+    expect(manifestResponse.status).toBe(200);
+    const rewritten = await manifestResponse.text();
+    expect(rewritten).toContain(`/api/stream/proxy?url=${encodeURIComponent('https://sc.123movieshd.se/uwu/v1.v.aaaa/variant.txt')}`);
+    expect(rewritten).toContain(`referer=${encodeURIComponent(referer)}`);
+    expect(rewritten).toContain(`origin=${encodeURIComponent(origin)}`);
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('origin')).toBe(origin);
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('referer')).toBe(referer);
+
+    const segmentUrl = 'https://sc.123movieshd.se/uwu/v1.seg.aaaa/seg';
+    const segResponse = await worker.fetch(
+      new Request(`https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=${encodeURIComponent(segmentUrl)}&referer=${encodeURIComponent(referer)}&origin=${encodeURIComponent(origin)}`),
+      {},
+    );
+    expect(segResponse.status).toBe(206);
+    expect(segResponse.headers.get('content-type')).toBe('video/mp2t');
+    expect(new Headers(fetchSpy.mock.calls[1]?.[1]?.headers).get('origin')).toBe(origin);
+
+    const subUrl = 'https://sc.123movieshd.se/uwu/v1.sub.aaaa/asset.txt';
+    const subResponse = await worker.fetch(
+      new Request(`https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=${encodeURIComponent(subUrl)}&referer=${encodeURIComponent(referer)}&origin=${encodeURIComponent(origin)}`),
+      {},
+    );
+    expect(subResponse.status).toBe(200);
+    expect(subResponse.headers.get('content-type')).toContain('text/vtt');
+    expect(await subResponse.text()).toContain('WEBVTT');
+  });
 });

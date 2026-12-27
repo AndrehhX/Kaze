@@ -62,6 +62,7 @@ export const ALLOWED_CDN_DOMAINS: string[] = [
   'cp.megavid.buzz',
   'cdn.megavid.buzz',
   'megavid.se',
+  '123movieshd.se',
   'analytics.anixo.buzz',
   'mysubsplay.com',
   'animeheaven.me',
