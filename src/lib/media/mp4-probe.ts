@@ -70,10 +70,27 @@ export function resolutionFromMoov(buf: Buffer, moovStart: number, moovEnd: numb
 
 /** Busca `moov` en un trozo inicial del archivo; devuelve también dónde está si sigue fuera. */
 export function findMoov(buf: Buffer): { resolution: Mp4Resolution | null; start: number | null; size: number | null } {
-  for (const box of childBoxes(buf, 0, buf.length)) {
-    if (box.type === 'moov') {
-      return { resolution: resolutionFromMoov(buf, box.start + box.header, box.start + box.size), start: box.start, size: box.size };
+  let offset = 0;
+  for (let count = 0; count < MAX_TOP_LEVEL_BOXES && offset + 8 <= buf.length; count++) {
+    let size = buf.readUInt32BE(offset);
+    const type = buf.toString('latin1', offset + 4, offset + 8);
+    let header = 8;
+    if (size === 1) {
+      if (offset + 16 > buf.length) break;
+      size = Number(buf.readBigUInt64BE(offset + 8));
+      header = 16;
+    } else if (size === 0) {
+      break;
     }
+    if (size < header) break;
+    if (type === 'moov') {
+      // Si el moov no cabe en el trozo descargado, se devuelve su posición para pedirlo aparte.
+      const fits = offset + size <= buf.length;
+      const resolution = fits ? resolutionFromMoov(buf, offset + header, offset + size) : null;
+      return { resolution, start: offset, size };
+    }
+    if (offset + size > buf.length) break;
+    offset += size;
   }
   return { resolution: null, start: null, size: null };
 }
