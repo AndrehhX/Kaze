@@ -231,9 +231,9 @@ private fun SearchSuggestions(
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Accesos rápidos", style = Kaze.type.title, color = c.text)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            KazeChip("En emisión", onClick = { onQuickFilter(SearchFilters(status = "RELEASING", sort = SearchSort.POPULARITY)) })
-            KazeChip("Mejor valorados", onClick = { onQuickFilter(SearchFilters(sort = SearchSort.SCORE)) })
-            KazeChip("Películas", onClick = { onQuickFilter(SearchFilters(format = "MOVIE", sort = SearchSort.SCORE)) })
+            KazeChip("En emisión", onClick = { onQuickFilter(SearchFilters(status = "RELEASING", sort = SearchSort.POPULARITY_DESC)) })
+            KazeChip("Mejor valorados", onClick = { onQuickFilter(SearchFilters(sort = SearchSort.SCORE_DESC)) })
+            KazeChip("Películas", onClick = { onQuickFilter(SearchFilters(format = "MOVIE", sort = SearchSort.SCORE_DESC)) })
         }
         if (saved.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {

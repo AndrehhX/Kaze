@@ -198,11 +198,12 @@ fun KazeSpinner(modifier: Modifier = Modifier.size(32.dp), color: Color = Kaze.c
 @Composable
 fun BonesHost(
     modifier: Modifier = Modifier,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val reduced = LocalReducedMotion.current
     if (reduced) {
-        Column(modifier = modifier, content = content)
+        Column(modifier = modifier, verticalArrangement = verticalArrangement, content = content)
         return
     }
     val wave = rememberInfiniteTransition(label = "bones-wave")
@@ -232,6 +233,7 @@ fun BonesHost(
                     blendMode = BlendMode.DstIn,
                 )
             },
+        verticalArrangement = verticalArrangement,
         content = content,
     )
 }
