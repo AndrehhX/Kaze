@@ -6,7 +6,7 @@ export default function SettingsLayout({ children }: LayoutProps<"/settings">) {
       <p className="k-label text-primary-ink">Hazlo tuyo</p>
       <h1 className="font-display text-title mt-2">Ajustes</h1>
       <div className="mt-8 grid gap-8 lg:grid-cols-[220px_1fr]">
-        <aside>
+        <aside className="min-w-0">
           <SettingsNav />
         </aside>
         <div className="min-w-0 max-w-3xl">{children}</div>

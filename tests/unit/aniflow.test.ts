@@ -239,4 +239,34 @@ describe('AniFlow', () => {
     expect(resolved?.asset.subtitles[1].src).toContain(`url=${encodeURIComponent(engBuzz)}`);
     expect(resolved?.asset.subtitles[1].src).toContain(`referer=${encodeURIComponent('https://megaplay.buzz/')}`);
   });
+
+  it('enriquece con subtítulos en español desde flow/kitty del audio alternativo si el servidor ganador no trajo español', async () => {
+    const spaDirect = 'https://fernbucket.cc/subtitles/ep22/ep22_spa_10.ass';
+    mockFetch((url) => {
+      if (url.includes('/api/anime/play') && url.includes('audio=jp') && (url.includes('server=katana') || url.includes('server=buzz'))) {
+        return new Response(playJson({
+          serverName: 'Buzz (Sub)',
+          subtitles: [{ language: 'English', label: 'English', subtitleUrl: '/api/proxy/subtitles?url=https%3A%2F%2Fqra5z.mysubsplay.com%2Fen.vtt' }],
+        }), { status: 200 });
+      }
+      if (url.includes('/api/anime/play') && url.includes('audio=en') && url.includes('server=flow')) {
+        return new Response(playJson({
+          serverName: 'Flow (Dub)',
+          subtitles: [
+            { language: 'Spanish (Spanish (Latin America))', label: 'Spanish (Latin America)', direct_url: spaDirect },
+          ],
+        }), { status: 200 });
+      }
+      if (url.includes('/api/anime/play')) {
+        return new Response(JSON.stringify({ success: false }), { status: 200 });
+      }
+      if (url === MASTER) return new Response(MASTER_TEXT, { status: 200 });
+      if (url === VARIANT) return new Response(VARIANT_TEXT, { status: 200 });
+      return null;
+    });
+
+    const resolved = await resolveFromAniFlow(182205, 22, 'sub');
+    expect(resolved).not.toBeNull();
+    expect(resolved?.asset.subtitles.some((t) => t.lang === 'es' && t.src.includes(encodeURIComponent(spaDirect)))).toBe(true);
+  });
 });

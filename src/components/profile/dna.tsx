@@ -93,10 +93,10 @@ export function AnimeDna({ d }: { d: ProfileData }) {
   return (
     <div className="space-y-6">
       <div className="grid gap-6 lg:grid-cols-[360px_1fr]">
-        <Card title="Hélice de géneros">
+        <Card title="Hélice de géneros" className="min-w-0">
           {dna.genres.length ? <Helix genres={dna.genres} /> : <p className="text-sm text-muted">Los géneros aparecen cuando empiezas algo.</p>}
         </Card>
-        <div className="grid gap-6 sm:grid-cols-2">
+        <div className="grid min-w-0 gap-6 sm:grid-cols-2">
           <Card title="Firma" className="sm:col-span-2">
             <p className="font-display text-2xl leading-snug">
               {top ? (

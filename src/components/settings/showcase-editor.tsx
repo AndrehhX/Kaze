@@ -185,12 +185,12 @@ function ShowcaseEditorInner({ profile, userId }: { profile: Profile; userId: st
         </div>
         {bg && (
           <div className="grid gap-4 sm:grid-cols-[220px_1fr]">
-            <div className="relative aspect-video overflow-hidden rounded-xl border border-line">
+            <div className="relative aspect-video min-w-0 overflow-hidden rounded-xl border border-line">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={bg.url} alt="Vista previa del fondo" className="size-full object-cover" style={bg.blur ? { filter: `blur(${bg.blur / 2}px)` } : undefined} />
               <div className="absolute inset-0" style={{ background: `color-mix(in srgb, var(--k-bg) ${bg.dim}%, transparent)` }} />
             </div>
-            <div className="space-y-3">
+            <div className="min-w-0 space-y-3">
               <label className="block text-sm">
                 Desenfoque: <strong>{bg.blur}px</strong>
                 <input type="range" min={0} max={20} value={bg.blur} onChange={(e) => setBg({ ...bg, blur: Number(e.target.value) })} className="mt-1 w-full accent-[var(--k-primary)]" />

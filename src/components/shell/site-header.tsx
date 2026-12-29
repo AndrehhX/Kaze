@@ -93,7 +93,7 @@ export function SiteHeader() {
             </DM.Portal>
           </DM.Root>
         </nav>
-        <div className={cn("ml-auto flex shrink-0 items-center gap-1.5", path === "/discover" && "max-[23rem]:gap-1")}>
+        <div className="ml-auto flex shrink-0 items-center gap-1.5 max-[23rem]:gap-1">
           <button
             type="button"
             onClick={() => setOpen(true)}
@@ -104,10 +104,7 @@ export function SiteHeader() {
             <span className="flex-1 text-left font-normal normal-case tracking-normal">Buscar anime…</span>
             <kbd aria-hidden className="hidden rounded border border-line px-1.5 font-mono text-[0.625rem] 2xl:inline-block">Ctrl K</kbd>
           </button>
-          <button type="button" onClick={() => setOpen(true)} className={cn(
-            "k-btn k-btn-ghost k-btn-icon k-btn-sm xl:hidden",
-            path === "/discover" && "max-[23rem]:hidden",
-          )} aria-label="Buscar">
+          <button type="button" onClick={() => setOpen(true)} className="k-btn k-btn-ghost k-btn-icon k-btn-sm max-[23rem]:hidden xl:hidden" aria-label="Buscar">
             <Search className="size-[18px]" aria-hidden />
           </button>
           <a

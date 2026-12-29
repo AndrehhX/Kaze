@@ -428,7 +428,7 @@ export function ProfileShell({
         </div>
       </div>
 
-      <nav aria-label="Perfil" className="container-k flex gap-1 border-b border-line">
+      <nav aria-label="Perfil" className="container-k scrollbar-none flex gap-1 overflow-x-auto border-b border-line">
         {(
           [
             ["overview", base, "Universo"],
@@ -442,7 +442,7 @@ export function ProfileShell({
             prefetch={false}
             aria-current={tab === k ? "page" : undefined}
             className={cn(
-              "relative px-4 py-3 text-sm font-semibold text-muted hover:text-fg",
+              "relative shrink-0 whitespace-nowrap px-4 py-3 text-sm font-semibold text-muted hover:text-fg",
               tab === k && "text-fg after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-primary",
             )}
           >
@@ -491,7 +491,7 @@ export function ProfileOverview({ d }: { d: ProfileData }) {
 
   return (
     <div className="grid gap-10 lg:grid-cols-[1fr_340px]">
-      <div className="space-y-12">
+      <div className="min-w-0 space-y-12">
         {/* Estadísticas superiores (se omiten si el usuario eligió el escaparate de estadísticas) */}
         {!visibleShowcases.some((x) => x.type === "stats") && (
           <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
@@ -517,7 +517,7 @@ export function ProfileOverview({ d }: { d: ProfileData }) {
       </div>
 
       {/* Barra lateral */}
-      <aside className="space-y-8">
+      <aside className="min-w-0 space-y-8">
         {showAch && <LevelCard d={{ dna, achievements, entries: d.entries }} />}
         {showAch && (
           <section aria-labelledby="ach-h">

@@ -288,7 +288,7 @@ function Inner() {
   return (
     <div className="mt-8 grid gap-10 lg:grid-cols-[440px_1fr]">
       {/* Formulario de Creación de Sala */}
-      <form onSubmit={create} className="k-card space-y-5 self-start p-6 shadow-xl border border-line">
+      <form onSubmit={create} className="k-card min-w-0 space-y-5 self-start border border-line p-4 shadow-xl sm:p-6">
         <p className="flex items-center gap-2 font-display text-xl font-bold text-fg">
           <Popcorn className="size-6 text-primary" aria-hidden /> Crear sala de cine
         </p>
@@ -435,7 +435,7 @@ function Inner() {
       </form>
 
       {/* Listado de Salas Activas */}
-      <section aria-labelledby="rooms-h">
+      <section aria-labelledby="rooms-h" className="min-w-0">
         <h2 id="rooms-h" className="font-display text-section mb-4">
           Salas disponibles para unirte
         </h2>
@@ -451,14 +451,14 @@ function Inner() {
         <ul className="grid gap-3.5 sm:grid-cols-2">
           {visibleRooms.map((r) => {
             return (
-              <li key={r.id}>
+              <li key={r.id} className="min-w-0">
                 <Link
                   href={`/watch-parties/${r.id}`}
-                  className="k-card flex h-full flex-col justify-between gap-3 p-5 transition-all hover:border-primary hover:shadow-lg"
+                  className="k-card flex h-full flex-col justify-between gap-3 p-4 transition-all hover:border-primary hover:shadow-lg sm:p-5"
                 >
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="flex items-center gap-2 truncate">
+                      <span className="flex min-w-0 items-center gap-2">
                         {r.is_playing ? (
                           <Radio className="size-4 shrink-0 animate-pulse text-danger" aria-label="Reproduciendo" />
                         ) : (

@@ -141,6 +141,7 @@ export async function resolvePlayableStream(
       }
     }
     if (res) {
+      const hasSpanish = (res.asset.subtitles ?? []).some((track) => track.lang.toLowerCase().startsWith('es'));
       // Best effort: los subtítulos en español nunca deben bloquear ni tumbar la reproducción.
       const extra = await Promise.race([
         resolveSubtitleTracks({
@@ -151,7 +152,7 @@ export async function resolvePlayableStream(
           expectedDuration: res.asset.durationVerified ? res.asset.duration : undefined,
           existingLangs: res.asset.subtitles.map((track) => track.lang),
         }).catch(() => []),
-        new Promise<[]>((resolve) => setTimeout(() => resolve([]), 2500)),
+        new Promise<[]>((resolve) => setTimeout(() => resolve([]), hasSpanish ? 2000 : 3500)),
       ]);
       if (extra.length) res.asset.subtitles = mergeSubtitleTracks(res.asset.subtitles ?? [], extra);
     }

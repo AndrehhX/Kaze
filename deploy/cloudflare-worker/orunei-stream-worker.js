@@ -616,7 +616,9 @@ function normalizeSubtitleToVtt(text, sourceUrl = '') {
     return `WEBVTT\n\n${cues.join('\n\n')}\n`;
   }
 
-  const srt = source.replace(/(\d{1,2}):(\d{2}):(\d{2}),(\d{3})/g, (_m, h, min, s, ms) => `${h.padStart(2, '0')}:${min}:${s}.${ms}`);
+  const srt = source
+    .replace(/\{[^}]*\}/g, '')
+    .replace(/(\d{1,2}):(\d{2}):(\d{2}),(\d{3})/g, (_m, h, min, s, ms) => `${h.padStart(2, '0')}:${min}:${s}.${ms}`);
   return `WEBVTT\n\n${srt}\n`;
 }
 
@@ -761,7 +763,7 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
   if (isVTT) {
     headers.set('Content-Type', 'text/vtt; charset=utf-8');
     headers.set('Cache-Control', 'public, max-age=86400, s-maxage=86400, immutable');
-    const vttText = await upstreamResp.text();
+    const vttText = normalizeSubtitleToVtt(await upstreamResp.text(), url);
     return new Response(vttText, { status: upstreamResp.status, headers });
   }
 

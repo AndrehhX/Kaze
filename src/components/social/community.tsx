@@ -24,9 +24,9 @@ export function CommunityTabs({ active }: { active: "hub" | "reviews" | "discuss
     ...(isMod || active === "moderation" ? ([["moderation", "/community/moderation", "Moderation"]] as const) : []),
   ] as const;
   return (
-    <nav aria-label="Comunidad" className="mt-6 flex gap-1 border-b border-line">
+    <nav aria-label="Comunidad" className="scrollbar-none mt-6 flex gap-1 overflow-x-auto border-b border-line">
       {tabs.map(([k, href, label]) => (
-        <Link key={k} href={href} aria-current={active === k ? "page" : undefined} className={cn("relative px-4 py-3 text-sm font-semibold text-muted hover:text-fg", active === k && "text-fg after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-primary")}>
+        <Link key={k} href={href} aria-current={active === k ? "page" : undefined} className={cn("relative shrink-0 whitespace-nowrap px-4 py-3 text-sm font-semibold text-muted hover:text-fg", active === k && "text-fg after:absolute after:inset-x-3 after:-bottom-px after:h-0.5 after:bg-primary")}>
           {label}
         </Link>
       ))}
@@ -37,19 +37,19 @@ export function CommunityTabs({ active }: { active: "hub" | "reviews" | "discuss
 export function CommunityHub() {
   return (
     <div className="mt-8 grid gap-10 lg:grid-cols-[1.4fr_1fr]">
-      <section aria-labelledby="top-reviews">
-        <div className="mb-4 flex items-center justify-between">
+      <section aria-labelledby="top-reviews" className="min-w-0">
+        <div className="mb-4 flex items-center justify-between gap-2">
           <h2 id="top-reviews" className="font-display text-section">Reseñas más valoradas</h2>
-          <Link href="/community/reviews" className="k-btn k-btn-ghost k-btn-sm">
+          <Link href="/community/reviews" className="k-btn k-btn-ghost k-btn-sm shrink-0">
             All <ArrowUpRight className="size-3.5" aria-hidden />
           </Link>
         </div>
         <ReviewList sort="top" showMedia limit={5} />
       </section>
-      <section aria-labelledby="active-threads">
-        <div className="mb-4 flex items-center justify-between">
+      <section aria-labelledby="active-threads" className="min-w-0">
+        <div className="mb-4 flex items-center justify-between gap-2">
           <h2 id="active-threads" className="font-display text-section">Active threads</h2>
-          <Link href="/community/discussions" className="k-btn k-btn-ghost k-btn-sm">
+          <Link href="/community/discussions" className="k-btn k-btn-ghost k-btn-sm shrink-0">
             All <ArrowUpRight className="size-3.5" aria-hidden />
           </Link>
         </div>
@@ -81,14 +81,14 @@ export function ReviewsPage() {
 
   return (
     <div className="mt-8 grid gap-10 lg:grid-cols-[1fr_360px]">
-      <div>
+      <div className="min-w-0">
         <div className="mb-4 flex gap-1.5" role="group" aria-label="Ordenar reseñas">
           <button className="k-chip" aria-pressed={sort === "recent"} onClick={() => setSort("recent")}>Más recientes</button>
           <button className="k-chip" aria-pressed={sort === "top"} onClick={() => setSort("top")}>Más gustadas</button>
         </div>
         <ReviewList sort={sort} showMedia limit={40} />
       </div>
-      <aside className="lg:sticky lg:top-[calc(var(--k-nav-h)+24px)] lg:self-start">
+      <aside className="min-w-0 lg:sticky lg:top-[calc(var(--k-nav-h)+24px)] lg:self-start">
         {status === "signed-in" ? (
           pick ? (
             media.isLoading ? (

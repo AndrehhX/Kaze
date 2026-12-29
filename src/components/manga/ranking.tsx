@@ -21,20 +21,20 @@ export function MangaRanking({ title, jp, kicker, explanation, media }: { title:
         {media.map((m, i) => {
           const credit = creditsOf(m).author;
           return (
-            <li key={m.id} className="flex items-center gap-4 border-b border-line py-4">
-              <span className="k-outline-num w-16 shrink-0 text-right text-5xl">{i + 1}</span>
-              <Link href={mangaHref(m.id)} className="km-book w-16 shrink-0" tabIndex={-1} aria-hidden>
+            <li key={m.id} className="flex min-w-0 items-center gap-2.5 border-b border-line py-4 sm:gap-4">
+              <span className="k-outline-num w-9 shrink-0 text-right text-3xl sm:w-16 sm:text-5xl">{i + 1}</span>
+              <Link href={mangaHref(m.id)} className="km-book w-12 shrink-0 sm:w-16" tabIndex={-1} aria-hidden>
                 <div className="k-poster aspect-[2/3]" style={{ backgroundColor: m.coverImage.color ?? undefined }}>
                   {/* eslint-disable-next-line @next/next/no-img-element */}
                   <img src={m.coverImage.large ?? ""} alt="" loading={i < 6 ? "eager" : "lazy"} className="size-full object-cover" />
                 </div>
               </Link>
               <div className="min-w-0 flex-1">
-                <Link href={mangaHref(m.id)} className="font-display text-lg leading-tight hover:text-primary-ink">
+                <Link href={mangaHref(m.id)} className="font-display line-clamp-2 text-base leading-tight hover:text-primary-ink sm:text-lg">
                   {mangaTitle(m)}
                 </Link>
                 <p className="truncate text-xs text-muted">{[credit, originLabel(m.countryOfOrigin, m.format), m.startDate?.year].filter(Boolean).join(" · ")}</p>
-                <p className="mt-1 text-xs text-muted">
+                <p className="mt-1 truncate text-xs text-muted">
                   {mangaStatusLabel(m.status)} · {lengthLabel(m)} · {m.genres.slice(0, 3).map(genreLabel).join(", ")}
                 </p>
               </div>

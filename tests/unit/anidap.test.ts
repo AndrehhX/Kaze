@@ -330,6 +330,7 @@ describe('AniDap — proveedor', () => {
       }
       if (url.startsWith('https://pp.animex.one/rest/api/sources')) {
         const query = new URL(url).searchParams;
+        if (query.get('type') === 'sub') return new Response('', { status: 404 });
         expect(query.get('type')).toBe('dub');
         if (query.get('providerId') !== 'kite') return new Response('', { status: 404 });
         return new Response(JSON.stringify({
@@ -346,7 +347,7 @@ describe('AniDap — proveedor', () => {
     expect(resolved?.asset.id).toBe('anidap-hls-kite-1-en');
     expect(resolved?.serverName).toBe('AniDap Kite Dub');
     expect(resolved?.audioLanguage).toBe('en');
-    expect(apiCalls().map((u) => u.searchParams.get('providerId'))).toEqual(['kite']);
+    expect(apiCalls().filter((u) => u.searchParams.get('type') === 'dub').map((u) => u.searchParams.get('providerId'))).toEqual(['kite']);
   });
 
   it('no intenta doblaje español ni gasta peticiones', async () => {
@@ -437,5 +438,39 @@ describe('AniDap — proveedor', () => {
     const resolved = await resolveFromAniDap(113415, 1, 'sub');
     expect(resolved?.asset.id).toBe('anidap-hls-kite-1-sub');
     expect(resolved?.quality).toBe('1080p');
+  });
+
+  it('enriquece el doblaje inglés (dub) con subtítulos en español de la pista sub cuando dub no trae español', async () => {
+    const masterToken = tok('masterDub');
+    const highVariant = tok('variantDub');
+    const trackEn = tok('trackDubEn');
+    const trackEs = tok('trackSubEs');
+
+    mockFetch((url) => {
+      if (url.startsWith('https://aniembed.se/e/113415/1')) return new Response(embedHtml(), { status: 200 });
+      if (url.startsWith('https://pp.animex.one/rest/api/sources')) {
+        const parsed = new URL(url);
+        if (parsed.searchParams.get('providerId') !== 'kite') return new Response('', { status: 404 });
+        if (parsed.searchParams.get('type') === 'dub') {
+          return new Response(JSON.stringify({
+            sources: [{ url: masterToken, type: 'application/vnd.apple.mpegurl', quality: 'auto' }],
+            tracks: [{ url: trackEn, kind: 'captions', lang: 'en', label: 'English', default: true }],
+          }), { status: 200 });
+        }
+        if (parsed.searchParams.get('type') === 'sub') {
+          return new Response(JSON.stringify({
+            sources: [],
+            tracks: [{ url: trackEs, kind: 'captions', lang: 'es', label: 'Spanish', default: false }],
+          }), { status: 200 });
+        }
+      }
+      if (url === sc(masterToken, 'master')) return new Response(masterWithVariants(highVariant), { status: 200 });
+      if (url === variantOf('sc', highVariant)) return new Response(VARIANT_TEXT, { status: 200 });
+      return null;
+    });
+
+    const resolved = await resolveFromAniDap(113415, 1, 'ingles');
+    expect(resolved).not.toBeNull();
+    expect(resolved?.asset.subtitles.map((s) => s.lang)).toEqual(['es', 'en']);
   });
 });

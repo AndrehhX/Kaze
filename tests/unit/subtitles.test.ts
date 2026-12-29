@@ -71,6 +71,41 @@ describe('subtítulos en español', () => {
     );
     expect(merged.map((track) => track.src)).toEqual(['/es2.vtt', '/es.vtt', '/en.vtt']);
   });
+
+  it('busca IMDb sin sufijo Season X, pasa temporada real y consulta Wyzie en el Worker aunque falte malId', async () => {
+    const { resolveSubtitleTracks } = await import('@/lib/media/subtitles');
+    const seenUrls: string[] = [];
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : String((input as Request).url);
+      seenUrls.push(url);
+      if (url.includes('graphql.anilist.co')) {
+        return new Response(JSON.stringify({
+          data: { Media: { title: { english: 'Unique Multi Show Season 4', romaji: 'Unique Multi Show 4th Season', native: '' }, format: 'TV', externalLinks: [] } },
+        }), { status: 200 });
+      }
+      if (url.includes('v3.sg.media-imdb.com/suggestion/x/unique%20multi%20show.json')) {
+        return new Response(JSON.stringify({ d: [{ id: 'tt9991234', q: 'TV series' }] }), { status: 200 });
+      }
+      if (url.includes('opensubtitles-v3.strem.io/subtitles/series/tt9991234:4:22.json')) {
+        return new Response(JSON.stringify({ subtitles: [] }), { status: 200 });
+      }
+      if (url.includes('/api/subtitles/search') && url.includes('imdbId=tt9991234') && url.includes('season=4') && url.includes('episode=22')) {
+        return new Response(JSON.stringify({
+          provider: 'wyzie',
+          subtitles: [{ url: 'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=sub1', lang: 'es', name: 'Spanish' }],
+        }), { status: 200 });
+      }
+      return new Response('', { status: 404 });
+    });
+
+    const tracks = await resolveSubtitleTracks({ anilistId: 987654, malId: null, episodeNumber: 22, existingLangs: ['en'] });
+    fetchSpy.mockRestore();
+
+    expect(tracks).toHaveLength(1);
+    expect(tracks[0].lang).toBe('es');
+    expect(seenUrls.some((u) => u.includes('tt9991234:4:22.json'))).toBe(true);
+    expect(seenUrls.some((u) => u.includes('/api/subtitles/search') && u.includes('season=4'))).toBe(true);
+  });
 });
 
 describe('parseo de anikoto', () => {

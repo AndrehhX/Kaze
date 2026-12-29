@@ -199,6 +199,8 @@ export function normalizeSubtitleToVtt(text: string, sourceUrl = ''): string {
   }
 
   // Conversión SRT estándar (00:01:23,456 --> 00:01:25,789)
-  const srt = source.replace(/(\d{1,2}):(\d{2}):(\d{2}),(\d{3})/g, (_m, h: string, min: string, s: string, ms: string) => `${h.padStart(2, '0')}:${min}:${s}.${ms}`);
+  const srt = source
+    .replace(/\{[^}]*\}/g, '')
+    .replace(/(\d{1,2}):(\d{2}):(\d{2}),(\d{3})/g, (_m, h: string, min: string, s: string, ms: string) => `${h.padStart(2, '0')}:${min}:${s}.${ms}`);
   return `WEBVTT\n\n${srt}\n`;
 }

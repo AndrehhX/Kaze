@@ -1,4 +1,5 @@
 import { resolveMalId } from "./dub-catalog";
+import { parseSeasonInfo } from "./providers/stream/title";
 import { normalizeSubtitleLang, SUBTITLE_LANG_ISO3, subtitleLangLabel } from "./subtitle-languages";
 import type { SubtitleTrackAsset } from "./types";
 
@@ -24,7 +25,7 @@ const SUBS_TTL_MS = 6 * 3600_000;
 const MAX_CACHE = 500;
 const MAX_EXTRA_TRACKS = 3;
 
-type ImdbEntry = { imdb: string | null; title: string; at: number };
+type ImdbEntry = { imdb: string | null; title: string; baseTitle: string; season: number; at: number };
 type SubsEntry = { tracks: SubtitleTrackAsset[]; at: number };
 const imdbCache = new Map<string, ImdbEntry>();
 const subsCache = new Map<string, SubsEntry>();
@@ -182,41 +183,101 @@ function toTrackAssets(tracks: OpenSubtitlesTrack[], lang: string): SubtitleTrac
 async function validateByDuration(tracks: OpenSubtitlesTrack[], expectedDuration?: number): Promise<OpenSubtitlesTrack[]> {
   if (!expectedDuration || expectedDuration < 60) return tracks;
   const tolerance = Math.max(90, expectedDuration * 0.08);
-  const kept: OpenSubtitlesTrack[] = [];
-  for (const track of tracks) {
-    if (!track.url) continue;
-    try {
-      const res = await fetch(track.url, { signal: AbortSignal.timeout(2500) });
-      if (!res.ok) continue;
-      const end = parseSubtitleEndSeconds(await res.text());
-      if (end && Math.abs(end - expectedDuration) <= tolerance) kept.push(track);
-    } catch {
-      // sin red no se puede validar: se descarta para no mostrar subs desfasados
-    }
-  }
-  return kept;
+  const checks = await Promise.all(
+    tracks.map(async (track) => {
+      if (!track.url) return null;
+      try {
+        const res = await fetch(track.url, { signal: AbortSignal.timeout(1800) });
+        if (!res.ok) return null;
+        const end = parseSubtitleEndSeconds(await res.text());
+        return end && Math.abs(end - expectedDuration) <= tolerance ? track : null;
+      } catch {
+        return null;
+      }
+    }),
+  );
+  return checks.filter((t): t is OpenSubtitlesTrack => t !== null);
 }
 
-async function imdbAndTitleForMal(malId: string): Promise<{ imdb: string | null; title: string }> {
-  const cached = readCache(imdbCache, malId, IMDB_TTL_MS);
-  if (cached) return { imdb: cached.imdb, title: cached.title };
+function stripSeasonSuffix(title: string): string {
+  return String(title || "")
+    .replace(/\s+(?:\d+(?:st|nd|rd|th)\s+season|season\s+\d+|temporada\s+\d+|part(?:e)?\s+\d+|cour\s+\d+|the\s+final\s+season|final\s+season|ii|iii|iv|v)\b.*$/i, "")
+    .replace(/\s*[:\-–—]\s*$/, "")
+    .trim() || title;
+}
+
+function workerSubtitleSearchUrl(): string {
+  const proxy = (process.env.NEXT_PUBLIC_STREAM_PROXY_URL || "https://orunei-stream.thealex230820.workers.dev/api/stream/proxy").trim();
+  return proxy.replace(/\/api\/stream\/proxy\/?$/, "/api/subtitles/search");
+}
+
+async function fetchWorkerSpanishSubtitles(input: {
+  imdb: string;
+  baseTitle: string;
+  season: number;
+  episodeNumber: number;
+}): Promise<SubtitleTrackAsset[]> {
+  try {
+    const endpoint = new URL(workerSubtitleSearchUrl());
+    endpoint.searchParams.set("imdbId", input.imdb);
+    endpoint.searchParams.set("season", String(Math.max(1, input.season)));
+    endpoint.searchParams.set("episode", String(Math.max(1, input.episodeNumber)));
+    if (input.baseTitle) endpoint.searchParams.set("title", input.baseTitle);
+    endpoint.searchParams.set("language", "es");
+
+    const res = await fetch(endpoint.href, {
+      headers: { Accept: "application/json" },
+      signal: AbortSignal.timeout(2500),
+      cache: "no-store",
+    });
+    if (!res.ok) return [];
+    const data = (await res.json().catch(() => null)) as {
+      subtitles?: Array<{ url?: string; lang?: string; name?: string }>;
+    } | null;
+    const rawList = Array.isArray(data?.subtitles) ? data.subtitles : [];
+    const kept: SubtitleTrackAsset[] = [];
+    for (const item of rawList) {
+      if (!item?.url) continue;
+      kept.push({
+        label: item.name || (kept.length ? "Español (alternativo)" : subtitleLangLabel("es")),
+        lang: "es",
+        src: item.url,
+        default: kept.length === 0,
+      });
+      if (kept.length >= 2) break;
+    }
+    return kept;
+  } catch {
+    return [];
+  }
+}
+
+async function imdbAndTitleFor(input: { anilistId: number; malId?: string | null }): Promise<{ imdb: string | null; title: string; baseTitle: string; season: number }> {
+  const cacheKey = input.malId ? `mal:${input.malId}` : `al:${input.anilistId}`;
+  const cached = readCache(imdbCache, cacheKey, IMDB_TTL_MS);
+  if (cached) return { imdb: cached.imdb, title: cached.title, baseTitle: cached.baseTitle, season: cached.season };
   let imdb: string | null = null;
   let title = "";
+  let romaji = "";
+  let format = "";
   try {
+    const query = input.malId
+      ? "query($mal:Int){Media(idMal:$mal){title{romaji english native} format externalLinks{site url}}}"
+      : "query($id:Int){Media(id:$id){title{romaji english native} format externalLinks{site url}}}";
+    const variables = input.malId ? { mal: Number(input.malId) } : { id: Number(input.anilistId) };
     const res = await fetch(ANILIST_GRAPHQL, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
-      body: JSON.stringify({
-        query: "query($mal:Int){Media(idMal:$mal){title{romaji english native} externalLinks{site url}}}",
-        variables: { mal: Number(malId) },
-      }),
-      signal: AbortSignal.timeout(3000),
+      body: JSON.stringify({ query, variables }),
+      signal: AbortSignal.timeout(2200),
       cache: "no-store",
     });
     if (res.ok) {
       const data = await res.json().catch(() => null);
       const media = data?.data?.Media;
       title = media?.title?.english || media?.title?.romaji || media?.title?.native || "";
+      romaji = media?.title?.romaji || "";
+      format = media?.format || "";
       const links: { site?: string; url?: string }[] = media?.externalLinks ?? [];
       const link = links.find((item) => /^imdb$/i.test(item.site ?? "") && /tt\d+/.test(item.url ?? ""));
       imdb = link?.url?.match(/tt\d+/)?.[0] ?? null;
@@ -224,12 +285,14 @@ async function imdbAndTitleForMal(malId: string): Promise<{ imdb: string | null;
   } catch {
     imdb = null;
   }
-  // Sin enlace de IMDb en AniList: búsqueda pública de IMDb por título.
-  if (!imdb && title) {
+  const { season } = parseSeasonInfo(title, romaji, format);
+  const baseTitle = stripSeasonSuffix(title);
+  // Sin enlace de IMDb en AniList: búsqueda pública de IMDb por título base (sin "Season X").
+  if (!imdb && baseTitle) {
     try {
-      const res = await fetch(`${IMDB_SUGGESTION}/${encodeURIComponent(normalizeSubtitleTitle(title))}.json`, {
+      const res = await fetch(`${IMDB_SUGGESTION}/${encodeURIComponent(normalizeSubtitleTitle(baseTitle))}.json`, {
         headers: { Accept: "application/json" },
-        signal: AbortSignal.timeout(3000),
+        signal: AbortSignal.timeout(2200),
         cache: "no-store",
       });
       if (res.ok) {
@@ -241,43 +304,52 @@ async function imdbAndTitleForMal(malId: string): Promise<{ imdb: string | null;
       imdb = null;
     }
   }
-  cacheSet(imdbCache, malId, { imdb, title, at: Date.now() });
-  return { imdb, title };
+  cacheSet(imdbCache, cacheKey, { imdb, title, baseTitle, season, at: Date.now() });
+  return { imdb, title, baseTitle, season };
 }
 
 async function resolveForLang(input: {
   imdb: string;
   title: string;
+  baseTitle: string;
+  season: number;
   lang: string;
   episodeNumber: number;
   isMovie: boolean;
   expectedDuration?: number;
 }): Promise<SubtitleTrackAsset[]> {
-  const { imdb, title, lang, episodeNumber, isMovie, expectedDuration } = input;
-  const cacheKey = `${imdb}:${isMovie ? "movie" : episodeNumber}:${lang}:${expectedDuration ? Math.round(expectedDuration / 60) : 0}`;
+  const { imdb, title, baseTitle, season, lang, episodeNumber, isMovie, expectedDuration } = input;
+  const cacheKey = `${imdb}:${isMovie ? "movie" : `s${season}e${episodeNumber}`}:${lang}:${expectedDuration ? Math.round(expectedDuration / 60) : 0}`;
   const cached = readCache(subsCache, cacheKey, SUBS_TTL_MS);
   if (cached) return cached.tracks;
 
-  let tracks: SubtitleTrackAsset[] = [];
-  try {
-    const endpoint = isMovie
-      ? `${OPENSUBTITLES_BASE}/subtitles/movie/${imdb}.json`
-      : `${OPENSUBTITLES_BASE}/subtitles/series/${imdb}:1:${episodeNumber}.json`;
-    const res = await fetch(endpoint, {
-      headers: { Accept: "application/json" },
-      signal: AbortSignal.timeout(3000),
-      cache: "no-store",
-    });
-    if (res.ok) {
+  const openSubsTask = (async (): Promise<SubtitleTrackAsset[]> => {
+    try {
+      const endpoint = isMovie
+        ? `${OPENSUBTITLES_BASE}/subtitles/movie/${imdb}.json`
+        : `${OPENSUBTITLES_BASE}/subtitles/series/${imdb}:${Math.max(1, season)}:${episodeNumber}.json`;
+      const res = await fetch(endpoint, {
+        headers: { Accept: "application/json" },
+        signal: AbortSignal.timeout(2400),
+        cache: "no-store",
+      });
+      if (!res.ok) return [];
       const payload = (await res.json().catch(() => null)) as OpenSubtitlesPayload | null;
-      if (payload) {
-        const ranked = tracksForLang(payload, lang, { title, episodeNumber });
-        tracks = toTrackAssets(await validateByDuration(ranked, expectedDuration), lang);
-      }
+      if (!payload) return [];
+      const ranked = tracksForLang(payload, lang, { title: baseTitle || title, episodeNumber });
+      return toTrackAssets(await validateByDuration(ranked, expectedDuration), lang);
+    } catch {
+      return [];
     }
-  } catch {
-    tracks = [];
-  }
+  })();
+
+  const workerTask =
+    lang === "es" && !isMovie
+      ? fetchWorkerSpanishSubtitles({ imdb, baseTitle, season, episodeNumber })
+      : Promise.resolve<SubtitleTrackAsset[]>([]);
+
+  const [openSubs, workerSubs] = await Promise.all([openSubsTask, workerTask]);
+  const tracks = mergeSubtitleTracks(openSubs, workerSubs).slice(0, 2);
   cacheSet(subsCache, cacheKey, { tracks, at: Date.now() });
   return tracks;
 }
@@ -297,13 +369,13 @@ export async function resolveSubtitleTracks(input: {
   const langs = configuredSubtitleLangs(input.existingLangs ?? []);
   if (!langs.length) return [];
   const malId = input.malId ? String(input.malId) : resolveMalId(input.anilistId);
-  if (!malId) return [];
+  if (!malId && !input.anilistId) return [];
   const isMovie = /movie/i.test(input.format ?? "");
-  const { imdb, title } = await imdbAndTitleForMal(malId);
+  const { imdb, title, baseTitle, season } = await imdbAndTitleFor({ anilistId: input.anilistId, malId });
   if (!imdb) return [];
 
   const results = await Promise.allSettled(
-    langs.map((lang) => resolveForLang({ imdb, title, lang, episodeNumber: input.episodeNumber, isMovie, expectedDuration: input.expectedDuration })),
+    langs.map((lang) => resolveForLang({ imdb, title, baseTitle, season, lang, episodeNumber: input.episodeNumber, isMovie, expectedDuration: input.expectedDuration })),
   );
   const tracks = results.flatMap((result) => (result.status === "fulfilled" ? result.value : []));
   return tracks.slice(0, MAX_EXTRA_TRACKS);

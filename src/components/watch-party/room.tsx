@@ -495,7 +495,7 @@ function RoomInner({ roomId }: { roomId: string }) {
         </div>
       </div>
 
-      <aside className="flex min-h-[420px] flex-col gap-4 xl:max-h-[calc(100dvh-var(--k-nav-h)-32px)]">
+      <aside className="flex min-h-[420px] min-w-0 flex-col gap-4 xl:max-h-[calc(100dvh-var(--k-nav-h)-32px)]">
         <section aria-labelledby="ppl-h" className="k-card p-4">
           <h2 id="ppl-h" className="font-display text-base">En la sala · {active.length}</h2>
           <ul className="mt-3 space-y-2">

@@ -385,6 +385,53 @@ async function resolveServer(
   return null;
 }
 
+async function enrichSpanishSubtitles(
+  hit: ResolvedStream,
+  anilistId: number,
+  episode: number,
+  primaryAudio: string,
+  deadline: number,
+): Promise<ResolvedStream> {
+  if (hit.asset.subtitles.some((t) => t.lang.startsWith('es'))) return hit;
+  const budget = remainingBudget(deadline, 2500);
+  if (budget <= 400) return hit;
+
+  const altAudio = primaryAudio === 'en' ? 'jp' : 'en';
+  const extraQueries: Array<{ audio: string; server: string }> = [
+    { audio: primaryAudio, server: 'flow' },
+    { audio: altAudio, server: 'flow' },
+    { audio: altAudio, server: 'kitty' },
+  ];
+
+  const fetched = await Promise.allSettled(
+    extraQueries.map(async (q) => {
+      const text = await fetchText(
+        `${ANIFLOW_BASE}/api/anime/play?anilistId=${anilistId}&episode=${episode}&audio=${q.audio}&server=${q.server}`,
+        budget,
+        'application/json',
+      );
+      if (!text) return [];
+      const play = JSON.parse(text) as AniFlowPlay;
+      return play?.success ? buildSubtitles(play) : [];
+    }),
+  );
+
+  const seenSrc = new Set(hit.asset.subtitles.map((t) => t.src));
+  const spanishTracks: ResolvedStream['asset']['subtitles'] = [];
+  for (const res of fetched) {
+    if (res.status !== 'fulfilled') continue;
+    for (const track of res.value) {
+      if (!track.lang.startsWith('es') || seenSrc.has(track.src)) continue;
+      seenSrc.add(track.src);
+      spanishTracks.push(track);
+    }
+  }
+  if (spanishTracks.length) {
+    hit.asset.subtitles = [...spanishTracks, ...hit.asset.subtitles];
+  }
+  return hit;
+}
+
 export async function resolveFromAniFlow(
   anilistId: number,
   episode: number,
@@ -417,6 +464,7 @@ export async function resolveFromAniFlow(
     );
   const hit = await firstHit(tasks);
   if (hit) {
+    await enrichSpanishSubtitles(hit, anilistId, episode, audio, deadline).catch(() => hit);
     recordProviderOutcome('aniflow', 'found');
   } else {
     recordProviderOutcome('aniflow', hadFailure ? 'failed' : 'empty');

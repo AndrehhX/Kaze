@@ -85,12 +85,15 @@ export function MangaExplorer({ meta }: { meta: Meta }) {
       </header>
 
       <div className="sticky top-[var(--k-nav-h)] z-30 -mx-[var(--k-gutter)] mt-6 bg-gradient-to-b from-bg via-bg/95 to-bg/0 px-[var(--k-gutter)] pb-4 pt-2">
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-2 lg:flex">
           <SearchBox value={q} onChange={setQ} busy={query.isFetching && !query.isFetchingNextPage} />
+          <button className="k-btn k-btn-outline !min-h-12 lg:hidden" onClick={() => setSheet(true)}>
+            <SlidersHorizontal className="size-4" aria-hidden /> Filtros{count ? ` · ${count}` : ""}
+          </button>
           <label className="sr-only" htmlFor="manga-sort">
             Ordenar
           </label>
-          <select id="manga-sort" className="k-input !min-h-12 w-auto" value={params.sort ?? (params.search ? "SEARCH_MATCH" : "POPULARITY_DESC")} onChange={(e) => setParams({ sort: e.target.value as MangaBrowseParams["sort"] })}>
+          <select id="manga-sort" className="k-input !min-h-12 min-w-0 lg:w-auto" value={params.sort ?? (params.search ? "SEARCH_MATCH" : "POPULARITY_DESC")} onChange={(e) => setParams({ sort: e.target.value as MangaBrowseParams["sort"] })}>
             {params.search && <option value="SEARCH_MATCH">Mejor coincidencia</option>}
             {MANGA_SORTS.map((s) => (
               <option key={s.value} value={s.value}>
@@ -98,10 +101,7 @@ export function MangaExplorer({ meta }: { meta: Meta }) {
               </option>
             ))}
           </select>
-          <button className="k-btn k-btn-outline !min-h-12 lg:hidden" onClick={() => setSheet(true)}>
-            <SlidersHorizontal className="size-4" aria-hidden /> Filtros{count ? ` · ${count}` : ""}
-          </button>
-          <div className="flex rounded-[var(--k-radius-btn)] bg-[var(--k-btn-ghost)] p-1" role="group" aria-label="Vista">
+          <div className="flex justify-self-end rounded-[var(--k-radius-btn)] bg-[var(--k-btn-ghost)] p-1" role="group" aria-label="Vista">
             <button className={cn("k-btn k-btn-icon k-btn-sm", view === "grid" ? "bg-surface shadow" : "")} aria-pressed={view === "grid"} aria-label="Vista en cuadrícula" onClick={() => setView("grid")}>
               <LayoutGrid className="size-4" />
             </button>

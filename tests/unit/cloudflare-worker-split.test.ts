@@ -246,4 +246,27 @@ describe('reparto HLS entre Worker y VPS', () => {
     expect(vtt).toContain('00:00:00.790 --> 00:00:06.120');
     expect(vtt).toContain('Hola\nSlime');
   });
+
+  it('convierte respuestas SRT con text/plain y sin extensión .srt (Wyzie) a WebVTT limpio', async () => {
+    const wyzieUrl = 'https://sub.wyzie.io/translate?id=tt9054364&season=4&episode=22&target=Spanish';
+    const srtBody = '1\n00:00:01,751 --> 00:00:02,961\n{\\an8}¿Esperaste mucho?';
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(srtBody, {
+        status: 200,
+        headers: { 'content-type': 'text/plain; charset=utf-8' },
+      }),
+    );
+
+    const response = await worker.fetch(
+      new Request(`https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=${encodeURIComponent(wyzieUrl)}`),
+      {},
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/vtt');
+    const vtt = await response.text();
+    expect(vtt.startsWith('WEBVTT')).toBe(true);
+    expect(vtt).toContain('00:00:01.751 --> 00:00:02.961');
+    expect(vtt).toContain('¿Esperaste mucho?');
+    expect(vtt).not.toContain('{\\an8}');
+  });
 });

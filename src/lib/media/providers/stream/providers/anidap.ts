@@ -315,6 +315,19 @@ async function resolveProvider(
   if (!master) return null;
   if (codecPreference === 'h264' && /av01/i.test(master.codecs) && !/avc1/i.test(master.codecs)) return null;
 
+  let subtitles = buildSubtitles(providerId, response);
+  if (isEnglish && !subtitles.some((t) => t.lang.startsWith('es')) && timeoutFor(deadline) !== null) {
+    const subUrl = `${ANIDAP_API_BASE}/rest/api/sources?id=${encodeURIComponent(slug)}&epNum=${episode}&type=sub&providerId=${encodeURIComponent(providerId)}`;
+    const subBody = await fetchText(subUrl, Math.min(deadline, Date.now() + 2000), {}, 'application/json', 'handshake');
+    if (subBody) {
+      try {
+        const subResp = JSON.parse(subBody) as AniDapResponse;
+        const esTracks = buildSubtitles(providerId, subResp).filter((t) => t.lang.startsWith('es'));
+        if (esTracks.length) subtitles = [...esTracks, ...subtitles];
+      } catch {}
+    }
+  }
+
   return {
     serverName: `AniDap ${ANIDAP_DISPLAY_NAMES[providerId]} ${isEnglish ? 'Dub' : 'Sub'}`,
     audioLanguage: isEnglish ? 'en' : 'ja',
@@ -325,7 +338,7 @@ async function resolveProvider(
       id: assetId,
       kind: 'hls',
       src: toClientProxyUrl(masterUrl, `${ANIDAP_ORIGIN}/`, ANIDAP_ORIGIN),
-      subtitles: buildSubtitles(providerId, response),
+      subtitles,
       markers: markersFrom(response.chapters),
       duration: master.duration || 1440,
       durationVerified: master.duration > 0,
