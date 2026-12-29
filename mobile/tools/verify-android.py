@@ -178,13 +178,17 @@ def verify_roulette():
 
 
 def start_guest():
+    print("start_guest: configurando noche sin conexión", flush=True)
     adb("shell", "cmd", "uimode", "night", "yes")
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
     launch()
-    for _ in range(2):
+    for step in range(2):
+        print(f"start_guest: Continuar {step + 1}/2", flush=True)
         tap("Continuar")
+    print("start_guest: Entrar a KAZE", flush=True)
     tap("Entrar a KAZE", "Omitir")
     find(("Inicio",))
+    print("start_guest: Inicio visible", flush=True)
 
 
 def verify_live_paths():

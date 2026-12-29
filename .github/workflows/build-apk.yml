@@ -267,19 +267,21 @@ jobs:
           SYSTEM_IMAGE: system-images;android-35;google_apis;x86_64
           VERIFY_LIVE: ${{ inputs.verify_live }}
           VERIFY_UPDATE_CODE: ${{ inputs.verify_update_code }}
+          PYTHONUNBUFFERED: "1"
         run: |
           export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$ANDROID_HOME/emulator:$ANDROID_HOME/platform-tools:$PATH"
           export ANDROID_USER_HOME="$RUNNER_TEMP/android-user"
           export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
           unset ANDROID_SDK_HOME ANDROID_EMULATOR_HOME
-          mkdir -p "$RUNNER_TEMP/kaze-verification" "$ANDROID_AVD_HOME"
+          EVIDENCE="$RUNNER_TEMP/kaze-verification"
+          mkdir -p "$EVIDENCE" "$ANDROID_AVD_HOME"
           sudo chgrp "$(id -gn)" /dev/kvm
           sudo chmod g+rw /dev/kvm
           sdkmanager --install "$SYSTEM_IMAGE"
           avdmanager create avd --name Kaze --package "$SYSTEM_IMAGE" --device pixel_6 --path "$ANDROID_AVD_HOME/Kaze.avd" <<< 'no'
           emulator -list-avds | grep -Fx Kaze
-          emulator_log="$RUNNER_TEMP/kaze-verification/emulator.log"
-          emulator -avd Kaze -no-window -no-boot-anim -no-snapshot -no-audio -gpu swiftshader > "$emulator_log" 2>&1 &
+          emulator_log="$EVIDENCE/emulator.log"
+          stdbuf -oL -eL emulator -avd Kaze -no-window -no-boot-anim -no-snapshot -no-audio -no-metrics -gpu swiftshader > "$emulator_log" 2>&1 &
           emulator_pid=$!
           if ! timeout 210 bash -c 'while kill -0 "$1" 2>/dev/null; do [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]] && exit 0; sleep 3; done; exit 1' _ "$emulator_pid"; then
             tail -80 "$emulator_log"
@@ -288,7 +290,28 @@ jobs:
           adb shell input keyevent 82
           sha256sum candidate/app-release.apk
           adb install candidate/app-release.apk
-          python3 mobile/tools/verify-android.py "$RUNNER_TEMP/kaze-verification"
+          set +e
+          python3 mobile/tools/verify-android.py "$EVIDENCE"
+          verify_status=$?
+          if [[ $verify_status -ne 0 ]]; then
+            echo "::group::Diagnóstico del emulador (verify salió con $verify_status)"
+            if kill -0 "$emulator_pid" 2>/dev/null; then
+              echo "El emulador sigue vivo"
+            else
+              wait "$emulator_pid"
+              echo "El emulador terminó con código $?"
+            fi
+            free -m || true
+            ps -eo pid,ppid,rss,comm,args --sort=-rss | head -12 || true
+            sudo dmesg --ctime | tail -60 || true
+            tail -80 "$emulator_log" || true
+            if [[ -d /tmp/android-runner ]]; then
+              cp -r /tmp/android-runner "$EVIDENCE/emulator-crash" || true
+            fi
+            echo "::endgroup::"
+          fi
+          set -e
+          exit $verify_status
       - uses: actions/upload-artifact@v4
         if: ${{ always() }}
         with:
