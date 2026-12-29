@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetProviderStats } from '@/lib/media/circuit-breaker';
 import { resolveFromAniFlow } from '@/lib/media/providers/stream/providers/aniflow';
 
 /**
@@ -50,6 +51,7 @@ function mockFetch(handler: (url: string) => Response | null) {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  resetProviderStats('aniflow');
 });
 
 describe('AniFlow', () => {
@@ -181,5 +183,60 @@ describe('AniFlow', () => {
     expect(resolved?.asset.src).toContain(encodeURIComponent(fallbackMaster));
     expect(resolved?.asset.subtitles).toHaveLength(1);
     expect(resolved?.asset.subtitles[0].lang).toBe('en');
+  });
+
+  it('abre el disyuntor tras 3 fallos seguidos (5xx/timeout) y no gasta peticiones en el cuarto intento', async () => {
+    let calls = 0;
+    mockFetch(() => {
+      calls++;
+      return new Response('', { status: 503 });
+    });
+
+    await resolveFromAniFlow(113415, 1, 'sub');
+    await resolveFromAniFlow(113415, 2, 'sub');
+    await resolveFromAniFlow(113415, 3, 'sub');
+    const callsAfter3 = calls;
+    expect(callsAfter3).toBeGreaterThan(0);
+
+    expect(await resolveFromAniFlow(113415, 4, 'sub')).toBeNull();
+    expect(calls).toBe(callsAfter3);
+  });
+
+  it('usa direct_url y extrae el referer en subtítulos de Kitty/Flow y Buzz para evitar el 502 de /api/proxy/subtitles', async () => {
+    const spaDirect = 'https://lostdreamland.cc/subtitles/ep22/ep22_spa_10.ass';
+    const engBuzz = 'https://qra5z.mysubsplay.com/anime/ep22/track_0_eng.vtt';
+    mockFetch((url) => {
+      if (url.includes('/api/anime/play')) {
+        return new Response(playJson({
+          serverName: 'Kitty (Sub)',
+          subtitles: [
+            {
+              language: 'Spanish (Spanish (Latin America))',
+              label: 'Spanish (Spanish (Latin America))',
+              url: `/api/proxy/subtitles?url=${encodeURIComponent(spaDirect)}`,
+              direct_url: spaDirect,
+            },
+            {
+              language: 'English',
+              label: 'English',
+              subtitleUrl: `/api/proxy/subtitles?url=${encodeURIComponent(engBuzz)}&referer=${encodeURIComponent('https://megaplay.buzz/')}`,
+            },
+          ],
+        }), { status: 200 });
+      }
+      if (url === MASTER) return new Response(MASTER_TEXT, { status: 200 });
+      if (url === VARIANT) return new Response(VARIANT_TEXT, { status: 200 });
+      return null;
+    });
+
+    const resolved = await resolveFromAniFlow(182205, 22, 'sub');
+    expect(resolved).not.toBeNull();
+    expect(resolved?.asset.subtitles).toHaveLength(2);
+    expect(resolved?.asset.subtitles[0].lang).toBe('es');
+    expect(resolved?.asset.subtitles[0].src).toContain(`url=${encodeURIComponent(spaDirect)}`);
+    expect(resolved?.asset.subtitles[0].src).toContain(`referer=${encodeURIComponent('https://flixcloud.cc/')}`);
+    expect(resolved?.asset.subtitles[0].src).not.toContain('/api/proxy/subtitles');
+    expect(resolved?.asset.subtitles[1].src).toContain(`url=${encodeURIComponent(engBuzz)}`);
+    expect(resolved?.asset.subtitles[1].src).toContain(`referer=${encodeURIComponent('https://megaplay.buzz/')}`);
   });
 });

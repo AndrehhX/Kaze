@@ -73,7 +73,7 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
       opacity: 1,
       x: 0,
       y: 0,
-      clipPath: "inset(0 0% 0 0)",
+      ...(theme === "cyber" ? { clipPath: "inset(0 0% 0 0)" } : {}),
       transition: { delay: reduced ? 0 : 0.15 + i * (theme === "zen" ? 0.09 : 0.05), duration: reduced ? 0.2 : m.duration, ease: m.ease },
     }),
   };

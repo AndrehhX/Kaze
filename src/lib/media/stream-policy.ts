@@ -3,6 +3,7 @@ export const ALLOWED_CDN_DOMAINS: string[] = [
   'ultracloud.cc',
   'megaplay.buzz',
   'miruro.tv',
+  'miruro.to',
   'bunnycdn.com',
   'rabbitstream.net',
   'dokicloud.one',
@@ -67,6 +68,11 @@ export const ALLOWED_CDN_DOMAINS: string[] = [
   'mysubsplay.com',
   'animeheaven.me',
   'aniflow.cc',
+  'lostdreamland.cc',
+  'fernbucket.cc',
+  'flixcloud.cc',
+  'aniembed.se',
+  'pp.animex.one',
   'strem.io',
   'subs5.strem.io',
   'opensubtitles-v3.strem.io',
@@ -169,7 +175,7 @@ export function normalizeSubtitleToVtt(text: string, sourceUrl = ''): string {
   }
 
   // Conversión ASS / SSA
-  if (/^\s*\[Script Info\]/im.test(source) || /^\s*Dialogue:/im.test(source) || /\.(ass|ssa)(?:$|\?)/i.test(sourceUrl)) {
+  if (/^\s*\[Script Info\]/im.test(source) || /^\s*Dialogue:/im.test(source) || /\.(ass|ssa)(?:$|[?#&])/i.test(sourceUrl)) {
     const cues = source
       .split('\n')
       .filter((line) => /^Dialogue:/i.test(line))
@@ -193,6 +199,6 @@ export function normalizeSubtitleToVtt(text: string, sourceUrl = ''): string {
   }
 
   // Conversión SRT estándar (00:01:23,456 --> 00:01:25,789)
-  const srt = source.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+  const srt = source.replace(/(\d{1,2}):(\d{2}):(\d{2}),(\d{3})/g, (_m, h: string, min: string, s: string, ms: string) => `${h.padStart(2, '0')}:${min}:${s}.${ms}`);
   return `WEBVTT\n\n${srt}\n`;
 }

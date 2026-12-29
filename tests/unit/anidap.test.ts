@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { resetProviderStats } from '@/lib/media/circuit-breaker';
 import {
   anidapAssetUrl,
   anidapSubtitleLang,
@@ -74,6 +75,7 @@ function headersOf(call: FetchCall | undefined): Record<string, string> {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  resetProviderStats('anidap');
   calls = [];
 });
 
@@ -405,5 +407,35 @@ describe('AniDap — proveedor', () => {
     mockWithCodecs('avc1.640032,mp4a.40.2');
     const resolved = await resolveFromAniDap(113415, 1, 'sub', 'h264');
     expect(resolved?.asset.id).toBe('anidap-hls-kite-1-sub');
+  });
+
+  it('reintenta handshake y master vía Worker cuando la IP directa recibe 403', async () => {
+    const masterToken = tok('masterFallback');
+    const highVariant = tok('variantFallback');
+    mockFetch((url) => {
+      if (url.startsWith('https://aniembed.se/e/113415/1')) return new Response('', { status: 403 });
+      if (url.includes('/api/anidap/fetch') && url.includes('aniembed.se')) {
+        return new Response(embedHtml(), { status: 200 });
+      }
+      if (url.startsWith('https://pp.animex.one/rest/api/sources')) return new Response('', { status: 403 });
+      if (url.includes('/api/anidap/fetch') && url.includes('pp.animex.one')) {
+        const inner = new URL(decodeURIComponent(new URL(url).searchParams.get('url') || ''));
+        if (inner.searchParams.get('providerId') !== 'kite') return new Response('', { status: 404 });
+        return new Response(JSON.stringify({
+          sources: [{ url: masterToken, type: 'application/vnd.apple.mpegurl', quality: 'auto' }],
+          tracks: [],
+        }), { status: 200 });
+      }
+      if (url === sc(masterToken, 'master')) return new Response('', { status: 403 });
+      if (url.includes('/api/stream/proxy') && url.includes(encodeURIComponent(sc(masterToken, 'master')))) {
+        return new Response(masterWithVariants(highVariant), { status: 200 });
+      }
+      if (url === variantOf('sc', highVariant)) return new Response(VARIANT_TEXT, { status: 200 });
+      return null;
+    });
+
+    const resolved = await resolveFromAniDap(113415, 1, 'sub');
+    expect(resolved?.asset.id).toBe('anidap-hls-kite-1-sub');
+    expect(resolved?.quality).toBe('1080p');
   });
 });

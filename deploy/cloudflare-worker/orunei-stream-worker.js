@@ -109,6 +109,11 @@ const ALLOWED_CDN_DOMAINS = [
   'mysubsplay.com',
   'animeheaven.me',
   'aniflow.cc',
+  'lostdreamland.cc',
+  'fernbucket.cc',
+  'flixcloud.cc',
+  'aniembed.se',
+  'pp.animex.one',
   'strem.io',
   'subs5.strem.io',
   'opensubtitles-v3.strem.io',
@@ -590,7 +595,7 @@ function normalizeSubtitleToVtt(text, sourceUrl = '') {
   const source = String(text || '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim();
   if (/^WEBVTT(?:\s|$)/i.test(source)) return source.endsWith('\n') ? source : `${source}\n`;
 
-  if (/^\s*\[Script Info\]/im.test(source) || /^\s*Dialogue:/im.test(source) || /\.(ass|ssa)(?:$|\?)/i.test(sourceUrl)) {
+  if (/^\s*\[Script Info\]/im.test(source) || /^\s*Dialogue:/im.test(source) || /\.(ass|ssa)(?:$|[?#&])/i.test(sourceUrl)) {
     const cues = source.split('\n')
       .filter((line) => /^Dialogue:/i.test(line))
       .map((line) => {
@@ -611,7 +616,7 @@ function normalizeSubtitleToVtt(text, sourceUrl = '') {
     return `WEBVTT\n\n${cues.join('\n\n')}\n`;
   }
 
-  const srt = source.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2');
+  const srt = source.replace(/(\d{1,2}):(\d{2}):(\d{2}),(\d{3})/g, (_m, h, min, s, ms) => `${h.padStart(2, '0')}:${min}:${s}.${ms}`);
   return `WEBVTT\n\n${srt}\n`;
 }
 
@@ -631,6 +636,10 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
     } else if (url.includes('keeply.top') || url.includes('ultracloud.cc')) {
       effectiveReferer = 'https://ultracloud.cc/';
       if (!effectiveOrigin) effectiveOrigin = 'https://ultracloud.cc';
+    } else if (url.includes('lostdreamland.cc') || url.includes('fernbucket.cc') || url.includes('flixcloud.cc')) {
+      effectiveReferer = 'https://flixcloud.cc/';
+    } else if (url.includes('mysubsplay.com')) {
+      effectiveReferer = 'https://megaplay.buzz/';
     } else if (url.includes('broforgotsave.online') || url.includes('nexabloom.top') || url.includes('shiora.top') || url.includes('wintergrove.space') || url.includes('megaplay.buzz')) {
       effectiveReferer = 'https://megaplay.buzz/';
     } else if (url.includes('uwucdn.top') || url.includes('kwik.cx')) {
@@ -724,7 +733,7 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
     return new Response(rewritten, { status: upstreamResp.status, headers });
   }
 
-  const isExternalSubtitle = /\.(srt|vtt|ass|ssa)(?:$|\?)/i.test(url) || contentType.includes('subtitle');
+  const isExternalSubtitle = /\.(srt|vtt|ass|ssa)(?:$|[?#&])/i.test(url) || contentType.includes('subtitle');
   if (isExternalSubtitle) {
     const rawSubtitle = await upstreamResp.text();
     const normalizedSubtitle = normalizeSubtitleToVtt(rawSubtitle, url);
@@ -1162,6 +1171,39 @@ async function handleSubtitleSearch(request, env, params) {
   return jsonResponse({ provider, subtitles, hasSpanish: true });
 }
 
+const ANIDAP_HANDSHAKE_HOSTS = new Set(['aniembed.se', 'pp.animex.one']);
+
+async function handleAniDapFetch(urlStr) {
+  if (!urlStr) return jsonResponse({ error: 'Falta parametro url' }, 400);
+  let target;
+  try {
+    target = new URL(urlStr);
+  } catch {
+    return jsonResponse({ error: 'URL invalida' }, 400);
+  }
+  if (target.protocol !== 'https:' || !ANIDAP_HANDSHAKE_HOSTS.has(target.hostname.toLowerCase())) {
+    return jsonResponse({ error: 'Destino no permitido para handshake' }, 403);
+  }
+  const resp = await fetch(target.href, {
+    headers: {
+      ...BROWSER_HEADERS,
+      Accept: target.hostname === 'pp.animex.one' ? 'application/json,text/plain,*/*' : 'text/html,application/xhtml+xml,*/*',
+      Referer: 'https://aniembed.se/',
+    },
+    signal: AbortSignal.timeout(6000),
+    redirect: 'follow',
+  });
+  const body = await resp.text();
+  return new Response(body, {
+    status: resp.status,
+    headers: {
+      'Content-Type': resp.headers.get('content-type') || 'text/plain; charset=utf-8',
+      'Cache-Control': 'no-store',
+      ...corsHeaders(),
+    },
+  });
+}
+
 export default {
   async fetch(request, env) {
     if (request.method === 'OPTIONS') {
@@ -1238,6 +1280,14 @@ export default {
         return jsonResponse(playback);
       } catch (err) {
         return jsonResponse({ error: err.message }, 500);
+      }
+    }
+
+    if (path === '/api/anidap/fetch') {
+      try {
+        return await handleAniDapFetch(params.url);
+      } catch (err) {
+        return jsonResponse({ error: err.message }, 502);
       }
     }
 

@@ -1383,9 +1383,12 @@ html[data-motion="reduce"] *::after {
    Nochebuena KAZE — detalles propios del tema
    ────────────────────────────────────────────────────────────── */
 [data-theme="navidad"] .k-nav {
-  background: rgb(74 10 17 / 0.92);
-  border-bottom-color: rgb(232 176 75 / 0.3);
-  box-shadow: 0 1px 0 rgb(232 176 75 / 0.15), 0 18px 50px -28px rgb(0 0 0 / 0.8);
+  background: #3e070d;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-bottom-color: rgb(232 176 75 / 0.34);
+  box-shadow: 0 1px 0 rgb(232 176 75 / 0.16), 0 14px 36px -22px rgb(0 0 0 / 0.85);
+  transition: none;
 }
 [data-theme="navidad"] .k-nav-item[data-active="true"] { color: var(--k-accent); }
 [data-theme="navidad"] .k-rule {
@@ -1580,21 +1583,20 @@ html[data-motion="reduce"] *::after {
 }
 
 /* Botón principal del hero en Navidad: nieve arriba y acebo en la esquina. */
-.k-xmas-cta { position: relative; }
+.k-xmas-cta { position: relative; overflow: visible; }
 .k-xmas-cta::before {
   content: "";
   position: absolute;
-  left: 7px;
+  left: 10px;
   right: 20px;
-  top: -4px;
-  height: 10px;
-  border-radius: 999px;
+  top: -7px;
+  height: 14px;
   background:
-    radial-gradient(circle at 18% 60%, #fffdf6 0 4px, transparent 5px),
-    radial-gradient(circle at 48% 40%, #fffdf6 0 5px, transparent 6px),
-    radial-gradient(circle at 78% 62%, #fffdf6 0 4px, transparent 5px);
-  filter: blur(0.4px);
-  opacity: 0.95;
+    radial-gradient(ellipse 13px 4.5px at 20% 64%, #fffdf6 0 96%, transparent 100%),
+    radial-gradient(ellipse 18px 6px at 50% 56%, #fffdf6 0 96%, transparent 100%),
+    radial-gradient(ellipse 13px 4.5px at 80% 64%, #fffdf6 0 96%, transparent 100%),
+    linear-gradient(180deg, transparent 52%, #fffdf6 54%, #fffdf6 82%, transparent 98%);
+  filter: drop-shadow(0 1.5px 2px rgb(0 0 0 / 0.25));
   pointer-events: none;
 }
 .k-xmas-cta::after {

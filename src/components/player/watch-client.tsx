@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { LayoutGroup, motion } from "motion/react";
 import * as DM from "@radix-ui/react-dropdown-menu";
-import { Check, ChevronDown, Coffee, Info, Keyboard, MonitorPlay, Play, Popcorn, Server, Volume2 } from "lucide-react";
+import { Check, ChevronDown, Coffee, HardDrive, Info, Keyboard, MonitorPlay, Play, Popcorn, Radio, Server, Volume2 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { PlaybackGrant, ServerOption } from "@/lib/media/types";
 import { UseCustomSubtitleUploader } from "@/components/anime/request-anime";
@@ -384,17 +384,25 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                             setPlayerPrefs({ subtitleLang: null });
                           }}
                           className={cn(
-                            "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
+                            "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
                             preferredAudio === "latino"
-                              ? "bg-primary text-black shadow-sm"
+                              ? "[background:var(--k-btn-bg)] text-[var(--k-btn-fg)] shadow-sm"
                               : "text-muted hover:text-fg"
                           )}
                         >
-                          <span>🇲🇽</span>
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "rounded px-1 py-px font-mono text-[0.625rem] font-bold leading-none",
+                              preferredAudio === "latino" ? "bg-black/20 text-current" : "bg-surface text-muted border border-line/70"
+                            )}
+                          >
+                            ES
+                          </span>
                           <span className="sm:hidden">Español</span>
                           <span className="hidden sm:inline">Doblaje español</span>
                           {grant.isDubbedAvailable === false && (
-                            <span className="hidden sm:inline text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
+                            <span className="hidden sm:inline text-[0.625rem] font-mono px-1 rounded bg-black/20 opacity-90">
                               Sin doblaje
                             </span>
                           )}
@@ -408,15 +416,23 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                           disabled={grant.isEnglishDubAvailable === false}
                           title={grant.isEnglishDubAvailable === true ? "Doblaje inglés disponible" : grant.isEnglishDubAvailable === false ? "No hay una fuente inglesa verificada" : "Se comprobará al elegirlo"}
                           className={cn(
-                            "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
+                            "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
                             preferredAudio === "ingles"
-                              ? "bg-primary text-black shadow-sm"
+                              ? "[background:var(--k-btn-bg)] text-[var(--k-btn-fg)] shadow-sm"
                               : grant.isEnglishDubAvailable === false
-                                ? "cursor-not-allowed text-muted/55 opacity-60"
+                                ? "cursor-not-allowed text-muted/65 opacity-65"
                                 : "text-muted hover:text-fg"
                           )}
                         >
-                          <span>🇺🇸</span>
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "rounded px-1 py-px font-mono text-[0.625rem] font-bold leading-none",
+                              preferredAudio === "ingles" ? "bg-black/20 text-current" : "bg-surface text-muted border border-line/70"
+                            )}
+                          >
+                            EN
+                          </span>
                           <span className="sm:hidden">Inglés</span>
                           <span className="hidden sm:inline">Doblaje inglés</span>
                           {grant.isEnglishDubAvailable === false && (
@@ -434,13 +450,21 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                             setPlayerPrefs({ subtitleLang: "es" });
                           }}
                           className={cn(
-                            "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
+                            "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
                             preferredAudio === "sub"
-                              ? "bg-primary text-black shadow-sm"
+                              ? "[background:var(--k-btn-bg)] text-[var(--k-btn-fg)] shadow-sm"
                               : "text-muted hover:text-fg"
                           )}
                         >
-                          <span>🇯🇵</span>
+                          <span
+                            aria-hidden
+                            className={cn(
+                              "rounded px-1 py-px font-mono text-[0.625rem] font-bold leading-none",
+                              preferredAudio === "sub" ? "bg-black/20 text-current" : "bg-surface text-muted border border-line/70"
+                            )}
+                          >
+                            JP
+                          </span>
                           <span className="sm:hidden">Sub</span>
                           <span className="hidden sm:inline">Japonés sub</span>
                         </button>
@@ -455,32 +479,42 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         <Server className="size-3.5 text-primary" /> Servidor:
                       </span>
                       <div className="flex w-full sm:inline-flex sm:w-auto gap-1 rounded-xl bg-elevated p-1 border border-line">
-                        {serverOptions.map((option) => (
-                          <button
-                            key={option.id}
-                            type="button"
-                            title={option.verified === false ? `${option.description} · Resolución anunciada por el proveedor, sin verificar` : option.description}
-                            onClick={() => setPreferredServer(option.id)}
-                            className={cn(
-                              "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
-                              activeServerId === option.id
-                                ? "bg-primary text-black shadow-sm"
-                                : "text-muted hover:text-fg"
-                            )}
-                          >
-                            <span>{option.id === "clean" ? "💾" : "📺"}</span>
-                            <span>
-                              {option.name}
-                              {option.verified === false && <span className="opacity-60">†</span>}
-                            </span>
-                            <span className="text-[0.625rem] opacity-75 font-mono px-1 rounded bg-black/10">
-                              {option.badge}
-                            </span>
-                          </button>
-                        ))}
+                        {serverOptions.map((option) => {
+                          const isActive = activeServerId === option.id;
+                          return (
+                            <button
+                              key={option.id}
+                              type="button"
+                              title={option.verified === false ? `${option.description} · Resolución anunciada por el proveedor, sin verificar` : option.description}
+                              onClick={() => setPreferredServer(option.id)}
+                              className={cn(
+                                "flex flex-1 sm:flex-none items-center justify-center gap-1.5 px-2.5 sm:px-3 py-1.5 rounded-lg text-xs font-semibold transition-all whitespace-nowrap",
+                                isActive
+                                  ? "[background:var(--k-btn-bg)] text-[var(--k-btn-fg)] shadow-sm"
+                                  : "text-muted hover:text-fg"
+                              )}
+                            >
+                              {option.id === "clean"
+                                ? <HardDrive className="size-3.5 shrink-0 opacity-90" aria-hidden />
+                                : <Radio className="size-3.5 shrink-0 opacity-90" aria-hidden />}
+                              <span>
+                                {option.name}
+                                {option.verified === false && <span className="opacity-75">†</span>}
+                              </span>
+                              <span
+                                className={cn(
+                                  "text-[0.625rem] font-mono px-1.5 py-0.5 rounded leading-none",
+                                  isActive ? "bg-black/20 text-current" : "bg-surface/80 text-muted border border-line/50"
+                                )}
+                              >
+                                {option.badge}
+                              </span>
+                            </button>
+                          );
+                        })}
                       </div>
                       {serverOptions.some((option) => option.verified === false) && (
-                        <span className="text-[0.6875rem] text-muted/70">† resolución anunciada, sin verificar</span>
+                        <span className="text-[0.6875rem] text-muted">† resolución anunciada, sin verificar</span>
                       )}
                     </div>
 
@@ -518,7 +552,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         { value: "h264", label: "H.264 (compatible)" },
                       ]}
                     />
-                    <span className="text-muted/70">Si ves la imagen en verde o en negro con sonido, cambia a H.264.</span>
+                    <span className="text-muted">Si ves la imagen en verde o en negro con sonido, cambia a H.264.</span>
                   </div>
 
                   {(preferredAudio === "latino" || preferredAudio === "ingles") && grant.audioLanguage === "ja" && (
@@ -558,9 +592,13 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                 </div>
                 <p className="mt-5 text-xs text-muted">
                   {grant.series.license.attribution}{" "}
-                  <a className="underline" href={grant.series.license.url} target="_blank" rel="noreferrer">
-                    {grant.series.license.name}
-                  </a>
+                  {grant.series.license.url ? (
+                    <a className="underline" href={grant.series.license.url} target="_blank" rel="noreferrer">
+                      {grant.series.license.name}
+                    </a>
+                  ) : (
+                    <span>{grant.series.license.name}</span>
+                  )}
                 </p>
 
                 {/* Comentarios del episodio, compartidos (Supabase); en series demo siguen siendo locales */}
@@ -627,9 +665,11 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                               {formatDuration(ep.duration)}
                               {p?.completed ? " · Visto" : p ? ` · ${formatDuration(p.position)}` : ""}
                             </span>
-                            <span className="mt-1 block h-0.5 overflow-hidden rounded bg-line">
-                              <span className="block h-full bg-primary" style={{ width: `${p ? (p.completed ? 100 : (p.position / Math.max(1, p.duration)) * 100) : 0}%` }} />
-                            </span>
+                            {p && (p.completed || p.position > 0) && (
+                              <span className="mt-1 block h-0.5 overflow-hidden rounded bg-line">
+                                <span className="block h-full bg-primary" style={{ width: `${p.completed ? 100 : (p.position / Math.max(1, p.duration)) * 100}%` }} />
+                              </span>
+                            )}
                           </span>
                         </Link>
                       </li>

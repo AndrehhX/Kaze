@@ -74,6 +74,13 @@ export function toClientProxyUrl(targetUrl: string, referer = '', origin = ''): 
   return `${basePath}?${p.toString()}`;
 }
 
+/** Endpoint ligero en el Worker para handshakes HTML/JSON bloqueados por IP de datacenter. */
+export function toWorkerHandshakeUrl(targetUrl: string): string {
+  const base = proxyBaseFor(targetUrl);
+  const workerOrigin = new URL(base).origin;
+  return `${workerOrigin}/api/anidap/fetch?url=${encodeURIComponent(targetUrl)}`;
+}
+
 /**
  * Devuelve la URL directa si pertenece al proveedor esperado; si no, null.
  * Acepta tanto la URL directa como la URL envuelta por el proxy (`?url=`).

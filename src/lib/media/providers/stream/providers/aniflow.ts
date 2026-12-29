@@ -1,3 +1,5 @@
+import { isProviderAvailable, recordProviderOutcome } from '../../../circuit-breaker';
+import { isAuthorizedCdnUrl } from '../../../stream-policy';
 import { providerSubtitleLang } from '../../../subtitle-languages';
 import { USER_AGENT, toClientProxyUrl } from '../http';
 import type { ResolvedStream } from '../types';
@@ -27,6 +29,9 @@ type AniFlowSubtitle = {
   label?: string;
   url?: string;
   subtitleUrl?: string;
+  direct_url?: string;
+  directUrl?: string;
+  referer?: string;
   default?: boolean;
   isDefault?: boolean;
 };
@@ -71,6 +76,7 @@ async function fetchText(
   url: string,
   timeout = ANIFLOW_TIMEOUT_MS,
   accept = 'application/json,application/vnd.apple.mpegurl,text/plain,*/*',
+  onTransientFailure?: () => void,
 ): Promise<string | null> {
   if (timeout <= 0) return null;
   try {
@@ -81,9 +87,13 @@ async function fetchText(
       },
       signal: AbortSignal.timeout(Math.max(1, timeout)),
     });
-    if (!res.ok) return null;
+    if (!res.ok) {
+      if (res.status === 403 || res.status === 429 || res.status >= 500) onTransientFailure?.();
+      return null;
+    }
     return await res.text();
   } catch {
+    onTransientFailure?.();
     return null;
   }
 }
@@ -130,30 +140,79 @@ async function inspectMaster(url: string, deadline: number): Promise<{ height: n
   return { height, codecs, duration: Math.round(duration) };
 }
 
+function inferSubtitleReferer(url: string): string {
+  try {
+    const host = new URL(url).hostname.toLowerCase();
+    if (host.endsWith('lostdreamland.cc') || host.endsWith('fernbucket.cc') || host.endsWith('flixcloud.cc')) {
+      return 'https://flixcloud.cc/';
+    }
+    if (host.endsWith('mysubsplay.com')) {
+      return 'https://megaplay.buzz/';
+    }
+  } catch {}
+  return `${ANIFLOW_BASE}/`;
+}
+
+function resolveSubtitleTarget(sub: AniFlowSubtitle): { url: string; referer: string } | null {
+  const rawDirect = String(sub.direct_url || sub.directUrl || '').trim();
+  const rawProxy = String(sub.subtitleUrl || sub.url || '').trim();
+  let innerUrl = '';
+  let innerReferer = String(sub.referer || '').trim();
+
+  if (rawProxy) {
+    try {
+      const parsedProxy = new URL(rawProxy, ANIFLOW_BASE);
+      if (parsedProxy.pathname === '/api/proxy/subtitles') {
+        innerUrl = parsedProxy.searchParams.get('url')?.trim() ?? '';
+        if (!innerReferer) innerReferer = parsedProxy.searchParams.get('referer')?.trim() ?? '';
+      }
+    } catch {}
+  }
+
+  // Preferir el CDN directo autorizado cuando AniFlow envuelve el subtítulo en /api/proxy/subtitles
+  // (ese proxy suyo devuelve 502 para hosts .ass/.srt como lostdreamland.cc y fernbucket.cc).
+  for (const candidate of [rawDirect, innerUrl]) {
+    if (!candidate) continue;
+    try {
+      const directHref = new URL(candidate, ANIFLOW_BASE).href;
+      if (isAuthorizedCdnUrl(directHref)) {
+        return {
+          url: directHref,
+          referer: innerReferer || inferSubtitleReferer(directHref),
+        };
+      }
+    } catch {}
+  }
+
+  if (!rawProxy) return null;
+  try {
+    return {
+      url: new URL(rawProxy, ANIFLOW_BASE).href,
+      referer: innerReferer || `${ANIFLOW_BASE}/`,
+    };
+  } catch {
+    return null;
+  }
+}
+
 /** Pistas WebVTT del proveedor, sin miniaturas, deduplicadas y con el español primero. */
 function subtitleTracks(play: AniFlowPlay): ResolvedStream['asset']['subtitles'] {
   const tracks: ResolvedStream['asset']['subtitles'] = [];
   const seen = new Set<string>();
   for (const sub of play.subtitles ?? []) {
-    const raw = sub.subtitleUrl || sub.url;
-    if (!raw) continue;
-    let url: string;
-    try {
-      url = new URL(raw, ANIFLOW_BASE).href;
-    } catch {
-      continue;
-    }
+    const resolved = resolveSubtitleTarget(sub);
+    if (!resolved) continue;
     // Buzz lista las miniaturas del timeline como si fueran "English": no son subtítulos.
-    if (/thumb|sprite|preview|image/i.test(url)) continue;
+    if (/thumb|sprite|preview|image/i.test(resolved.url)) continue;
     const label = sub.label || sub.language || 'Subtítulos';
     const lang = providerSubtitleLang(`${sub.language ?? ''} ${label}`);
-    const key = `${lang}:${url}`;
+    const key = `${lang}:${resolved.url}`;
     if (seen.has(key)) continue;
     seen.add(key);
     tracks.push({
       label,
       lang,
-      src: toClientProxyUrl(url, `${ANIFLOW_BASE}/`),
+      src: toClientProxyUrl(resolved.url, resolved.referer),
       default: Boolean(sub.isDefault ?? sub.default),
     });
   }
@@ -280,12 +339,14 @@ async function resolveServer(
   isEnglish: boolean,
   codecPreference: 'av1' | 'h264' | undefined,
   deadline: number,
+  onTransientFailure: () => void,
 ): Promise<ResolvedStream | null> {
   const id = `aniflow-hls-${server}-${episode}-${isEnglish ? 'en' : 'sub'}`;
   const text = await fetchText(
     `${ANIFLOW_BASE}/api/anime/play?anilistId=${anilistId}&episode=${episode}&audio=${audio}&server=${server}`,
     remainingBudget(deadline),
     'application/json',
+    onTransientFailure,
   );
   if (!text) return null;
   let play: AniFlowPlay;
@@ -334,14 +395,31 @@ export async function resolveFromAniFlow(
   if (!aniflowEnabled() || !anilistId || !Number.isFinite(episode)) return null;
   // AniFlow solo sirve audio japonés o inglés: el doblaje español sigue en otros proveedores.
   if (preferredAudio === 'latino' || preferredAudio === 'castellano') return null;
+  if (!isProviderAvailable('aniflow')) return null;
+
   const isEnglish = preferredAudio === 'ingles';
   const audio = isEnglish ? 'en' : 'jp';
   const deadline = Date.now() + ANIFLOW_TOTAL_BUDGET_MS;
+  let hadFailure = false;
+  const markFailure = () => {
+    hadFailure = true;
+  };
 
   // Los dos servidores se piden a la vez y gana el primero que entregue un
   // manifiesto válido: si Katana tarda o su upstream da 502, Buzz no espera.
   const tasks = ANIFLOW_SERVERS
     .filter((server) => !excludeAssetIds.includes(`aniflow-hls-${server}-${episode}-${isEnglish ? 'en' : 'sub'}`))
-    .map((server) => resolveServer(server, anilistId, episode, audio, isEnglish, codecPreference, deadline).catch(() => null));
-  return firstHit(tasks);
+    .map((server) =>
+      resolveServer(server, anilistId, episode, audio, isEnglish, codecPreference, deadline, markFailure).catch(() => {
+        hadFailure = true;
+        return null;
+      }),
+    );
+  const hit = await firstHit(tasks);
+  if (hit) {
+    recordProviderOutcome('aniflow', 'found');
+  } else {
+    recordProviderOutcome('aniflow', hadFailure ? 'failed' : 'empty');
+  }
+  return hit;
 }

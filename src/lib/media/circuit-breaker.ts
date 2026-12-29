@@ -5,6 +5,7 @@
 
 const FAIL_THRESHOLD = 3;
 const COOLDOWN_MS = 5 * 60 * 1000;
+const HALF_OPEN_PROBE_MS = 15 * 1000;
 
 export type ProviderOutcome = 'found' | 'empty' | 'failed';
 
@@ -73,7 +74,8 @@ export function isProviderAvailable(providerId: string): boolean {
     return false;
   }
 
-  s.circuitOpenUntil = Date.now() + COOLDOWN_MS;
+  // Half-open breve: deja pasar una sonda sin abrir una estampida concurrente.
+  s.circuitOpenUntil = Date.now() + HALF_OPEN_PROBE_MS;
   return true;
 }
 

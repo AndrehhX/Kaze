@@ -36,7 +36,7 @@ export function SiteHeader() {
       scrolled ? "k-nav" : "border-b border-transparent bg-gradient-to-b from-bg/85 via-bg/40 to-transparent",
       path === "/discover" && "max-lg:border-line max-lg:bg-surface max-lg:bg-none max-lg:backdrop-filter-none",
     )}>
-      {theme === "navidad" && (
+      {theme === "navidad" && !scrolled && !path.startsWith("/watch") && (
         <>
           <PineCorner className="absolute -left-3 -top-3 z-[2] hidden w-20 opacity-95 md:block lg:w-24" />
           <PineCorner className="absolute -right-3 -top-3 z-[2] hidden w-20 -scale-x-100 opacity-95 md:block lg:w-24" />

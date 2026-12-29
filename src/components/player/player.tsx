@@ -687,15 +687,18 @@ export function Player({
       setCues(Array.from(track.cues).map((c) => ({ start: c.startTime, end: c.endTime, text: cueText((c as VTTCue).text ?? "") })));
     };
     read();
+    const trackEl = sel?.source === "sidecar" ? subTrackEls.current[sel.id] : null;
     const onAdd = () => {
       track = resolve();
       read();
     };
     video.textTracks.addEventListener("addtrack", onAdd);
+    trackEl?.addEventListener("load", read);
     const poll = setInterval(read, 2000); // segmented subtitle playlists append cues over time
     track?.addEventListener("cuechange", read);
     return () => {
       video.textTracks.removeEventListener("addtrack", onAdd);
+      trackEl?.removeEventListener("load", read);
       track?.removeEventListener("cuechange", read);
       clearInterval(poll);
     };
@@ -1080,17 +1083,23 @@ export function Player({
                 {buffered.map(([a, b], i) => (
                   <div key={i} className="absolute inset-y-0 rounded-full bg-white/30" style={{ left: `${(a / duration) * 100}%`, width: `${((b - a) / duration) * 100}%` }} />
                 ))}
-                {(asset.markers || []).map((m) => (
-                  <div
-                    key={`${m.kind}-${m.start}`}
-                    className={cn(
-                      "absolute inset-y-0 z-[2] rounded-full",
-                      m.kind === "intro" ? "bg-amber-400/80" : m.kind === "outro" ? "bg-sky-400/80" : "bg-purple-400/80"
-                    )}
-                    style={{ left: `${(m.start / duration) * 100}%`, width: `${((m.end - m.start) / duration) * 100}%` }}
-                    title={m.kind === "intro" ? "Intro (AniSkip)" : m.kind === "outro" ? "Ending (AniSkip)" : "Resumen (AniSkip)"}
-                  />
-                ))}
+                {(asset.markers || []).map((m) => {
+                  const leftPct = duration > 0 ? Math.max(0, Math.min(100, (m.start / duration) * 100)) : 0;
+                  const rightPct = duration > 0 ? Math.max(leftPct, Math.min(100, (m.end / duration) * 100)) : 0;
+                  const widthPct = Math.max(0, rightPct - leftPct);
+                  if (widthPct <= 0) return null;
+                  return (
+                    <div
+                      key={`${m.kind}-${m.start}`}
+                      className={cn(
+                        "absolute inset-y-0 z-[2] rounded-full",
+                        m.kind === "intro" ? "bg-amber-400/80" : m.kind === "outro" ? "bg-sky-400/80" : "bg-purple-400/80"
+                      )}
+                      style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                      title={m.kind === "intro" ? "Intro (AniSkip)" : m.kind === "outro" ? "Ending (AniSkip)" : "Resumen (AniSkip)"}
+                    />
+                  );
+                })}
                 <div className="absolute inset-y-0 left-0 rounded-full bg-gradient-to-r from-primary to-accent" style={{ width: `${pct}%` }} />
                 <div className="absolute top-1/2 size-3.5 -translate-x-1/2 -translate-y-1/2 scale-0 rounded-full bg-white shadow transition-transform group-hover/seek:scale-100" style={{ left: `${pct}%` }} />
               </div>
@@ -1192,7 +1201,7 @@ export function Player({
               animate={{ opacity: 1, y: 0, scale: 1 }}
               exit={{ opacity: 0, y: 8 }}
               transition={{ duration: reduced ? 0 : 0.16 }}
-              className="absolute bottom-16 right-3 z-[30] max-h-[70%] w-64 overflow-y-auto rounded-[min(var(--k-radius-panel),16px)] bg-black/90 p-1.5 text-sm text-white shadow-2xl backdrop-blur sm:right-5"
+              className="absolute bottom-16 right-3 z-[30] max-h-[min(82%,28rem)] w-[19rem] max-w-[calc(100%-1.5rem)] overflow-y-auto rounded-[min(var(--k-radius-panel),16px)] bg-black/92 p-1.5 pb-2 text-sm text-white shadow-2xl backdrop-blur sm:right-5"
               onKeyDown={(e) => e.key === "Escape" && (e.stopPropagation(), setMenu(null))}
             >
               {menu === "root" && (
@@ -1406,9 +1415,11 @@ export function Player({
                         <span className="w-6 text-center font-mono text-white/60">{ep.number}</span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate">{ep.title}</span>
-                          <span className="block h-0.5 w-full overflow-hidden rounded bg-white/15">
-                            <span className="block h-full bg-primary" style={{ width: `${p ? (p.completed ? 100 : (p.position / p.duration) * 100) : 0}%` }} />
-                          </span>
+                          {p && (p.completed || p.position > 0) && (
+                            <span className="block h-0.5 w-full overflow-hidden rounded bg-white/15">
+                              <span className="block h-full bg-primary" style={{ width: `${p.completed ? 100 : (p.position / p.duration) * 100}%` }} />
+                            </span>
+                          )}
                         </span>
                         <span className="text-xs text-white/50">{formatDuration(ep.duration)}</span>
                       </button>
@@ -1442,11 +1453,16 @@ function CtrlButton({ label, onClick, children, pressed, disabled, className }: 
 
 function MenuRow({ icon, label, value, onClick, disabled }: { icon: ReactNode; label: string; value: string; onClick: () => void; disabled?: boolean }) {
   return (
-    <button role="menuitem" disabled={disabled} onClick={onClick} className="flex min-h-10 w-full items-center gap-3 rounded-md px-3 text-left hover:bg-white/10 disabled:opacity-40">
-      {icon}
-      <span className="flex-1">{label}</span>
-      <span className="text-xs text-white/60">{value}</span>
-      <ChevronRight className="size-4 text-white/50" aria-hidden />
+    <button
+      role="menuitem"
+      disabled={disabled}
+      onClick={onClick}
+      className="flex min-h-10 w-full items-center gap-2 rounded-md px-2.5 text-left text-white hover:bg-white/10 disabled:cursor-not-allowed disabled:text-white/50"
+    >
+      <span className="shrink-0">{icon}</span>
+      <span className="min-w-0 flex-1 truncate whitespace-nowrap">{label}</span>
+      <span className="max-w-[104px] shrink-0 truncate text-xs text-white/65">{value}</span>
+      <ChevronRight className="size-4 shrink-0 text-white/50" aria-hidden />
     </button>
   );
 }

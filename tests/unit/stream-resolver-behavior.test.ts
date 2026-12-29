@@ -1,4 +1,5 @@
 import { describe, expect, it, vi, afterEach } from 'vitest';
+import { resetProviderStats } from '@/lib/media/circuit-breaker';
 
 vi.mock('next/cache', () => ({
   cacheLife: vi.fn(),
@@ -9,6 +10,7 @@ const originalFetch = globalThis.fetch;
 
 afterEach(() => {
   vi.restoreAllMocks();
+  resetProviderStats();
   globalThis.fetch = originalFetch;
 });
 

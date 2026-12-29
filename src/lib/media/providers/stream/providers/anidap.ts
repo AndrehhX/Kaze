@@ -1,5 +1,6 @@
+import { isProviderAvailable, recordProviderOutcome } from '../../../circuit-breaker';
 import { providerSubtitleLang } from '../../../subtitle-languages';
-import { USER_AGENT, toClientProxyUrl } from '../http';
+import { USER_AGENT, toClientProxyUrl, toWorkerHandshakeUrl } from '../http';
 import type { ResolvedStream } from '../types';
 
 /**
@@ -62,25 +63,60 @@ function timeoutFor(deadline: number): number | null {
   return Math.max(1, Math.min(ANIDAP_TIMEOUT_MS, left));
 }
 
-async function fetchText(
+async function fetchDirectText(
   url: string,
   deadline: number,
   headers: Record<string, string> = {},
   accept = '*/*',
-): Promise<string | null> {
+): Promise<{ text: string | null; retryViaWorker: boolean }> {
   const timeout = timeoutFor(deadline);
-  if (timeout === null) return null;
+  if (timeout === null) return { text: null, retryViaWorker: false };
   try {
     const res = await fetch(url, {
       headers: { 'User-Agent': USER_AGENT, Accept: accept, ...headers },
       signal: AbortSignal.timeout(timeout),
       redirect: 'follow',
     });
-    if (!res.ok) return null;
-    return await res.text();
+    if (res.ok) return { text: await res.text(), retryViaWorker: false };
+    // Si una IP de datacenter recibe 403/429/5xx, el Worker de Cloudflare suele pasar limpio.
+    return { text: null, retryViaWorker: res.status === 403 || res.status === 429 || res.status >= 500 };
   } catch {
-    return null;
+    return { text: null, retryViaWorker: true };
   }
+}
+
+async function fetchText(
+  url: string,
+  deadline: number,
+  headers: Record<string, string> = {},
+  accept = '*/*',
+  fallbackMode: 'handshake' | 'cdn' | 'none' = 'none',
+  onTransientFailure?: () => void,
+): Promise<string | null> {
+  const direct = await fetchDirectText(url, deadline, headers, accept);
+  if (direct.text !== null) return direct.text;
+  if (!direct.retryViaWorker) return null;
+
+  if (fallbackMode !== 'none') {
+    const timeout = timeoutFor(deadline);
+    if (timeout !== null) {
+      const proxyUrl =
+        fallbackMode === 'handshake'
+          ? toWorkerHandshakeUrl(url)
+          : toClientProxyUrl(url, `${ANIDAP_ORIGIN}/`, ANIDAP_ORIGIN);
+      try {
+        const res = await fetch(proxyUrl, {
+          headers: { 'User-Agent': USER_AGENT, Accept: accept },
+          signal: AbortSignal.timeout(timeout),
+        });
+        if (res.ok) return await res.text();
+      } catch {
+        // registrado abajo
+      }
+    }
+  }
+  onTransientFailure?.();
+  return null;
 }
 
 /** Extrae slug y proveedores del payload SvelteKit (claves sin comillas) del embed. */
@@ -188,8 +224,12 @@ function sumExtinf(text: string): number {
 type MasterInspection = { height: number; codecs: string; duration: number };
 
 /** Resolución, códecs y duración reales leídos del manifiesto HLS. */
-async function inspectMaster(masterUrl: string, deadline: number): Promise<MasterInspection | null> {
-  const text = await fetchText(masterUrl, deadline, CDN_HEADERS, 'application/vnd.apple.mpegurl,text/plain,*/*');
+async function inspectMaster(
+  masterUrl: string,
+  deadline: number,
+  onTransientFailure?: () => void,
+): Promise<MasterInspection | null> {
+  const text = await fetchText(masterUrl, deadline, CDN_HEADERS, 'application/vnd.apple.mpegurl,text/plain,*/*', 'cdn', onTransientFailure);
   if (!text || !text.trimStart().startsWith('#EXTM3U')) return null;
 
   let variantUrl: string | null = null;
@@ -226,7 +266,7 @@ async function inspectMaster(masterUrl: string, deadline: number): Promise<Maste
 
   let duration = variantUrl ? 0 : sumExtinf(text);
   if (variantUrl) {
-    const variant = await fetchText(variantUrl, deadline, CDN_HEADERS, 'application/vnd.apple.mpegurl,text/plain,*/*');
+    const variant = await fetchText(variantUrl, deadline, CDN_HEADERS, 'application/vnd.apple.mpegurl,text/plain,*/*', 'cdn', onTransientFailure);
     if (variant) duration = sumExtinf(variant);
   }
 
@@ -245,10 +285,11 @@ async function resolveProvider(
   codecPreference: 'av1' | 'h264' | undefined,
   assetId: string,
   deadline: number,
+  onTransientFailure?: () => void,
 ): Promise<ResolvedStream | null> {
   const type = isEnglish ? 'dub' : 'sub';
   const apiUrl = `${ANIDAP_API_BASE}/rest/api/sources?id=${encodeURIComponent(slug)}&epNum=${episode}&type=${type}&providerId=${encodeURIComponent(providerId)}`;
-  const body = await fetchText(apiUrl, deadline, {}, 'application/json');
+  const body = await fetchText(apiUrl, deadline, {}, 'application/json', 'handshake', onTransientFailure);
   if (!body) return null;
   let response: AniDapResponse;
   try {
@@ -270,7 +311,7 @@ async function resolveProvider(
   }
   if (!masterUrl) return null;
 
-  const master = await inspectMaster(masterUrl, deadline);
+  const master = await inspectMaster(masterUrl, deadline, onTransientFailure);
   if (!master) return null;
   if (codecPreference === 'h264' && /av01/i.test(master.codecs) && !/avc1/i.test(master.codecs)) return null;
 
@@ -302,19 +343,32 @@ export async function resolveFromAniDap(
   if (!anidapEnabled() || !anilistId || !Number.isFinite(episode) || episode < 1) return null;
   // AniDap solo tiene sub japonés y doblaje inglés: el doblaje español no se toca.
   if (preferredAudio !== 'sub' && preferredAudio !== 'ingles') return null;
+  if (!isProviderAvailable('anidap')) return null;
 
   const deadline = Date.now() + ANIDAP_TOTAL_BUDGET_MS;
   const isEnglish = preferredAudio === 'ingles';
   const lang = isEnglish ? 'dub' : 'sub';
+  let hadFailure = false;
+  const markFailure = () => {
+    hadFailure = true;
+  };
   const embedHtml = await fetchText(
     `${ANIDAP_ORIGIN}/e/${anilistId}/${episode}?lang=${lang}`,
     deadline,
     {},
     'text/html,application/xhtml+xml',
+    'handshake',
+    markFailure,
   );
-  if (!embedHtml) return null;
+  if (!embedHtml) {
+    recordProviderOutcome('anidap', hadFailure ? 'failed' : 'empty');
+    return null;
+  }
   const embed = parseAniDapEmbed(embedHtml);
-  if (!embed) return null;
+  if (!embed) {
+    recordProviderOutcome('anidap', 'empty');
+    return null;
+  }
 
   const listed = new Set((lang === 'dub' ? embed.dubProviders : embed.subProviders).map((id) => id.toLowerCase()));
   const providers = ANIDAP_PROVIDERS.filter((id) => listed.has(id));
@@ -330,8 +384,16 @@ export async function resolveFromAniDap(
       codecPreference,
       assetId,
       deadline,
-    ).catch(() => null);
-    if (resolved) return resolved;
+      markFailure,
+    ).catch(() => {
+      hadFailure = true;
+      return null;
+    });
+    if (resolved) {
+      recordProviderOutcome('anidap', 'found');
+      return resolved;
+    }
   }
+  recordProviderOutcome('anidap', hadFailure ? 'failed' : 'empty');
   return null;
 }

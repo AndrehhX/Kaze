@@ -78,6 +78,7 @@ export function WinterCalendar() {
         {DOORS.map((door) => {
           const open = isOpen(door.day);
           const isToday = door.day === todayDay;
+          const isLast = door.day === 31;
           return (
             <Link
               key={door.day}
@@ -89,29 +90,30 @@ export function WinterCalendar() {
               title={open ? door.title : `Se abre el ${door.day} de diciembre`}
               className={cn(
                 "group relative flex aspect-[4/5] flex-col justify-between overflow-hidden rounded-[var(--k-radius-card)] border p-3 transition-all",
+                isLast && "lg:col-span-2 lg:aspect-auto",
                 open
-                  ? "border-accent/30 bg-[linear-gradient(160deg,rgb(232_93_117/0.16),rgb(47_158_110/0.12)_55%,rgb(242_193_78/0.14))] hover:-translate-y-0.5 hover:shadow-[var(--k-hover-glow)]"
-                  : "cursor-not-allowed border-line/60 bg-surface/50 opacity-55",
+                  ? "border-accent/35 bg-[linear-gradient(160deg,rgb(232_93_117/0.16),rgb(47_158_110/0.12)_55%,rgb(242_193_78/0.14))] hover:-translate-y-0.5 hover:shadow-[var(--k-hover-glow)]"
+                  : "cursor-not-allowed border-line bg-surface/80 opacity-85",
                 isToday && open && "ring-2 ring-accent/70 ring-offset-2 ring-offset-bg",
               )}
             >
               <span className="flex items-start justify-between">
-                <span className={cn("font-display text-2xl leading-none", open ? "text-fg" : "text-muted")}>
+                <span className={cn("font-display text-2xl leading-none", open ? "text-fg" : "text-fg/80")}>
                   {door.day}
                 </span>
                 {door.special ? (
-                  <Gift className={cn("size-4", open ? "text-accent" : "text-muted")} aria-hidden />
+                  <Gift className={cn("size-4", open ? "text-accent" : "text-fg/70")} aria-hidden />
                 ) : open ? (
                   <Star className="size-4 text-accent" aria-hidden />
                 ) : (
-                  <Snowflake className="size-4 text-muted" aria-hidden />
+                  <Snowflake className="size-4 text-fg/70" aria-hidden />
                 )}
               </span>
               <span className="min-w-0">
-                <span className={cn("block truncate text-xs font-semibold", open ? "text-fg" : "text-muted")}>
+                <span className={cn("block truncate text-xs font-semibold", open ? "text-fg" : "text-fg/85")}>
                   {open ? door.title : "Cerrada"}
                 </span>
-                <span className="mt-0.5 block text-[0.65rem] text-muted">
+                <span className={cn("mt-0.5 block text-[0.65rem]", open ? "text-muted" : "text-fg/70")}>
                   {isToday && open ? "Hoy" : open ? "Abrir" : `Se abre el ${door.day}`}
                 </span>
               </span>

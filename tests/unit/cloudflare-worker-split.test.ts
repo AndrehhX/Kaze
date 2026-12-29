@@ -223,4 +223,27 @@ describe('reparto HLS entre Worker y VPS', () => {
     expect(subResponse.headers.get('content-type')).toContain('text/vtt');
     expect(await subResponse.text()).toContain('WEBVTT');
   });
+
+  it('sirve subtítulos .ass de lostdreamland.cc con Referer de flixcloud y los convierte a WebVTT', async () => {
+    const assUrl = 'https://lostdreamland.cc/subtitles/ep22/ep22_spa_10.ass';
+    const assBody = '[Script Info]\nScriptType: v4.00+\n[Events]\nDialogue: 0,0:00:00.79,0:00:06.12,Gen_Main,yuuki,0,0,0,,{\\i1}Hola\\NSlime';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(assBody, {
+        status: 200,
+        headers: { 'content-type': 'application/octet-stream' },
+      }),
+    );
+
+    const response = await worker.fetch(
+      new Request(`https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=${encodeURIComponent(assUrl)}`),
+      {},
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toContain('text/vtt');
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('referer')).toBe('https://flixcloud.cc/');
+    const vtt = await response.text();
+    expect(vtt).toContain('WEBVTT');
+    expect(vtt).toContain('00:00:00.790 --> 00:00:06.120');
+    expect(vtt).toContain('Hola\nSlime');
+  });
 });
