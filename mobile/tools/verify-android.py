@@ -64,6 +64,8 @@ def find(labels, timeout=22, required=True):
                 return el
         time.sleep(0.35)
     if required:
+        seen = sorted({el.get("text") or el.get("content-desc") for el in ui_nodes() if el.get("text") or el.get("content-desc")})
+        print(f"Textos visibles al fallar: {seen[:40]}")
         raise AssertionError(f"No se encontró en pantalla: {', '.join(labels)}")
     return None
 
@@ -292,6 +294,8 @@ def verify():
 
 
 if __name__ == "__main__":
+    logcat_file = open(EVIDENCE / "logcat.txt", "wb")
+    logcat = subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=logcat_file, stderr=subprocess.STDOUT)
     try:
         if VERIFY_UPDATE_CODE:
             verify_update()
@@ -300,7 +304,20 @@ if __name__ == "__main__":
         else:
             verify()
     except (AssertionError, subprocess.SubprocessError, ET.ParseError):
-        screenshot("error")
-        adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True)
-        adb("pull", "/sdcard/kaze-window.xml", str(EVIDENCE / "error.xml"))
+        for step in (
+            lambda: screenshot("error"),
+            lambda: adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True),
+            lambda: adb("pull", "/sdcard/kaze-window.xml", str(EVIDENCE / "error.xml")),
+        ):
+            try:
+                step()
+            except subprocess.SubprocessError as e:
+                print(f"Diagnóstico fallido: {e}")
+        try:
+            print(subprocess.run(["adb", "devices", "-l"], capture_output=True, text=True, timeout=15).stdout)
+        except subprocess.SubprocessError:
+            pass
         raise
+    finally:
+        logcat.terminate()
+        logcat_file.close()
