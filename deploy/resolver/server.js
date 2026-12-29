@@ -35,7 +35,7 @@ async function handleStreamResolution(opts) {
   const malId = opts.malId ? Number(opts.malId) : null;
   const format = opts.format || '';
 
-  const cacheKey = `stream:${anilistId}:${episodeNumber}:${preferredAudio}:${preferredServer}:${codecPreference}`;
+  const cacheKey = `stream:${anilistId}:${episodeNumber}:${preferredAudio}:${preferredServer}:${codecPreference}:${format}`;
 
   // 1. Check Redis RAM Cache
   try {

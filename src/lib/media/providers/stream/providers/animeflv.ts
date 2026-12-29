@@ -8,6 +8,8 @@ import type { ResolvedStream } from '../types';
 /**
  * Proveedor 4: AnimeFLV (Sub Español HD).
  */
+/** Tope total: un episodio inexistente no puede encadenar 4 sondas de 5 s (20 s). */
+const ANIMEFLV_TOTAL_BUDGET_MS = 5000;
 export async function resolveFromAnimeFLV(
   animeTitle: string,
   episode: number,
@@ -19,8 +21,11 @@ export async function resolveFromAnimeFLV(
   if (!isProviderAvailable('animeflv')) return null;
 
   const slugsToTry = generateProviderSlugs(malId ?? null, animeTitle, romajiTitle, format);
+  const deadline = Date.now() + ANIMEFLV_TOTAL_BUDGET_MS;
 
   for (const slug of slugsToTry) {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) break;
     const sourceEpisode = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, slug);
     if (sourceEpisode == null) continue;
     const epUrl = `https://www3.animeflv.net/ver/${slug}-${sourceEpisode}`;
@@ -28,7 +33,7 @@ export async function resolveFromAnimeFLV(
     try {
       const res = await fetch(epUrl, {
         headers: { 'User-Agent': USER_AGENT, Referer: 'https://www3.animeflv.net/' },
-        signal: AbortSignal.timeout(5000),
+        signal: AbortSignal.timeout(Math.min(5000, remaining)),
       });
       if (!res.ok) continue;
 

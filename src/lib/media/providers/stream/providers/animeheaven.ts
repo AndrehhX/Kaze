@@ -19,6 +19,11 @@ import type { ResolvedStream } from '../types';
 
 const BASE = 'https://animeheaven.me';
 const TIMEOUT_MS = 4500;
+
+/** Desactivado por defecto: sus URLs están ligadas a la IP del gate y vía proxy devuelven clip de aviso. */
+export function animeheavenEnabled(): boolean {
+  return process.env.KAZE_ANIMEHEAVEN_ENABLED === '1';
+}
 const searchCache = new BoundedTtlCache<string, HeavenResult[]>(200, SLUG_CACHE_TTL_MS);
 const idCache = new BoundedTtlCache<string, string>(300, SLUG_CACHE_TTL_MS);
 const episodeCache = new BoundedTtlCache<string, HeavenEpisode[]>(200, SLUG_CACHE_TTL_MS);
@@ -166,6 +171,7 @@ export async function resolveFromAnimeHeaven(
   format?: string | null,
   sourceEpisodeOffset = 0,
 ): Promise<ResolvedStream | null> {
+  if (!animeheavenEnabled()) return null;
   const animeId = await findAnimeId(animeTitle, romajiTitle, format);
   if (!animeId) return null;
   const episodes = await fetchEpisodes(animeId);

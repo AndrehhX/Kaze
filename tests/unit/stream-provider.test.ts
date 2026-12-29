@@ -615,3 +615,200 @@ describe('entrega directa opt-in por proveedor', () => {
     expect(getClientMediaUrl({ provider: 'mp4upload', targetUrl: 'https://attacker.example/v.mp4' }, 'mp4upload')).toContain('/api/stream/proxy');
   });
 });
+
+describe('reglas de audio, prioridad MP4/HLS y AnimeHeaven', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+  });
+
+  it('AnimeAV1 devuelve null si se pide castellano (no mezcla latino) y AnimeHeaven está apagado por defecto', async () => {
+    const spy = vi.spyOn(globalThis, 'fetch');
+    const { resolveFromAnimeAV1 } = await import('@/lib/media/providers/stream/providers/animeav1');
+    const { resolveFromAnimeHeaven } = await import('@/lib/media/providers/stream/providers/animeheaven');
+    const { resolveFromAnikoto } = await import('@/lib/media/providers/stream/providers/anikoto');
+
+    expect(await resolveFromAnimeAV1('Chainsaw Man', 1, 'castellano')).toBeNull();
+    expect(await resolveFromAnimeHeaven('Code Geass', 1)).toBeNull();
+    expect(await resolveFromAnikoto('Chainsaw Man', 1, 'latino')).toBeNull();
+    expect(await resolveFromAnikoto('Chainsaw Man', 1, 'castellano')).toBeNull();
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('providerSubtitleLang clasifica árabe, alemán e italiano correctamente (no como inglés)', async () => {
+    const { providerSubtitleLang } = await import('@/lib/media/subtitle-languages');
+    expect(providerSubtitleLang('Spanish (- Espanol)')).toBe('es');
+    expect(providerSubtitleLang('Arabic')).toBe('ar');
+    expect(providerSubtitleLang('German')).toBe('de');
+    expect(providerSubtitleLang('Italian')).toBe('it');
+    expect(providerSubtitleLang('Portuguese')).toBe('pt');
+  });
+
+  it('createPlaybackGrant arranca en HLS para sub/ingles y en MP4 Directo para latino, manteniendo ambas opciones', async () => {
+    vi.spyOn(animeStreamingProvider, 'getSeries').mockResolvedValue({
+      id: '999996',
+      title: 'Test Priority',
+      titleRomaji: 'Test Priority',
+      titleJp: 'テスト',
+      description: 'desc',
+      banner: null,
+      cover: null,
+      color: '#a597ff',
+      provider: 'anime-streaming',
+      license: { name: 'Test', url: '', attribution: '' },
+      anilistId: 999996,
+      malId: 44511,
+      demo: false,
+      episodes: [
+        {
+          id: '1',
+          number: 1,
+          title: 'Episodio 1',
+          synopsis: '',
+          thumbnail: null,
+          asset: { id: 'a1', kind: 'hls', src: '', subtitles: [], markers: [], duration: 1440 },
+        },
+      ],
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('master.m3u8')) {
+        return new Response('#EXTM3U\n#EXTINF:10.0,\nhttps://api.aniflow.cc/seg.ts\n', { status: 200 });
+      }
+      if (url.includes('seg.ts') || url.includes('video.mp4')) {
+        return new Response(new Uint8Array([0x00]), { status: 206, headers: { 'Content-Type': 'video/mp4' } });
+      }
+      if (!url.includes('/api/stream/resolve')) return new Response('', { status: 404 });
+      const parsed = new URL(url);
+      const server = parsed.searchParams.get('server');
+      const audio = parsed.searchParams.get('audio');
+      if (server === 'clean') {
+        return new Response(JSON.stringify({
+          serverName: 'HD (1080p)',
+          serverType: 'clean',
+          audioLanguage: audio === 'latino' ? 'es-419' : 'ja',
+          quality: '1080p',
+          asset: {
+            id: `mp4-${audio}`,
+            kind: 'mp4',
+            src: 'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=https%3A%2F%2Fa1.mp4upload.com%2Fvideo.mp4',
+            subtitles: [],
+            markers: [],
+            duration: 1440,
+          },
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        serverName: 'AniFlow Buzz',
+        serverType: 'fast',
+        audioLanguage: audio === 'ingles' ? 'en' : 'ja',
+        quality: '1080p',
+        qualityVerified: true,
+        asset: {
+          id: `hls-${audio}`,
+          kind: 'hls',
+          src: 'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy/stream.m3u8?url=https%3A%2F%2Fapi.aniflow.cc%2Fmaster.m3u8',
+          subtitles: [{ label: 'Spanish', lang: 'es', src: '/api/subtitles?url=es.vtt', default: true }],
+          markers: [],
+          duration: 1440,
+        },
+      }), { status: 200 });
+    });
+
+    const subGrant = await createPlaybackGrant('999996', '1', null, 'sub');
+    expect(subGrant.ok).toBe(true);
+    if (subGrant.ok) {
+      expect(subGrant.grant.currentServer).toBe('fast');
+      expect(subGrant.grant.asset.kind).toBe('hls');
+      expect(subGrant.grant.availableServers?.map((s) => s.id)).toEqual(['fast', 'clean']);
+    }
+
+    const latGrant = await createPlaybackGrant('999996', '1', null, 'latino');
+    expect(latGrant.ok).toBe(true);
+    if (latGrant.ok) {
+      expect(latGrant.grant.currentServer).toBe('clean');
+      expect(latGrant.grant.asset.kind).toBe('mp4');
+      expect(latGrant.grant.availableServers?.map((s) => s.id)).toEqual(['clean', 'fast']);
+    }
+  });
+
+  it('en sub japonés, si HLS (AniFlow/AniDap) no trae subtítulos en español, prefiere MP4 en español por defecto', async () => {
+    vi.spyOn(animeStreamingProvider, 'getSeries').mockResolvedValue({
+      id: '999995',
+      title: 'Test NoEsSubs',
+      titleRomaji: 'Test NoEsSubs',
+      titleJp: 'テスト',
+      description: 'desc',
+      banner: null,
+      cover: null,
+      color: '#a597ff',
+      provider: 'anime-streaming',
+      license: { name: 'Test', url: '', attribution: '' },
+      anilistId: 999995,
+      malId: null,
+      demo: false,
+      episodes: [
+        {
+          id: '1',
+          number: 1,
+          title: 'Episodio 1',
+          synopsis: '',
+          thumbnail: null,
+          asset: { id: 'a1', kind: 'hls', src: '', subtitles: [], markers: [], duration: 1440 },
+        },
+      ],
+    });
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes('master.m3u8')) {
+        return new Response('#EXTM3U\n#EXTINF:10.0,\nhttps://api.aniflow.cc/seg.ts\n', { status: 200 });
+      }
+      if (url.includes('seg.ts') || url.includes('video.mp4')) {
+        return new Response(new Uint8Array([0x00]), { status: 206, headers: { 'Content-Type': 'video/mp4' } });
+      }
+      if (!url.includes('/api/stream/resolve')) return new Response('', { status: 404 });
+      const server = new URL(url).searchParams.get('server');
+      if (server === 'clean') {
+        return new Response(JSON.stringify({
+          serverName: 'HD (1080p)',
+          serverType: 'clean',
+          audioLanguage: 'ja',
+          quality: '1080p',
+          asset: {
+            id: 'mp4-sub-es',
+            kind: 'mp4',
+            src: 'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=https%3A%2F%2Fa1.mp4upload.com%2Fvideo.mp4',
+            subtitles: [],
+            markers: [],
+            duration: 1440,
+          },
+        }), { status: 200 });
+      }
+      return new Response(JSON.stringify({
+        serverName: 'AniFlow Buzz (Sub)',
+        serverType: 'fast',
+        audioLanguage: 'ja',
+        quality: '1080p',
+        qualityVerified: true,
+        asset: {
+          id: 'hls-only-en',
+          kind: 'hls',
+          src: 'https://orunei-stream.thealex230820.workers.dev/api/stream/proxy/stream.m3u8?url=https%3A%2F%2Fapi.aniflow.cc%2Fmaster.m3u8',
+          subtitles: [{ label: 'English', lang: 'en', src: '/api/subtitles?url=en.vtt', default: true }],
+          markers: [],
+          duration: 1440,
+        },
+      }), { status: 200 });
+    });
+
+    const grant = await createPlaybackGrant('999995', '1', null, 'sub');
+    expect(grant.ok).toBe(true);
+    if (grant.ok) {
+      expect(grant.grant.currentServer).toBe('clean');
+      expect(grant.grant.asset.kind).toBe('mp4');
+      expect(grant.grant.availableServers?.map((s) => s.id)).toEqual(['clean', 'fast']);
+    }
+  });
+});

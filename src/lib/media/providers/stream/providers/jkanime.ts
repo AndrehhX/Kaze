@@ -42,6 +42,9 @@ async function searchJKanimeSlugs(title: string, romaji = ''): Promise<string[]>
   return Array.from(candidates);
 }
 
+/** Tope total: un anime sin match no puede encadenar múltiples sondas de 3.5 s. */
+const JKANIME_TOTAL_BUDGET_MS = 5000;
+
 /**
  * Proveedor 2: JKanime (HLS VOD de alta velocidad en Japonés Subtitulado - 100% Sin Marcas).
  */
@@ -57,15 +60,18 @@ export async function resolveFromJKanime(
   const directSlugs = generateProviderSlugs(malId, animeTitle, romajiTitle, format);
   const cached = jkSlugCache.get(cacheKey);
   const slugsToTry = cached ? [cached, ...directSlugs.filter((s) => s !== cached)] : [...directSlugs];
+  const deadline = Date.now() + JKANIME_TOTAL_BUDGET_MS;
 
   const trySlug = async (slug: string): Promise<ResolvedStream | null> => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return null;
     const sourceEpisode = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, slug);
     if (sourceEpisode == null) return null;
     const epUrl = `https://jkanime.net/${slug}/${sourceEpisode}/`;
     try {
       const res = await fetch(epUrl, {
         headers: { 'User-Agent': USER_AGENT },
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(Math.min(3500, remaining)),
       });
       if (!res.ok) return null;
 
@@ -75,10 +81,12 @@ export async function resolveFromJKanime(
         html.match(/src="(https:\/\/jkanime\.net\/jkplayer\/[a-zA-Z0-9_\-?=&]+)"/i);
       if (!iframeMatch) return null;
 
+      const embedRemaining = deadline - Date.now();
+      if (embedRemaining <= 0) return null;
       const embedUrl = iframeMatch[1] || iframeMatch[0];
       const embedRes = await fetch(embedUrl, {
         headers: { 'User-Agent': USER_AGENT, Referer: epUrl },
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(Math.min(3500, embedRemaining)),
       });
       if (!embedRes.ok) return null;
 
@@ -129,6 +137,7 @@ export async function resolveFromJKanime(
     if (stream) return stream;
   }
 
+  if (Date.now() >= deadline) return null;
   // Búsqueda dinámica en JKanime si fallaron los slugs directos
   const candidates = await searchJKanimeSlugs(animeTitle, romajiTitle);
   if (candidates.length > 0) {

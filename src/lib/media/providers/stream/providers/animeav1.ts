@@ -71,6 +71,9 @@ export async function resolveFromAnimeAV1(
   format?: string | null,
   sourceEpisodeOffset = 0,
 ): Promise<ResolvedStream | null> {
+  // AnimeAV1 solo tiene español latino en el bloque DUB, nunca castellano de España.
+  if (preferredAudio === 'castellano' || preferredAudio === 'ingles') return null;
+
   const slug = await resolveAnimeAV1Slug(animeTitle, romajiTitle, format);
   if (!slug) return null;
 

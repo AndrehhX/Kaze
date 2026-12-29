@@ -22,7 +22,9 @@ export async function getCachedAnimeSeries(seriesId: string): Promise<CatalogSer
 
 const getResolverEndpoint = () =>
   process.env.STREAM_RESOLVER_URL || "https://resolver.orunei.sbs/api/stream/resolve";
-const RESOLVER_TIMEOUT_MS = 8500;
+// El resolver de la VPS puede tardar hasta ~14 s en AniFlow o en confirmar un "no está".
+// Si se corta antes, la web repite todo el scraping en local y duplica la espera.
+const RESOLVER_TIMEOUT_MS = 15000;
 const STREAM_HIT_TTL_MS = 3600_000;
 const STREAM_HIT_MAX = 150;
 
@@ -35,18 +37,43 @@ function streamQualityScore(quality?: string | null): number {
   return match ? Number(match[1]) : 0;
 }
 
+function hasSpanishSubtitles(stream: ResolvedStream): boolean {
+  return (stream.asset?.subtitles ?? []).some((track) => track.lang.toLowerCase().startsWith("es"));
+}
+
+function needsSeparateSpanishSubs(stream: ResolvedStream): boolean {
+  return /^ani(?:flow|dap|koto)\b/i.test(stream.serverName ?? "");
+}
+
 /**
- * ¿`candidate` es mejor que `current`? Un MP4 siempre gana a un HLS (se reproduce desde
- * el CDN de origen: 0 peticiones al Worker y 0 bytes de la VPS) y, a igualdad de
- * formato, gana la resolución más alta.
+ * ¿`candidate` es mejor que `current` para el audio reproducido?
+ * - Siempre gana la resolución real más alta (1080p > 720p > sin verificar).
+ * - En japonés (`sub`), una fuente de subs aparte (AniFlow/AniDap) sin pistas en
+ *   español no debe desplazar por defecto a una fuente en español (p. ej. AnimeAV1 MP4).
+ * - A igual resolución y cobertura de español: en doblaje español prefiere MP4 directo
+ *   (0 peticiones al Worker); en japonés (`sub`) e inglés (`ingles`) prefiere HLS
+ *   (subtítulos aparte sin quemar), manteniendo siempre el MP4 en el otro botón.
  */
-function isBetterStream(candidate: ResolvedStream | null, current: ResolvedStream | null): boolean {
+function isBetterStream(
+  candidate: ResolvedStream | null,
+  current: ResolvedStream | null,
+  audio?: "latino" | "castellano" | "ingles" | "sub",
+): boolean {
   if (!candidate?.asset?.src) return false;
   if (!current?.asset?.src) return true;
+  if (audio === "sub") {
+    const candidateReadableEs = !needsSeparateSpanishSubs(candidate) || hasSpanishSubtitles(candidate);
+    const currentReadableEs = !needsSeparateSpanishSubs(current) || hasSpanishSubtitles(current);
+    if (candidateReadableEs !== currentReadableEs) return candidateReadableEs;
+  }
+  const candidateScore = streamQualityScore(candidate.quality);
+  const currentScore = streamQualityScore(current.quality);
+  if (candidateScore !== currentScore) return candidateScore > currentScore;
   const candidateIsMp4 = candidate.asset.kind === "mp4";
   const currentIsMp4 = current.asset.kind === "mp4";
-  if (candidateIsMp4 !== currentIsMp4) return candidateIsMp4;
-  return streamQualityScore(candidate.quality) > streamQualityScore(current.quality);
+  if (candidateIsMp4 === currentIsMp4) return false;
+  const preferMp4 = audio === "latino" || audio === "castellano";
+  return preferMp4 ? candidateIsMp4 : !candidateIsMp4;
 }
 
 /** Ejecuta `task` pero nunca espera más de `ms` (los scrapers ajenos se atascan). */
@@ -313,7 +340,8 @@ export async function createPlaybackGrant(
     //  - el reproductor solo ofrece lo que de verdad existe para este episodio;
     //  - cada opción lleva su resolución real (nunca se promete "720p" si la fuente es 1080p);
     //  - si el servidor pedido no tiene el episodio se usa el otro en lugar de fallar.
-    const mainServer: "fast" | "clean" = preferredServer ?? "clean";
+    const preferMp4Default = targetAudio === "latino" || targetAudio === "castellano";
+    const mainServer: "fast" | "clean" = preferredServer ?? (preferMp4Default ? "clean" : "fast");
     const altServer: "fast" | "clean" = mainServer === "clean" ? "fast" : "clean";
     const [mainResult, altResult] = await Promise.all([
       resolveFor(mainServer),
@@ -327,10 +355,9 @@ export async function createPlaybackGrant(
     // que caer a subtitulado, las de esa versión (la que de verdad se reproduce).
     let sources: [ResolvedStream | null, ResolvedStream | null] = [mainResult, altResult];
 
-    // Sin elección explícita de servidor gana el de más calidad (MP4 por delante de HLS
-    // y, a igualdad de formato, la resolución más alta). Con elección explícita se
-    // respeta lo que pulsó el usuario.
-    if (!preferredServer && isBetterStream(altResult, mainResult)) {
+    // Sin elección explícita de servidor gana el mejor según resolución y formato preferido
+    // (MP4 en doblaje español; HLS en japonés/inglés por los subtítulos aparte).
+    if (!preferredServer && isBetterStream(altResult, mainResult, targetAudio)) {
       resolved = altResult;
       resolvedServer = altServer;
     }
@@ -341,18 +368,21 @@ export async function createPlaybackGrant(
       !resolved &&
       (preferredAudio === "latino" || preferredAudio === "castellano" || preferredAudio === "ingles")
     ) {
+      const subMainServer: "fast" | "clean" = preferredServer ?? "fast";
+      const subAltServer: "fast" | "clean" = subMainServer === "fast" ? "clean" : "fast";
       const [subMain, subAlt] = await Promise.all([
-        resolveFor(mainServer, "sub"),
-        resolveFor(altServer, "sub"),
+        resolveFor(subMainServer, "sub"),
+        resolveFor(subAltServer, "sub"),
       ]);
-      const subResolved = subMain ?? subAlt;
+      const useAlt = !preferredServer && isBetterStream(subAlt, subMain, "sub");
+      const subResolved = useAlt ? subAlt : (subMain ?? subAlt);
       if (subResolved) {
         resolved = {
           ...subResolved,
           audioLanguage: "ja",
           serverName: `${subResolved.serverName} (Doblaje no disponible)`,
         };
-        resolvedServer = subMain ? mainServer : altServer;
+        resolvedServer = useAlt || !subMain ? subAltServer : subMainServer;
         sources = [subMain, subAlt];
       }
     }

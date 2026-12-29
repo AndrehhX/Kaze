@@ -147,4 +147,39 @@ describe('AniFlow', () => {
     expect(calls[0]).toContain('server=buzz');
     expect(resolved?.asset.id).toBe('aniflow-hls-buzz-1-sub');
   });
+
+  it('ignora endpoints /api/play de allServers, rechaza respuestas sin #EXTM3U y deduplica subtítulos repetidos', async () => {
+    const fallbackMaster = 'https://api.aniflow.cc/api/proxy/m3u8?url=https%3A%2F%2Fcdn.example%2Fbuzz.m3u8';
+    const fetchedUrls: string[] = [];
+    mockFetch((url) => {
+      fetchedUrls.push(url);
+      if (url.includes('/api/anime/play') && url.includes('server=katana')) {
+        return new Response(playJson({
+          fullM3u8: MASTER,
+          subtitles: [
+            { language: 'English', label: 'English', subtitleUrl: '/api/proxy/subtitles?url=en1.vtt' },
+            { language: 'English', label: 'English', subtitleUrl: '/api/proxy/subtitles?url=en2.vtt' },
+          ],
+          allServers: [
+            { id: 'katana-sub', serverName: 'Katana (Sub)', videoUrl: '/api/play?anilistId=113415&server=katana&format=m3u8' },
+            { id: 'buzz-sub', serverName: 'Buzz (Sub)', videoUrl: fallbackMaster },
+          ],
+        }), { status: 200 });
+      }
+      if (url.includes('/api/anime/play') && url.includes('server=buzz')) {
+        return new Response(JSON.stringify({ success: false }), { status: 200 });
+      }
+      if (url === MASTER) return new Response('<html>502 Bad Gateway</html>', { status: 200 });
+      if (url === fallbackMaster) return new Response(MASTER_TEXT, { status: 200 });
+      if (url === VARIANT) return new Response(VARIANT_TEXT, { status: 200 });
+      return null;
+    });
+
+    const resolved = await resolveFromAniFlow(113415, 1, 'sub');
+    expect(resolved).not.toBeNull();
+    expect(fetchedUrls.some((u) => u.includes('/api/play?anilistId='))).toBe(false);
+    expect(resolved?.asset.src).toContain(encodeURIComponent(fallbackMaster));
+    expect(resolved?.asset.subtitles).toHaveLength(1);
+    expect(resolved?.asset.subtitles[0].lang).toBe('en');
+  });
 });

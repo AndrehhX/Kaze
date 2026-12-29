@@ -117,7 +117,8 @@ export async function resolveFromLatanime(
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {
-      recordProviderOutcome('latanime', 'empty');
+      // Un 403 (Cloudflare) o 5xx indica bloqueo/caída real, no un episodio inexistente.
+      recordProviderOutcome('latanime', res.status === 403 || res.status >= 500 ? 'failed' : 'empty');
       return null;
     }
 

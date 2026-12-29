@@ -188,7 +188,6 @@ async function resolvePlayableStreamUncached(
   const forceH264 = opts.codecPreference === 'h264';
   const isDubRequested = opts.preferredAudio === 'latino' || opts.preferredAudio === 'castellano' || opts.preferredAudio === 'ingles';
   const isSubRequested = opts.preferredAudio === 'sub';
-  const dialect = opts.preferredAudio === 'castellano' ? 'castellano' : 'latino';
   const serverPref: 'fast' | 'clean' = wantClean ? 'clean' : 'fast';
 
   const expectedKind = (server: 'fast' | 'clean'): MediaAsset['kind'] => server === 'clean' ? 'mp4' : 'hls';
@@ -235,7 +234,7 @@ async function resolvePlayableStreamUncached(
   const tryHeaven = () =>
     onlyRequestedKind(resolveFromAnimeHeaven(opts.title, opts.episodeNumber, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), 'clean');
 
-  // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino o Castellano) ---
+  // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino, Castellano o Inglés) ---
   if (isDubRequested) {
     if (opts.preferredAudio === 'ingles') {
       // AniFlow ofrece doblaje inglés real; AniDap y anikoto quedan de respaldo. Los
@@ -243,26 +242,26 @@ async function resolvePlayableStreamUncached(
       if (!wantClean) streamResult = await tryFlow('ingles');
       if (!streamResult && !wantClean) streamResult = await tryAdp('ingles');
       if (!streamResult && !wantClean) streamResult = await tryAni('ingles');
+    } else if (opts.preferredAudio === 'castellano') {
+      // Solo Latanime tiene catálogo específico de castellano; AnimeAV1 y Anikoto nunca deben suplantarlo.
+      streamResult = await tryLat('castellano', serverPref);
     } else if (wantClean) {
       if (!forceH264) {
         // Mismo criterio que en SUB: el MP4 1080p de AnimeAV1 gana al MP4 720p de Latanime
         // porque ninguno de los dos cuesta peticiones al Worker.
-        streamResult = await tryAv1(opts.preferredAudio!, 'clean');
-        if (!streamResult) streamResult = await tryLat(dialect, 'clean');
+        streamResult = await tryAv1('latino', 'clean');
+        if (!streamResult) streamResult = await tryLat('latino', 'clean');
       } else {
-        streamResult = await tryLat(dialect, 'clean');
-        if (!streamResult) streamResult = await tryAv1(opts.preferredAudio!, 'clean');
+        streamResult = await tryLat('latino', 'clean');
       }
     } else {
       const [av1Res, latRes] = await Promise.allSettled([
-        tryAv1(dialect, 'fast'),
-        tryLat(dialect, 'fast'),
+        tryAv1('latino', 'fast'),
+        tryLat('latino', 'fast'),
       ]);
       streamResult =
         (av1Res.status === 'fulfilled' && av1Res.value) ? av1Res.value :
         (latRes.status === 'fulfilled' && latRes.value) ? latRes.value : null;
-      if (!streamResult) streamResult = await tryAni(dialect);
-
     }
 
     if (streamResult) {

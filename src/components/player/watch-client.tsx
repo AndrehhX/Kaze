@@ -89,7 +89,13 @@ export function usePlaybackGrant(
     enabled: Boolean(seriesId && episodeId),
     staleTime: 60 * 60_000,
     placeholderData: (previousData) => previousData,
-    retry: 2,
+    // 401/403/404 son respuestas definitivas: reintentarlas solo alarga la espera
+    // (y repite scraping en el servidor) cuando el episodio no tiene fuente.
+    retry: (failureCount, error) => {
+      const status = (error as { status?: number } | null)?.status;
+      if (status === 401 || status === 403 || status === 404) return false;
+      return failureCount < 2;
+    },
     retryDelay: (attempt) => Math.min(attempt * 2000, 5000),
   });
 }
@@ -261,16 +267,19 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
     }
   }, [episodeId, grant]);
 
-  if (error)
+  if (error) {
+    const errorStatus = (error as { status?: number }).status;
+    const unavailable = errorStatus === 404 || errorStatus === 403;
     return (
       <div className="container-k pt-10">
         <ErrorPanel
-          title={(error as { status?: number }).status === 404 || (error as { status?: number }).status === 403 ? "Este episodio no está disponible" : "No se pudo iniciar la reproducción"}
-          message={(error as Error).message}
+          title={unavailable ? "Este episodio no está disponible" : "No se pudo iniciar la reproducción"}
+          message={unavailable ? "Todavía no hay una fuente disponible para este episodio. Prueba otro episodio o vuelve más tarde." : (error as Error).message}
           onRetry={() => refetch()}
         />
       </div>
     );
+  }
 
   const rememberPlayback = (nextSeries: string, nextEpisode: string) => {
     if (started) nextPlayback = { key: `${nextSeries}:${nextEpisode}`, expiresAt: Date.now() + 30_000 };

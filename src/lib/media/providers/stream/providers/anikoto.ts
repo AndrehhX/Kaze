@@ -1,4 +1,5 @@
 import { BoundedTtlCache } from '@/lib/bounded-cache';
+import { providerSubtitleLang } from '../../../subtitle-languages';
 import { USER_AGENT, getClientMediaUrl, toClientProxyUrl } from '../http';
 import { sourceEpisodeForSlug } from '../episodes';
 import { SLUG_CACHE_TTL_MS } from '../slug-catalog';
@@ -165,15 +166,6 @@ async function inspectMaster(url: string, referer: string): Promise<{ height: nu
   return { height, codecs, duration: Math.round(duration) };
 }
 
-function subtitleLang(label: string): string {
-  const value = label.toLowerCase();
-  if (/spanish|español|espa/.test(value)) return 'es';
-  if (/portugu/.test(value)) return 'pt';
-  if (/french|fran/.test(value)) return 'fr';
-  if (/japan/.test(value)) return 'ja';
-  return 'en';
-}
-
 function markersFrom(intro: { start: number; end: number } | null, outro: { start: number; end: number } | null) {
   const markers: { kind: 'intro' | 'outro'; start: number; end: number }[] = [];
   if (intro && (intro.start || intro.end)) markers.push({ kind: 'intro', start: Number(intro.start) || 0, end: Number(intro.end) || 0 });
@@ -192,7 +184,9 @@ export async function resolveFromAnikoto(
   codecPreference?: 'av1' | 'h264',
 ): Promise<ResolvedStream | null> {
   if (!anikotoEnabled()) return null;
-  const isDub = preferredAudio === 'latino' || preferredAudio === 'castellano' || preferredAudio === 'ingles';
+  // Anikoto (HiAnime) solo sirve japonés (sub) o doblaje inglés, nunca doblaje español.
+  if (preferredAudio === 'latino' || preferredAudio === 'castellano') return null;
+  const isDub = preferredAudio === 'ingles';
   const slug = await findAnikotoSlug(animeTitle, romajiTitle, format);
   if (!slug) return null;
   const base = await anikotoBase();
@@ -276,15 +270,16 @@ export async function resolveFromAnikoto(
       })
       .map((track) => ({
         label: track.label || 'Subtítulos',
-        lang: subtitleLang(track.label || ''),
+        lang: providerSubtitleLang(track.label || ''),
         src: toClientProxyUrl(track.file, referer),
         default: Boolean(track.default),
-      }));
+      }))
+      .sort((a, b) => Number(b.lang.startsWith('es')) - Number(a.lang.startsWith('es')));
 
     const hardsub = server.type === 'hsub' || server.type === 'dsub';
     return {
       serverName: `Anikoto ${isDub ? 'Dub' : 'Sub'} (${server.name}${hardsub ? ' · hardsub' : ''})`,
-      audioLanguage: isDub ? (preferredAudio === 'ingles' ? 'en' : 'es-419') : 'ja',
+      audioLanguage: isDub ? 'en' : 'ja',
       quality,
       qualityVerified: master.height > 0,
       serverType: 'fast',

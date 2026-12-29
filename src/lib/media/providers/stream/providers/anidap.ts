@@ -1,3 +1,4 @@
+import { providerSubtitleLang } from '../../../subtitle-languages';
 import { USER_AGENT, toClientProxyUrl } from '../http';
 import type { ResolvedStream } from '../types';
 
@@ -121,37 +122,9 @@ export function anidapAssetUrl(providerId: string, value: string, kind: 'master'
   return `${base}/uwu/${raw}/${kind}.txt`;
 }
 
-const SUBTITLE_NAME_PATTERNS: Array<[RegExp, string]> = [
-  [/spanish|espa[nñ]ol|castellano/, 'es'],
-  [/english|ingl[eé]s/, 'en'],
-  [/portuguese|portugu/, 'pt'],
-  [/french|fran[cç]/, 'fr'],
-  [/german|deutsch|alem/, 'de'],
-  [/italian|italiano/, 'it'],
-  [/russian|ruso/, 'ru'],
-  [/arabic|[aá]rabe/, 'ar'],
-  [/japanese|japon/, 'ja'],
-  [/korean|coreano/, 'ko'],
-  [/chinese|chino/, 'zh'],
-  [/hindi/, 'hi'],
-  [/turkish|turco/, 'tr'],
-  [/indonesian/, 'id'],
-  [/vietnamese/, 'vi'],
-  [/thai/, 'th'],
-  [/polish/, 'pl'],
-  [/dutch/, 'nl'],
-];
-
 /** Código de 2 letras a partir de lo que trae la pista (`es`, `spanish (- espanol)`…). */
 export function anidapSubtitleLang(value: string): string {
-  const normalized = value.trim().toLowerCase();
-  if (!normalized) return 'und';
-  const first = normalized.split(/[-_\s(]/)[0];
-  if (/^[a-z]{2}$/.test(first)) return first;
-  for (const [pattern, code] of SUBTITLE_NAME_PATTERNS) {
-    if (pattern.test(normalized)) return code;
-  }
-  return first.slice(0, 5) || 'und';
+  return providerSubtitleLang(value);
 }
 
 const THUMBNAIL_TRACK_RE = /(?:storyboard|thumbnail|thumbs)/i;

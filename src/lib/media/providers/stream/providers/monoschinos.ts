@@ -39,6 +39,9 @@ async function searchMonosChinosSlugs(title: string, romaji = ''): Promise<strin
   return Array.from(candidates);
 }
 
+/** Tope total para no encadenar múltiples sondas lentas en episodios inexistentes. */
+const MONOSCHINOS_TOTAL_BUDGET_MS = 5500;
+
 /**
  * Proveedor 3: MonosChinos (H.264 MP4 Directo Ultra HD en Japonés Subtitulado - 100% Sin Marcas).
  */
@@ -55,8 +58,11 @@ export async function resolveFromMonosChinos(
   const directSlugs = generateProviderSlugs(malId, animeTitle, romajiTitle, format);
   const cached = mcSlugCache.get(cacheKey);
   const slugsToTry = cached ? [cached, ...directSlugs.filter((s) => s !== cached)] : [...directSlugs];
+  const deadline = Date.now() + MONOSCHINOS_TOTAL_BUDGET_MS;
 
   const trySlug = async (slug: string): Promise<ResolvedStream | null> => {
+    const remaining = deadline - Date.now();
+    if (remaining <= 0) return null;
     const cleanSlug = slug.replace(/-sub-espanol$/, '');
     const sourceEpisode = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, cleanSlug);
     if (sourceEpisode == null) return null;
@@ -64,7 +70,7 @@ export async function resolveFromMonosChinos(
     try {
       const res = await fetch(epUrl, {
         headers: { 'User-Agent': USER_AGENT },
-        signal: AbortSignal.timeout(3500),
+        signal: AbortSignal.timeout(Math.min(3500, remaining)),
       });
       if (!res.ok) return null;
 
@@ -137,6 +143,7 @@ export async function resolveFromMonosChinos(
     if (stream) return stream;
   }
 
+  if (Date.now() >= deadline) return null;
   // Búsqueda dinámica en MonosChinos si fallaron los slugs directos
   const candidates = await searchMonosChinosSlugs(animeTitle, romajiTitle);
   if (candidates.length > 0) {
