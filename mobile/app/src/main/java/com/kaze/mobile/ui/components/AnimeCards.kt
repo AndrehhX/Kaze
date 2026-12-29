@@ -1,5 +1,6 @@
 package com.kaze.mobile.ui.components
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,9 +19,12 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListPrefetchStrategy
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Icon
@@ -48,11 +52,16 @@ import com.kaze.mobile.core.designsystem.components.ScoreBadge
 import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
 import com.kaze.mobile.core.designsystem.components.parseHexColor
+import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
+import com.kaze.mobile.core.designsystem.motion.RevealSeenState
 import com.kaze.mobile.core.designsystem.motion.pressScale
-import com.kaze.mobile.core.designsystem.motion.staggeredReveal
+import com.kaze.mobile.core.designsystem.motion.rememberRevealSeenState
+import com.kaze.mobile.core.designsystem.motion.revealOnAppear
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.Ornament
 import com.kaze.mobile.domain.model.Anime
+import com.kaze.mobile.ui.shared.CoverPreviewCache
 import com.kaze.mobile.ui.shared.sharedPoster
 
 @Composable
@@ -66,12 +75,17 @@ fun PosterCard(
     showTitle: Boolean = true,
 ) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
             .then(if (width != null) Modifier.width(width) else Modifier)
             .pressScale(interaction)
-            .clickable(interaction, indication = null, role = Role.Button, onClickLabel = "Abrir ${anime.displayTitle}", onClick = onClick)
+            .clickable(interaction, indication = null, role = Role.Button, onClickLabel = "Abrir ${anime.displayTitle}") {
+                haptics.play(KazeHapticCue.TAP)
+                CoverPreviewCache.rememberAnime(anime)
+                onClick()
+            }
             .semantics(mergeDescendants = true) { contentDescription = anime.displayTitle + (anime.score?.let { ", score $it percent" } ?: "") },
     ) {
         Box(
@@ -97,21 +111,26 @@ fun PosterCard(
     }
 }
 
-/** Big outlined rank numerals behind posters — used for "Highest rated". */
+/** Ranking limpio estilo Mochy: número tabular nítido a la izquierda del póster sin tapar el arte. */
 @Composable
 fun RankedPosterCard(rank: Int, anime: Anime, onClick: () -> Unit, sharedKey: String?) {
     val c = Kaze.colors
-    Box(Modifier.width(170.dp)) {
-        Text(
-            "$rank",
-            fontSize = 96.sp,
-            fontWeight = FontWeight.Black,
-            fontFamily = Kaze.style.displayFamily,
-            color = c.primary.copy(alpha = 0.22f),
-            style = Kaze.type.display.copy(shadow = Shadow(c.primary.copy(alpha = 0.4f), blurRadius = 18f)),
-            modifier = Modifier.align(Alignment.BottomStart).offset(y = (-34).dp),
-        )
-        PosterCard(anime, onClick, Modifier.align(Alignment.TopEnd), width = 118.dp, sharedKey = sharedKey)
+    Row(Modifier.width(156.dp), verticalAlignment = Alignment.Top, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(26.dp).padding(top = 6.dp)) {
+            Text(
+                "$rank",
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Black,
+                fontFamily = Kaze.style.displayFamily,
+                color = if (rank <= 3) c.primary else c.textMuted,
+                style = Kaze.type.headline.copy(fontFeatureSettings = "tnum"),
+            )
+            if (rank <= 3) {
+                Spacer(Modifier.height(4.dp))
+                Box(Modifier.width(14.dp).height(3.dp).clip(RoundedCornerShape(50)).background(c.accent))
+            }
+        }
+        PosterCard(anime, onClick, Modifier.weight(1f), width = null, sharedKey = sharedKey)
     }
 }
 
@@ -180,7 +199,8 @@ fun AnimeListRow(anime: Anime, onClick: () -> Unit, modifier: Modifier = Modifie
     }
 }
 
-/** A horizontal rail with header, loading skeletons and staggered reveal. */
+/** A horizontal rail with header, loading skeletons and one-shot reveal with prefetching. */
+@OptIn(ExperimentalFoundationApi::class)
 fun LazyListScope.animeRail(
     key: String,
     title: String,
@@ -191,19 +211,22 @@ fun LazyListScope.animeRail(
     onSeeAll: (() -> Unit)? = null,
     ranked: Boolean = false,
     captionFor: ((Anime) -> String?)? = null,
+    seenState: RevealSeenState? = null,
 ) {
     if (items != null && items.isEmpty()) return
     item(key = "$key-header", contentType = "header") { SectionHeader(title, subtitle = subtitle, index = index, onSeeAll = onSeeAll) }
     item(key = "$key-rail", contentType = "rail") {
+        val seen = seenState ?: rememberRevealSeenState()
         if (items == null) {
             LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), userScrollEnabled = false) {
                 items(5) { SkeletonBlock(Modifier.width(132.dp).aspectRatio(0.7f)) }
             }
         } else {
-            LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            val rowState = rememberLazyListState(prefetchStrategy = remember { LazyListPrefetchStrategy(nestedPrefetchItemCount = 4) })
+            LazyRow(state = rowState, contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 itemsIndexed(items, key = { _, a -> "$key-${a.id}" }) { i, a ->
                     val shared = "$key-${a.id}"
-                    Box(Modifier.staggeredReveal(i)) {
+                    Box(Modifier.revealOnAppear(shared, seen, i)) {
                         if (ranked) RankedPosterCard(i + 1, a, { onOpen(a, shared) }, shared)
                         else PosterCard(a, { onOpen(a, shared) }, sharedKey = shared, caption = captionFor?.invoke(a))
                     }

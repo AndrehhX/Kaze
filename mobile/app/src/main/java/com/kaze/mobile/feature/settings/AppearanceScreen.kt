@@ -85,6 +85,7 @@ fun AppearanceScreen(onBack: () -> Unit, vm: SettingsViewModel = hiltViewModel()
             ToggleRow("Color de tu fondo de pantalla", "El color principal del tema toma el de tu fondo (Material You)", prefs.wallpaperAccent, vm::setWallpaperAccent)
         }
         SectionHeader("Movimiento y accesibilidad")
+        ToggleRow("Respuesta háptica", "Vibraciones sutiles al navegar y tocar controles", prefs.hapticsEnabled, vm::setHapticsEnabled)
         ToggleRow("Reducir movimiento", "Cambios instantáneos y sin animaciones de fondo", prefs.reducedMotion, vm::setReducedMotion)
         ToggleRow("Efectos de fondo", "Pétalos de sakura, brillo neón, líneas cyber", prefs.ambientEffects, vm::setAmbientEffects)
         ToggleRow("Alto contraste", "Textos secundarios y bordes más marcados", prefs.highContrast, vm::setHighContrast)

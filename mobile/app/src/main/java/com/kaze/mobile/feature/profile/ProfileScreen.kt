@@ -3,13 +3,16 @@ package com.kaze.mobile.feature.profile
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
@@ -70,6 +73,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -83,11 +89,15 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.kaze.mobile.BuildConfig
 import com.kaze.mobile.R
 import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.EmptyState
@@ -96,17 +106,25 @@ import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeCard
 import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
+import com.kaze.mobile.core.designsystem.components.KazeMascot
 import com.kaze.mobile.core.designsystem.components.KazeTopBar
 import com.kaze.mobile.core.designsystem.components.KazeWindMark
+import com.kaze.mobile.core.designsystem.components.MascotPose
 import com.kaze.mobile.core.designsystem.components.ProgressLine
 import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
+import com.kaze.mobile.core.designsystem.components.damageBoundary
 import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.components.artworkLight
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
+import com.kaze.mobile.core.designsystem.motion.KazeSpringTokens
+import com.kaze.mobile.core.designsystem.motion.pressScale
+import com.kaze.mobile.core.designsystem.motion.rememberDeviceTilt
 import com.kaze.mobile.core.designsystem.motion.staggeredReveal
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.KazePalettes
@@ -117,8 +135,10 @@ import com.kaze.mobile.domain.model.AniListCatalog
 import com.kaze.mobile.domain.model.Anime
 import com.kaze.mobile.domain.model.LibraryEntry
 import com.kaze.mobile.domain.model.LibraryStatus
+import com.kaze.mobile.domain.recommendation.AnimeDna
 import com.kaze.mobile.feature.library.DnaContent
 import com.kaze.mobile.feature.library.Field
+import com.kaze.mobile.feature.update.UpdateViewModel
 import com.kaze.mobile.ui.components.PosterCard
 import com.kaze.mobile.ui.shared.sharedPoster
 import java.text.DateFormat
@@ -183,23 +203,128 @@ fun ProfileScreen(
         derivedStateOf { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset >= threshold }
     }
     val reduced = Kaze.reducedMotion
+    val haptics = LocalKazeHaptics.current
+    var cardFlipped by rememberSaveable { mutableStateOf(false) }
+    val hubShape = RoundedCornerShape(22.dp)
+
     Box(Modifier.fillMaxSize().kazeAtmosphere(tint, focus = 0.89f)) {
-        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 120.dp)) {
+        LazyColumn(state = listState, modifier = Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 128.dp)) {
             item(key = "header") {
-                EditorialProfileHero(
-                    id, art = art, tint = tint, collage = collage.takeIf { customBanner == null }.orEmpty(),
-                    scroll = { listState.firstVisibleItemScrollOffset },
-                ) {
-                    if (!compact) Row(
-                        Modifier.align(Alignment.TopEnd).windowInsetsPadding(WindowInsets.statusBars)
-                            .padding(top = 12.dp, end = 24.dp).kazeGlass(CircleShape, tint).padding(horizontal = 3.dp),
+                Box(Modifier.fillMaxWidth()) {
+                    // Fondo de cuadrícula de puntos + marca vertical estilo Mochy Hub.
+                    Canvas(Modifier.matchParentSize()) {
+                        val step = 22.dp.toPx()
+                        val dot = 1.dp.toPx()
+                        val dotColor = if (c.isLight) Color.Black.copy(alpha = 0.055f) else Color.White.copy(alpha = 0.055f)
+                        var y = step
+                        while (y < size.height) {
+                            var x = step
+                            while (x < size.width) {
+                                drawCircle(dotColor, dot, Offset(x, y))
+                                x += step
+                            }
+                            y += step
+                        }
+                    }
+                    Text(
+                        "KAZE · ORUNEI · 風",
+                        style = Kaze.type.overline.copy(fontSize = 11.sp, letterSpacing = 0.32.em),
+                        color = c.text.copy(alpha = 0.08f),
+                        maxLines = 1,
+                        modifier = Modifier
+                            .align(Alignment.CenterEnd)
+                            .offset(x = 58.dp, y = 18.dp)
+                            .rotate(90f),
+                    )
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(start = 20.dp, end = 20.dp, top = 12.dp, bottom = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        KazeIconButton(Icons.Filled.Edit, "Editar perfil", onEdit, background = Color.Transparent)
-                        KazeIconButton(Icons.Filled.Settings, "Ajustes", onSettings, background = Color.Transparent)
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            KazeWindMark(Modifier.size(22.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                if (id.isGuest) "Tu espacio" else "Hola de nuevo, ${id.displayName.substringBefore(' ')}",
+                                style = Kaze.type.titleSmall,
+                                color = c.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Row(Modifier.kazeGlass(CircleShape, tint).padding(horizontal = 2.dp)) {
+                                KazeIconButton(Icons.Filled.Edit, "Editar perfil", onEdit, background = Color.Transparent)
+                                KazeIconButton(Icons.Filled.Settings, "Ajustes", onSettings, background = Color.Transparent)
+                            }
+                        }
+                        KazeIdentityCard(
+                            id = id,
+                            art = art,
+                            tint = tint,
+                            dna = dna,
+                            library = library,
+                            flipped = cardFlipped,
+                            onToggleFlip = {
+                                haptics.play(KazeHapticCue.CONFIRM)
+                                cardFlipped = !cardFlipped
+                            },
+                        )
                     }
                 }
             }
             if (id.isGuest) item(key = "account-guest") { accountCard() }
+            item(key = "hub-actions") {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text("¿Qué quieres hacer?", style = Kaze.type.titleSmall, color = c.textMuted)
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        HubActionTile(
+                            title = "Ajustes",
+                            subtitle = "Tema, video y avisos",
+                            icon = Icons.Filled.Settings,
+                            tint = c.secondary,
+                            onClick = onSettings,
+                            modifier = Modifier.weight(1f),
+                        )
+                        HubActionTile(
+                            title = "Estadísticas",
+                            subtitle = if (dna != null && dna.totalTitles > 0) "${dna.estimatedHours} h estimadas" else "Tu ADN anime",
+                            icon = Icons.Filled.Insights,
+                            tint = tint,
+                            onClick = onStats,
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (!id.isGuest && p.gamificationEnabled) {
+                        val unlocked = achievements.count { it.unlockedAt != null }
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .clip(hubShape)
+                                .background(c.surface)
+                                .border(1.dp, c.outline, hubShape)
+                                .clickable(role = Role.Button) {
+                                    haptics.play(KazeHapticCue.TAP)
+                                    onAchievements()
+                                }
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            KazeMascot(size = 48.dp, pose = MascotPose.Cheer)
+                            Spacer(Modifier.width(12.dp))
+                            Column(Modifier.weight(1f)) {
+                                Text("Logros y progreso", style = Kaze.type.titleSmall, color = c.text)
+                                Text(
+                                    if (achievements.isNotEmpty()) "$unlocked de ${achievements.size} desbloqueados" else "Consulta tus metas",
+                                    style = Kaze.type.bodySmall, color = c.textMuted,
+                                )
+                            }
+                            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.textMuted)
+                        }
+                    }
+                }
+            }
             if (!id.isGuest) item(key = "numbers") { ProfileNumbers(library, favorites.size, tint, onStats) }
             if (favorites.isNotEmpty()) {
                 item(key = "favs-h") { SectionHeader("Animes favoritos") }
@@ -207,7 +332,7 @@ fun ProfileScreen(
                     FavoriteGallery(favorites, tint, onOpenAnime)
                 }
             }
-            if (!id.isGuest && (p.gamificationEnabled || onFriends != null)) item(key = "actions") {
+            if (!id.isGuest && onFriends != null) item(key = "actions") {
                 ProfileLinks(
                     onFriends = onFriends,
                     onAchievements = onAchievements.takeIf { p.gamificationEnabled },
@@ -219,7 +344,8 @@ fun ProfileScreen(
                 item(key = "dna") {
                     Box(
                         Modifier.fillMaxWidth().padding(20.dp).clip(Kaze.style.cardShape).background(c.surface)
-                            .then(if (LocalAmbientEffects.current) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.09f else 0.23f) else Modifier)
+                            .border(1.dp, c.outline, Kaze.style.cardShape)
+                            .then(if (LocalAmbientEffects.current) Modifier.kazeAmbientLight(tint, if (c.isLight) 0.09f else 0.20f) else Modifier)
                             .clickable(role = Role.Button, onClickLabel = "Abrir estadísticas", onClick = onStats),
                     ) {
                         Icon(Icons.Filled.Biotech, null, tint = tint.copy(alpha = 0.19f),
@@ -260,6 +386,9 @@ fun ProfileScreen(
                 items(activity.take(15), key = { "act-${it.id}" }) { e ->
                     ProfileJournalRow(e.type, e.title, e.detail, e.createdAt)
                 }
+            }
+            item(key = "hub-version") {
+                ProfileVersionCard(onSettings)
             }
         }
         AnimatedVisibility(
@@ -594,32 +723,304 @@ fun ProfileStatsScreen(onBack: () -> Unit, vm: ProfileViewModel = hiltViewModel(
     }
 }
 
+/**
+ * Tarjeta de identidad KAZE inclinable en 3D con el sensor del teléfono y volteable al tocar,
+ * revelando el pasaporte / resumen estilo código de barras de Mochy Music.
+ */
+@Composable
+fun KazeIdentityCard(
+    id: ProfileIdentity,
+    art: String?,
+    tint: Color,
+    dna: AnimeDna?,
+    library: List<LibraryEntry>?,
+    flipped: Boolean,
+    onToggleFlip: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = Kaze.colors
+    val reduced = Kaze.reducedMotion
+    val tilt by rememberDeviceTilt(enabled = !reduced)
+    val rotation by animateFloatAsState(
+        targetValue = if (flipped) 180f else 0f,
+        animationSpec = if (reduced) tween(0) else KazeSpringTokens.Morph,
+        label = "id-card-flip",
+    )
+    val showBack = rotation > 90f
+    val shape = RoundedCornerShape(24.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val episodes = remember(library) { library.orEmpty().sumOf { it.progress } }
+    val completed = remember(library) { library.orEmpty().count { it.status == LibraryStatus.COMPLETED } }
+
+    Box(
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 176.dp)
+            .pressScale(interaction, 0.985f)
+            .graphicsLayer {
+                cameraDistance = 16f * density
+                rotationY = rotation + if (reduced) 0f else tilt.x * 5.5f
+                rotationX = if (reduced) 0f else -tilt.y * 4.5f
+            }
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(lerp(c.surface, tint, 0.14f), c.surface, c.background)))
+            .border(
+                1.dp,
+                Brush.linearGradient(listOf(tint.copy(alpha = 0.45f), c.outline, c.accent.copy(alpha = 0.25f))),
+                shape,
+            )
+            .clickable(interaction, null, role = Role.Button, onClickLabel = "Voltear tarjeta de identidad", onClick = onToggleFlip)
+            .damageBoundary(),
+    ) {
+        if (!showBack) {
+            if (!art.isNullOrBlank()) {
+                AnimeImage(art, null, Modifier.matchParentSize().alpha(0.32f), placeholderColor = c.surface)
+                Box(
+                    Modifier.matchParentSize().background(
+                        Brush.horizontalGradient(
+                            0f to c.background.copy(alpha = 0.90f),
+                            0.55f to c.surface.copy(alpha = 0.72f),
+                            1f to tint.copy(alpha = 0.22f),
+                        )
+                    )
+                )
+            }
+            // Reflejo holográfico sutil que acompaña la inclinación del dispositivo.
+            Box(
+                Modifier.matchParentSize().drawWithCache {
+                    val shine = Brush.linearGradient(
+                        listOf(Color.Transparent, Color.White.copy(alpha = if (c.isLight) 0.12f else 0.06f), Color.Transparent),
+                        start = Offset(size.width * (0.2f + tilt.x * 0.25f), 0f),
+                        end = Offset(size.width * (0.8f + tilt.x * 0.25f), size.height),
+                    )
+                    onDrawBehind { drawRect(shine) }
+                }
+            )
+            Column(
+                Modifier.fillMaxWidth().padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                    val avatarMod = Modifier
+                        .size(72.dp)
+                        .background(c.background, CircleShape)
+                        .border(2.dp, Brush.sweepGradient(listOf(c.secondary, tint, c.accent, c.secondary)), CircleShape)
+                        .padding(3.dp)
+                    ProfileAvatar(id, avatarMod, large = true)
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            id.displayName,
+                            style = Kaze.type.headline,
+                            color = c.text,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.semantics { heading() },
+                        )
+                        val handle = id.username?.takeIf { it.isNotBlank() }?.let { "@$it" } ?: if (id.isGuest) "Perfil de invitado" else ""
+                        if (handle.isNotEmpty()) Text(handle, style = Kaze.type.bodySmall, color = c.textMuted)
+                        if (dna != null && dna.totalTitles > 0) {
+                            Text(dna.archetype, style = Kaze.type.overline, color = tint)
+                        }
+                    }
+                }
+                if (id.bio.isNotBlank()) {
+                    Text(id.bio, style = Kaze.type.bodySmall, color = c.text.copy(alpha = 0.85f), maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("KAZE PASS · TOQUE PARA VOLTEAR", style = Kaze.type.overline, color = c.textMuted.copy(alpha = 0.75f), modifier = Modifier.weight(1f))
+                    Text(
+                        if (id.isGuest) "LOCAL" else "#${(id.username ?: id.displayName).hashCode().and(0xFFFF).toString().padStart(5, '0')}",
+                        style = Kaze.type.overline,
+                        color = tint,
+                    )
+                }
+            }
+        } else {
+            // Cara trasera: resumen tipo ticket japonés / código de barras.
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { rotationY = 180f }
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Text("PASAPORTE KAZE", style = Kaze.type.overline, color = tint, modifier = Modifier.weight(1f))
+                    Text("Toca para volver", style = Kaze.type.bodySmall, color = c.textMuted)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    PassportStat("EPISODIOS", "$episodes")
+                    PassportStat("COMPLETADOS", "$completed")
+                    PassportStat("HORAS", "${dna?.estimatedHours ?: 0} h")
+                }
+                Canvas(Modifier.fillMaxWidth().height(34.dp)) {
+                    val bars = 38
+                    val step = size.width / bars
+                    val seed = (id.displayName.hashCode() and 0x7FFFFFFF) + 17
+                    for (i in 0 until bars) {
+                        val h = ((seed * (i + 3)) % 13)
+                        val w = if (h % 3 == 0) step * 0.62f else step * 0.30f
+                        drawRect(
+                            color = if (i % 7 == 0) tint else c.text.copy(alpha = 0.72f),
+                            topLeft = Offset(i * step, 0f),
+                            size = Size(w, size.height),
+                        )
+                    }
+                }
+                Text(
+                    dna?.genreShare?.firstOrNull()?.let { "Género dominante: ${com.kaze.mobile.domain.model.genreLabel(it.first)}" }
+                        ?: "Añade animes para generar tu ADN y estadísticas.",
+                    style = Kaze.type.bodySmall,
+                    color = c.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PassportStat(label: String, value: String) {
+    val c = Kaze.colors
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(value, style = Kaze.type.headline, color = c.text)
+        Text(label, style = Kaze.type.overline, color = c.textMuted)
+    }
+}
+
+@Composable
+private fun HubActionTile(
+    title: String,
+    subtitle: String,
+    icon: ImageVector,
+    tint: Color,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(22.dp)
+    Column(
+        modifier
+            .heightIn(min = 96.dp)
+            .pressScale(interaction, 0.965f)
+            .clip(shape)
+            .background(c.surface)
+            .border(1.dp, c.outline, shape)
+            .clickable(interaction, null, role = Role.Button) {
+                haptics.play(KazeHapticCue.TAP)
+                onClick()
+            }
+            .padding(14.dp),
+        verticalArrangement = Arrangement.SpaceBetween,
+    ) {
+        Box(
+            Modifier.size(32.dp).clip(RoundedCornerShape(10.dp)).background(tint.copy(alpha = 0.14f)),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(18.dp))
+        }
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Text(title, style = Kaze.type.titleSmall, color = c.text)
+            Text(subtitle, style = Kaze.type.bodySmall, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}
+
+@Composable
+private fun ProfileVersionCard(onSettings: () -> Unit) {
+    val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val shape = RoundedCornerShape(22.dp)
+    Box(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 20.dp, vertical = 14.dp)
+            .clip(shape)
+            .background(c.surface)
+            .border(1.dp, c.outline, shape)
+            .clickable(role = Role.Button) {
+                haptics.play(KazeHapticCue.TAP)
+                onSettings()
+            },
+    ) {
+        KazeWindMark(Modifier.align(Alignment.CenterEnd).offset(x = 14.dp).size(84.dp).alpha(0.32f))
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text("VERSIÓN DE KAZE", style = Kaze.type.overline, color = c.textMuted)
+                Text(BuildConfig.VERSION_NAME, style = Kaze.type.display, color = c.text)
+            }
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(50))
+                    .background(c.primary.copy(alpha = 0.16f))
+                    .padding(horizontal = 12.dp, vertical = 5.dp),
+            ) {
+                Text("Buscar", style = Kaze.type.label, color = c.primary)
+            }
+        }
+    }
+}
+
 /** Local (guest) profile editor. Signed-in users edit their backend profile instead. */
 @Composable
 fun EditLocalProfileScreen(onBack: () -> Unit, vm: ProfileViewModel = hiltViewModel()) {
     val prefs by vm.prefs.collectAsStateWithLifecycle()
+    val dna by vm.dna.collectAsStateWithLifecycle()
     val p = prefs ?: return
+    val haptics = LocalKazeHaptics.current
     var name by rememberSaveable { mutableStateOf(p.localDisplayName) }
     var bio by rememberSaveable { mutableStateOf(p.localBio) }
     var theme by rememberSaveable { mutableStateOf(p.profileTheme) }
     var genres by rememberSaveable { mutableStateOf(p.favoriteGenres) }
     val c = Kaze.colors
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    val previewTint = theme?.let(KazePalettes::of)?.primary ?: c.primary
+    val previewId = ProfileIdentity(
+        displayName = name.ifBlank { "Invitado" },
+        username = null,
+        bio = bio,
+        avatarUrl = null,
+        bannerUrl = null,
+        theme = theme,
+        isGuest = true,
+    )
+    Column(Modifier.fillMaxSize().kazeAtmosphere(previewTint, focus = 0.85f).verticalScroll(rememberScrollState())) {
         KazeTopBar("Editar perfil", onBack, subtitle = "Perfil de invitado — se queda en este dispositivo")
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text("Vista previa en vivo", style = Kaze.type.overline, color = c.textMuted)
+            KazeIdentityCard(
+                id = previewId,
+                art = null,
+                tint = previewTint,
+                dna = dna,
+                library = null,
+                flipped = false,
+                onToggleFlip = {},
+            )
             Field("Nombre visible", name, { name = it.take(40) })
-            Field("Biografía", bio, { bio = it.take(300) }, singleLine = false)
+            Field("Biografía (${bio.length}/300)", bio, { bio = it.take(300) }, singleLine = false)
             Text("Color de tu perfil", style = Kaze.type.title, color = c.text)
             Text("Solo cambia cómo ven tu perfil. El tema de la app está en Ajustes → Apariencia.", style = Kaze.type.bodySmall, color = c.textMuted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                KazeChip("Igual que la app", selected = theme == null, onClick = { theme = null })
-                KazeThemeId.entries.forEach { t -> KazeChip(t.label, selected = theme == t, onClick = { theme = t }) }
+                KazeChip("Igual que la app", selected = theme == null, onClick = { haptics.play(KazeHapticCue.TICK); theme = null })
+                KazeThemeId.entries.forEach { t -> KazeChip(t.label, selected = theme == t, onClick = { haptics.play(KazeHapticCue.TICK); theme = t }) }
             }
             Text("Géneros favoritos", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AniListCatalog.genres.forEach { g -> KazeChip(com.kaze.mobile.domain.model.genreLabel(g), selected = g in genres, onClick = { genres = if (g in genres) genres - g else genres + g }) }
+                AniListCatalog.genres.forEach { g -> KazeChip(com.kaze.mobile.domain.model.genreLabel(g), selected = g in genres, onClick = { haptics.play(KazeHapticCue.TICK); genres = if (g in genres) genres - g else genres + g }) }
             }
-            KazeButton("Guardar", { vm.saveLocal(name, bio, theme); vm.setFavoriteGenres(genres); onBack() }, modifier = Modifier.fillMaxWidth())
+            KazeButton("Guardar", {
+                haptics.play(KazeHapticCue.CONFIRM)
+                vm.saveLocal(name, bio, theme)
+                vm.setFavoriteGenres(genres)
+                onBack()
+            }, modifier = Modifier.fillMaxWidth())
             KazeButton("Cancelar", onBack, kind = KazeButtonKind.Ghost, modifier = Modifier.fillMaxWidth())
         }
     }

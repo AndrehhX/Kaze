@@ -8,6 +8,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -83,11 +84,15 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -104,6 +109,9 @@ import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
+import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
+import com.kaze.mobile.core.designsystem.motion.pressScale
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.data.playback.DownloadStatus
@@ -270,13 +278,77 @@ private fun FollowingTab(vm: LibraryViewModel, searching: Boolean, onOpen: (Int)
                     }
                     KazeIconButton(Icons.Filled.Tune, "Filtrar y ordenar", { filterSheet = true })
                 }
-                if (ui.loaded && ui.all.isNotEmpty()) FlowRow(
-                    Modifier.padding(top = 6.dp, bottom = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    KazeChip("Todos", selected = filter.status == null && !filter.favoritesOnly, onClick = { vm.setStatus(null) })
-                    KazeChip("Favoritos ${ui.favorites}", icon = Icons.Filled.Favorite, selected = filter.favoritesOnly, onClick = vm::showFavorites)
+                if (ui.loaded && ui.all.isNotEmpty()) {
+                    val watching = ui.all.filter { it.status == LibraryStatus.WATCHING }
+                    val completed = ui.all.filter { it.status == LibraryStatus.COMPLETED }
+                    val planning = ui.all.filter { it.status == LibraryStatus.PLANNING }
+                    val favs = ui.all.filter { it.isFavorite }
+                    val haptics = LocalKazeHaptics.current
+                    Column(
+                        Modifier.padding(top = 6.dp, bottom = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LibraryBentoTile(
+                                title = "Viendo",
+                                count = watching.size,
+                                covers = watching.mapNotNull { it.coverUrl }.take(2),
+                                tint = c.primary,
+                                selected = filter.status == LibraryStatus.WATCHING && !filter.favoritesOnly,
+                                onClick = {
+                                    haptics.play(KazeHapticCue.TICK)
+                                    vm.setStatus(if (filter.status == LibraryStatus.WATCHING) null else LibraryStatus.WATCHING)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            LibraryBentoTile(
+                                title = "Completados",
+                                count = completed.size,
+                                covers = completed.mapNotNull { it.coverUrl }.take(2),
+                                tint = c.success,
+                                selected = filter.status == LibraryStatus.COMPLETED && !filter.favoritesOnly,
+                                onClick = {
+                                    haptics.play(KazeHapticCue.TICK)
+                                    vm.setStatus(if (filter.status == LibraryStatus.COMPLETED) null else LibraryStatus.COMPLETED)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            LibraryBentoTile(
+                                title = "Por ver",
+                                count = planning.size,
+                                covers = planning.mapNotNull { it.coverUrl }.take(2),
+                                tint = c.secondary,
+                                selected = filter.status == LibraryStatus.PLANNING && !filter.favoritesOnly,
+                                onClick = {
+                                    haptics.play(KazeHapticCue.TICK)
+                                    vm.setStatus(if (filter.status == LibraryStatus.PLANNING) null else LibraryStatus.PLANNING)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            LibraryBentoTile(
+                                title = "Favoritos",
+                                count = favs.size,
+                                covers = favs.mapNotNull { it.coverUrl }.take(2),
+                                tint = c.accent,
+                                selected = filter.favoritesOnly,
+                                onClick = {
+                                    haptics.play(KazeHapticCue.TICK)
+                                    vm.showFavorites()
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                    }
+                    FlowRow(
+                        Modifier.padding(bottom = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        KazeChip("Todos", selected = filter.status == null && !filter.favoritesOnly, onClick = { vm.setStatus(null) })
+                        KazeChip("Favoritos ${ui.favorites}", icon = Icons.Filled.Favorite, selected = filter.favoritesOnly, onClick = vm::showFavorites)
+                    }
                 }
             }
         }
@@ -395,6 +467,91 @@ private fun FollowingRow(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LibraryBentoTile(
+    title: String,
+    count: Int,
+    covers: List<String>,
+    tint: Color,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val c = Kaze.colors
+    val interaction = remember { MutableInteractionSource() }
+    val shape = RoundedCornerShape(20.dp)
+    val bgTop = if (selected) lerp(c.surface, tint, if (c.isLight) 0.14f else 0.22f) else lerp(c.surface, tint, if (c.isLight) 0.04f else 0.07f)
+    val bgBottom = if (selected) lerp(c.surfaceHigh, tint, if (c.isLight) 0.20f else 0.28f) else c.surfaceHigh.copy(alpha = if (c.isLight) 0.92f else 0.88f)
+    val borderColor = if (selected) tint.copy(alpha = 0.72f) else c.text.copy(alpha = if (c.isLight) 0.08f else 0.09f)
+
+    Box(
+        modifier
+            .height(92.dp)
+            .pressScale(interaction, 0.97f)
+            .clip(shape)
+            .background(Brush.linearGradient(listOf(bgTop, bgBottom)))
+            .border(if (selected) 1.5.dp else 1.dp, borderColor, shape)
+            .clickable(interactionSource = interaction, indication = androidx.compose.material3.ripple(), role = Role.Button, onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 12.dp),
+    ) {
+        if (covers.isNotEmpty()) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .width(66.dp)
+                    .height(68.dp),
+            ) {
+                covers.getOrNull(1)?.let { url ->
+                    AnimeImage(
+                        url,
+                        null,
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(42.dp)
+                            .aspectRatio(0.7f)
+                            .offset(x = (-18).dp, y = 4.dp)
+                            .graphicsLayer { rotationZ = -9f; alpha = 0.84f }
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.16f), RoundedCornerShape(8.dp)),
+                    )
+                }
+                covers.getOrNull(0)?.let { url ->
+                    AnimeImage(
+                        url,
+                        null,
+                        Modifier
+                            .align(Alignment.CenterEnd)
+                            .width(44.dp)
+                            .aspectRatio(0.7f)
+                            .offset(x = 2.dp, y = (-2).dp)
+                            .graphicsLayer { rotationZ = 6f }
+                            .clip(RoundedCornerShape(8.dp))
+                            .border(1.dp, Color.White.copy(alpha = 0.24f), RoundedCornerShape(8.dp)),
+                    )
+                }
+            }
+        }
+        Column(
+            Modifier.align(Alignment.CenterStart).padding(end = if (covers.isNotEmpty()) 58.dp else 0.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                count.toString(),
+                style = Kaze.type.headline.copy(fontWeight = FontWeight.Bold, fontFeatureSettings = "tnum"),
+                color = if (selected) tint else c.text,
+                maxLines = 1,
+            )
+            Text(
+                title,
+                style = Kaze.type.label,
+                color = if (selected) c.text else c.textMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
         }
     }
 }

@@ -1,6 +1,7 @@
 package com.kaze.mobile.core.designsystem.components
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -10,8 +11,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.Stable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawWithCache
@@ -19,6 +25,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
@@ -26,6 +33,7 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.util.lerp
 import com.kaze.mobile.R
@@ -35,6 +43,39 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.sin
+
+private val LaunchMoveEasing = CubicBezierEasing(0.55f, 0f, 0.1f, 1f)
+private val LaunchScaleEasing = CubicBezierEasing(0.45f, 0f, 0.1f, 1f)
+private val LaunchRiseEasing = CubicBezierEasing(0.2f, 0f, 0f, 1f)
+
+/** Estado compartido entre la intro de arranque y las secciones de Inicio para coordinar su subida. */
+@Stable
+class KazeLaunchGateState(plays: Boolean) {
+    val rise = Animatable(if (plays) 0f else 1f)
+    var done by mutableStateOf(!plays)
+        internal set
+
+    internal fun riseAt(order: Int): Float {
+        val totalMs = 520f + 3 * 50f
+        val localMs = rise.value * totalMs - order * 50f
+        return LaunchRiseEasing.transform((localMs / 520f).coerceIn(0f, 1f))
+    }
+}
+
+val LocalKazeLaunchGate = staticCompositionLocalOf<KazeLaunchGateState?> { null }
+
+/** Hace que cada bloque de Inicio se eleve escalonado (50ms) cuando aterriza el símbolo de KAZE. */
+@Composable
+fun Modifier.kazeLaunchRise(order: Int, distance: Dp = 44.dp): Modifier {
+    val gate = LocalKazeLaunchGate.current ?: return this
+    if (gate.done || Kaze.reducedMotion) return this
+    return graphicsLayer {
+        val p = gate.riseAt(order)
+        alpha = p
+        translationY = (1f - p) * distance.toPx()
+        compositingStrategy = CompositingStrategy.ModulateAlpha
+    }
+}
 
 /** Las tres diagonales del KazeMark original, en su sistema de coordenadas 40 × 40. */
 @Composable
@@ -66,11 +107,20 @@ private fun WindStrokes(modifier: Modifier, revealStroke: () -> Float) {
 
 /** La capa visual deja los gestos y la semántica en manos de la pantalla ya compuesta. */
 @Composable
-fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinished: () -> Unit) {
+fun KazeLaunchIntro(
+    canStart: () -> Boolean,
+    brandPosition: () -> Rect?,
+    onFinished: () -> Unit,
+    gateState: KazeLaunchGateState? = null,
+) {
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         withTimeoutOrNull(900) { snapshotFlow(canStart).first { it } }
         progress.animateTo(1f, tween(KazeMotion.Launch, easing = LinearEasing))
+        if (gateState != null && !gateState.done) {
+            gateState.rise.animateTo(1f, tween(620, easing = LinearEasing))
+            gateState.done = true
+        }
         onFinished()
     }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -80,25 +130,25 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
                 val origin = Offset(size.width / 2f, size.height / 2f)
                 val radius = size.minDimension * 0.53f
                 val glow = Brush.radialGradient(
-                    listOf(Color(0xFF393A64), Color(0xFF292239).copy(alpha = 0.64f), Color.Transparent),
+                    listOf(Color(0xFF2E224A), Color(0xFF171324).copy(alpha = 0.68f), Color.Transparent),
                     center = origin, radius = radius,
                 )
                 val reflected = Brush.radialGradient(
-                    listOf(Color(0xFF36545F).copy(alpha = 0.38f), Color.Transparent),
+                    listOf(Color(0xFF1E3E52).copy(alpha = 0.34f), Color.Transparent),
                     center = origin + Offset(-radius * 0.69f, radius * 0.4f), radius = radius,
                 )
                 onDrawBehind {
                     val motion = progress.value
-                    val fade = 1f - reveal(motion, 0.55f, 0.94f)
-                    drawRect(Color(0xFF101318), alpha = fade)
+                    val fade = 1f - reveal(motion, 0.56f, 0.93f)
+                    drawRect(Color(0xFF08090D), alpha = fade)
                     val glowAlpha = fade * reveal(motion, 0f, 0.24f)
                     drawRect(glow, alpha = glowAlpha)
                     drawRect(reflected, alpha = glowAlpha)
                     val ripple = reveal(motion, 0.10f, 0.58f)
                     if (ripple in 0.001f..0.999f) drawCircle(
-                        Color(0xFFA86AF3), radius = lerp(55.dp.toPx(), 115.dp.toPx(), ripple),
+                        Color(0xFFB975FF), radius = lerp(55.dp.toPx(), 118.dp.toPx(), ripple),
                         center = origin, alpha = 0.36f * sin(ripple * PI.toFloat()),
-                        style = Stroke(1.1.dp.toPx()),
+                        style = Stroke(1.2.dp.toPx()),
                     )
                 }
             },
@@ -146,18 +196,20 @@ fun KazeLaunchIntro(canStart: () -> Boolean, brandPosition: () -> Rect?, onFinis
         WindStrokes(
             Modifier.size(markSize).graphicsLayer {
                 val motion = progress.value
-                val travel = reveal(motion, 0.76f, 1f)
+                val rawTravel = ((motion - 0.72f) / 0.28f).coerceIn(0f, 1f)
+                val moveT = LaunchMoveEasing.transform(rawTravel)
+                val scaleT = LaunchScaleEasing.transform(rawTravel)
                 val target = brandPosition()
                 val destinationScale = (target?.width ?: 28.dp.toPx()) / size.width
-                scaleX = lerp(0.86f + 0.14f * reveal(motion, 0.52f, 0.70f), destinationScale, travel)
+                scaleX = lerp(0.86f + 0.14f * reveal(motion, 0.50f, 0.68f), destinationScale, scaleT)
                 scaleY = scaleX
                 if (target != null) {
-                    translationX = (target.center.x - sceneWidth.toPx() / 2f) * travel
-                    translationY = (target.center.y - sceneHeight.toPx() / 2f) * travel
+                    translationX = (target.center.x - sceneWidth.toPx() / 2f) * moveT
+                    translationY = (target.center.y - sceneHeight.toPx() / 2f) * moveT
                 }
-                alpha = if (target == null) 1f - travel else 1f
+                alpha = if (target == null) 1f - moveT else 1f
             },
-            revealStroke = { reveal(progress.value, 0.45f, 0.66f) },
+            revealStroke = { reveal(progress.value, 0.44f, 0.66f) },
         )
     }
 }

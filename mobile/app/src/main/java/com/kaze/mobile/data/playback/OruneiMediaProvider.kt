@@ -34,7 +34,7 @@ private data class SessionPayload(
     val seriesId: String,
     val episodeId: String,
     val preferredAudio: String = "sub",
-    val preferredServer: String = "fast",
+    val preferredServer: String? = null,
     /** "av1" pide el MP4 1080p; "h264" se queda en el MP4 720p compatible. */
     val codecPreference: String? = null,
 )
@@ -136,7 +136,19 @@ class OruneiMediaProvider @Inject constructor(
         episode: Int,
         animeTitle: String,
         preferredAudio: String,
+    ): Outcome<PlaybackSource> = resolve(animeId, episode, animeTitle, preferredAudio, preferredServer = null)
+
+    override suspend fun resolve(
+        animeId: Int,
+        episode: Int,
+        animeTitle: String,
+        preferredAudio: String,
+        preferredServer: String?,
     ): Outcome<PlaybackSource> = withContext(Dispatchers.IO) {
+        val serverParam = when (preferredServer?.lowercase()) {
+            "fast", "clean" -> preferredServer.lowercase()
+            else -> null
+        }
         // Las descargas se reproducen desde PlayerViewModel (DownloadRepository.offlineItem).
         // 2. Request live streaming session from Orunei
         try {
@@ -144,7 +156,7 @@ class OruneiMediaProvider @Inject constructor(
                 seriesId = animeId.toString(),
                 episodeId = episode.toString(),
                 preferredAudio = preferredAudio,
-                preferredServer = "clean",
+                preferredServer = serverParam,
                 codecPreference = if (av1CapabilityCheck()) "av1" else "h264",
             )
             val body = json.encodeToString(SessionPayload.serializer(), payload)

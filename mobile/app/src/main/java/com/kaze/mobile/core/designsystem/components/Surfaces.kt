@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.lerp
@@ -33,6 +34,8 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
 import com.kaze.mobile.core.designsystem.motion.pressScale
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.Ornament
@@ -53,12 +56,13 @@ fun KazeCard(
 ) {
     val c = Kaze.colors
     val style = Kaze.style
+    val haptics = LocalKazeHaptics.current
     val interaction = remember { MutableInteractionSource() }
     val base = when (style.ornament) {
         Ornament.GLOW -> modifier
             .clip(shape)
             .background(if (highlighted) c.surfaceHigh else c.surface)
-            .then(if (highlighted) Modifier.border(1.dp, c.primary.copy(alpha = 0.43f), shape) else Modifier)
+            .border(1.dp, if (highlighted) c.primary.copy(alpha = 0.45f) else c.outline, shape)
         Ornament.PETAL -> modifier
             .shadow(if (highlighted) 14.dp else 6.dp, shape, ambientColor = c.primary.copy(alpha = 0.4f), spotColor = c.primary.copy(alpha = 0.35f))
             .clip(shape)
@@ -76,7 +80,10 @@ fun KazeCard(
     val clickable = if (onClick != null) {
         Modifier
             .pressScale(interaction, 0.98f)
-            .clickable(interaction, indication = androidx.compose.material3.ripple(color = c.primary), onClickLabel = onClickLabel, role = Role.Button, onClick = onClick)
+            .clickable(interaction, indication = androidx.compose.material3.ripple(color = c.primary), onClickLabel = onClickLabel, role = Role.Button) {
+                haptics.play(KazeHapticCue.TAP)
+                onClick()
+            }
     } else Modifier
     Box(base.then(clickable).padding(padding)) {
         CompositionLocalProvider(LocalContentColor provides c.text) { content() }
@@ -108,16 +115,27 @@ fun KazeButton(
     val c = Kaze.colors
     val style = Kaze.style
     val shape = style.buttonShape
+    val haptics = LocalKazeHaptics.current
     val interaction = remember { MutableInteractionSource() }
     val alpha = if (enabled) 1f else 0.45f
     val bg: Modifier = when (kind) {
         KazeButtonKind.Primary -> when (style.ornament) {
-            Ornament.GLOW -> Modifier.background(lerp(c.primary, c.text, 0.52f).copy(alpha = alpha), shape)
+            Ornament.GLOW -> Modifier
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(
+                            c.primary.copy(alpha = alpha),
+                            lerp(c.primary, c.accent, 0.24f).copy(alpha = alpha),
+                        )
+                    ),
+                    shape,
+                )
+                .border(1.dp, Color.White.copy(alpha = 0.22f * alpha), shape)
             Ornament.CIRCUIT -> Modifier.background(c.primary.copy(alpha = alpha), shape)
             else -> Modifier.background(c.primary.copy(alpha = alpha), shape)
         }
         KazeButtonKind.Secondary -> Modifier
-            .background(c.surfaceHigh.copy(alpha = 0.9f * alpha), shape)
+            .background(c.surfaceHigh.copy(alpha = 0.92f * alpha), shape)
             .border(1.dp, c.outline.copy(alpha = c.outline.alpha * alpha), shape)
         KazeButtonKind.Ghost -> Modifier
     }
@@ -131,7 +149,10 @@ fun KazeButton(
             .defaultMinSize(minHeight = minHeight, minWidth = 48.dp)
             .clip(shape)
             .then(bg)
-            .clickable(interaction, androidx.compose.material3.ripple(), enabled = enabled && !loading, role = Role.Button, onClick = onClick)
+            .clickable(interaction, androidx.compose.material3.ripple(), enabled = enabled && !loading, role = Role.Button) {
+                haptics.play(KazeHapticCue.TAP)
+                onClick()
+            }
             .padding(horizontal = 20.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
@@ -163,14 +184,18 @@ fun KazeIconButton(
     background: Color = Color.Transparent,
     enabled: Boolean = true,
 ) {
+    val haptics = LocalKazeHaptics.current
     val interaction = remember { MutableInteractionSource() }
     Box(
         modifier
-            .pressScale(interaction, 0.95f)
+            .pressScale(interaction, 0.94f)
             .size(48.dp)
             .clip(androidx.compose.foundation.shape.CircleShape)
             .background(background)
-            .clickable(interaction, androidx.compose.material3.ripple(bounded = false, radius = 24.dp), enabled = enabled, role = Role.Button, onClickLabel = contentDescription, onClick = onClick),
+            .clickable(interaction, androidx.compose.material3.ripple(bounded = false, radius = 24.dp), enabled = enabled, role = Role.Button, onClickLabel = contentDescription) {
+                haptics.play(KazeHapticCue.TAP)
+                onClick()
+            },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, contentDescription = contentDescription, tint = tint.copy(alpha = if (enabled) 1f else 0.4f))

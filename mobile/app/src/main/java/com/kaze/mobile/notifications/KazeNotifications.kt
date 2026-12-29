@@ -154,32 +154,37 @@ class KazeRefreshWorker @AssistedInject constructor(
             }
         }
 
-        if (p.notifyEpisodes && account != null && !inputData.getBoolean(SOCIAL_ONLY, false)) {
-            val key = "episodes_checked_$account"
+        if (p.notifyEpisodes && !inputData.getBoolean(SOCIAL_ONLY, false)) {
+            val owner = account ?: "local"
+            val key = "episodes_checked_$owner"
             val legacy = store.getLong("episodes_checked", store.getLong("last_check", nowSec - 3600))
             val episodeSince = store.getLong(key, legacy).coerceIn(nowSec - 2 * 86_400, nowSec)
             // Lo que estás viendo (la app lo agrega sola a "Viendo" al terminar un episodio).
             val watching = library.snapshot().filter { it.status == LibraryStatus.WATCHING || it.status == LibraryStatus.REWATCHING }
-            val progressById = watching.associate { it.animeId to it.progress }
-            // Margen para que el episodio ya esté en el servidor cuando llegue el aviso.
-            val r = anilist.airingFor(watching.map { it.animeId }, episodeSince - SOURCE_DELAY_SEC, nowSec - SOURCE_DELAY_SEC)
-            if (r is Outcome.Success && account == social.activeAccountId) {
-                r.value
-                // Solo si vas al día (viste el anterior): como Crunchyroll, "ya salió el siguiente".
-                .filter { slot -> progressById[slot.anime.id] == slot.episode - 1 }
-                .forEach { slot ->
-                    val a = slot.anime
-                    val image = cover(a.coverUrl)
-                    if (account != social.activeAccountId) return@withLock Result.success()
-                    notifier.post(
-                        KazeChannel.EPISODES, a.id * 1000 + slot.episode,
-                        "Nuevo episodio · ${a.displayTitle}",
-                        "Episodio ${slot.episode} emitido según el calendario de AniList.",
-                        "kaze://anime/${a.id}", largeIcon = image,
-                    )
-                }
+            if (watching.isNotEmpty()) {
+                val progressById = watching.associate { it.animeId to it.progress }
+                // Margen para que el episodio ya esté en el servidor cuando llegue el aviso.
+                val r = anilist.airingFor(watching.map { it.animeId }, episodeSince - SOURCE_DELAY_SEC, nowSec - SOURCE_DELAY_SEC)
+                if (r is Outcome.Success && account == social.activeAccountId) {
+                    r.value
+                        // Solo si vas al día (viste el anterior): como Crunchyroll, "ya salió el siguiente".
+                        .filter { slot -> progressById[slot.anime.id] == slot.episode - 1 }
+                        .forEach { slot ->
+                            val a = slot.anime
+                            val image = cover(a.coverUrl)
+                            if (account != social.activeAccountId) return@withLock Result.success()
+                            notifier.post(
+                                KazeChannel.EPISODES, a.id * 1000 + slot.episode,
+                                "Nuevo episodio · ${a.displayTitle}",
+                                "Episodio ${slot.episode} emitido según el calendario de AniList.",
+                                "kaze://anime/${a.id}", largeIcon = image,
+                            )
+                        }
+                    store.edit().putLong(key, nowSec).apply()
+                } else if (r is Outcome.Failure) retry = true
+            } else {
                 store.edit().putLong(key, nowSec).apply()
-            } else if (r is Outcome.Failure) retry = true
+            }
         }
         if (retry) Result.retry() else Result.success()
     }

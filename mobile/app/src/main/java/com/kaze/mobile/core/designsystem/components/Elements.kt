@@ -13,6 +13,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -35,10 +36,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -169,6 +173,48 @@ fun KazeSpinner(modifier: Modifier = Modifier.size(32.dp), color: Color = Kaze.c
     }
 }
 
+/** Contenedor de esqueletos que comparte una sola onda de opacidad aislada en damageBoundary. */
+@Composable
+fun BonesHost(
+    modifier: Modifier = Modifier,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val reduced = LocalReducedMotion.current
+    if (reduced) {
+        Column(modifier = modifier, content = content)
+        return
+    }
+    val wave = rememberInfiniteTransition(label = "bones-wave")
+    val phase = wave.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
+        label = "bones-phase",
+    )
+    Column(
+        modifier = modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .damageBoundary()
+            .drawWithContent {
+                drawContent()
+                val h = size.height.coerceAtLeast(1f)
+                val band = h * 0.72f
+                val center = -band + phase.value * (h + band * 2f)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.45f),
+                        0.5f to Color.Black,
+                        1f to Color.Black.copy(alpha = 0.45f),
+                        startY = center - band,
+                        endY = center + band,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            },
+        content = content,
+    )
+}
+
 /** Shimmering placeholder block; the shimmer is a draw-phase animation only. */
 @Composable
 fun SkeletonBlock(modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = Kaze.style.posterShape) {
@@ -179,6 +225,7 @@ fun SkeletonBlock(modifier: Modifier = Modifier, shape: androidx.compose.ui.grap
     Box(
         modifier
             .clip(shape)
+            .damageBoundary()
             .drawWithContent {
                 val base = c.surfaceHigh
                 drawRect(base)

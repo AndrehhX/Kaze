@@ -32,12 +32,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
@@ -49,7 +51,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import coil3.compose.SubcomposeAsyncImage
+import coil3.compose.AsyncImage
 import coil3.request.ImageRequest
 import coil3.request.crossfade
 import com.kaze.mobile.core.designsystem.theme.Kaze
@@ -73,13 +75,29 @@ fun AnimeImage(
         ImageFallback(modifier, fallback, contentDescription)
         return
     }
-    SubcomposeAsyncImage(
-        model = ImageRequest.Builder(LocalContext.current).data(url).crossfade(!Kaze.reducedMotion).build(),
+    var failed by remember(url) { mutableStateOf(false) }
+    var loaded by remember(url) { mutableStateOf(false) }
+    if (failed) {
+        ImageFallback(modifier, fallback, contentDescription)
+        return
+    }
+    val context = LocalContext.current
+    val reduced = Kaze.reducedMotion
+    val request = remember(url, reduced, context) {
+        ImageRequest.Builder(context)
+            .data(url)
+            .crossfade(if (reduced) 0 else 220)
+            .build()
+    }
+    AsyncImage(
+        model = request,
         contentDescription = contentDescription,
         contentScale = contentScale,
-        modifier = modifier,
-        loading = { Box(Modifier.fillMaxSize().background(fallback.copy(alpha = 0.55f))) },
-        error = { ImageFallback(Modifier.fillMaxSize(), fallback, contentDescription) },
+        onSuccess = { loaded = true },
+        onError = { failed = true },
+        modifier = modifier.drawBehind {
+            if (!loaded) drawRect(fallback.copy(alpha = 0.45f))
+        },
     )
 }
 

@@ -40,8 +40,15 @@ data class UserPrefs(
     val ambientIntensity: Float = 0.6f,
     val subtitleScale: Float = 1f,
     val subtitleBackground: Boolean = true,
-    val preferredSubtitleLanguage: String? = "en",
+    val subtitlesEnabled: Boolean = true,
+    val preferredSubtitleLanguage: String? = "es",
+    val preferredAudio: String = "sub",
+    val preferredServer: String = "auto",
+    val playerFitMode: String = "FIT",
     val skipIntroAutomatically: Boolean = false,
+    // Háptica y diseño
+    val hapticsEnabled: Boolean = true,
+    val settingsGridView: Boolean = true,
     // Descargas
     val downloadWifiOnly: Boolean = true,
     val downloadQuality: Int = 720,
@@ -83,8 +90,14 @@ class UserPreferencesRepository @Inject constructor(
         val ambientIntensity = floatPreferencesKey("ambient_intensity")
         val subtitleScale = floatPreferencesKey("subtitle_scale")
         val subtitleBackground = booleanPreferencesKey("subtitle_background")
+        val subtitlesEnabled = booleanPreferencesKey("subtitles_enabled")
         val subtitleLanguage = stringPreferencesKey("subtitle_language")
+        val preferredAudio = stringPreferencesKey("preferred_audio")
+        val preferredServer = stringPreferencesKey("preferred_server")
+        val playerFitMode = stringPreferencesKey("player_fit_mode")
         val skipIntro = booleanPreferencesKey("skip_intro_auto")
+        val hapticsEnabled = booleanPreferencesKey("haptics_enabled")
+        val settingsGridView = booleanPreferencesKey("settings_grid_view")
         val downloadWifiOnly = booleanPreferencesKey("download_wifi_only")
         val downloadQuality = androidx.datastore.preferences.core.intPreferencesKey("download_quality")
         val smartDownloads = booleanPreferencesKey("smart_downloads")
@@ -119,8 +132,14 @@ class UserPreferencesRepository @Inject constructor(
                 ambientIntensity = p[K.ambientIntensity] ?: 0.6f,
                 subtitleScale = p[K.subtitleScale] ?: 1f,
                 subtitleBackground = p[K.subtitleBackground] ?: true,
-                preferredSubtitleLanguage = p[K.subtitleLanguage] ?: "en",
+                subtitlesEnabled = p[K.subtitlesEnabled] ?: true,
+                preferredSubtitleLanguage = p[K.subtitleLanguage] ?: "es",
+                preferredAudio = p[K.preferredAudio] ?: "sub",
+                preferredServer = p[K.preferredServer] ?: "auto",
+                playerFitMode = p[K.playerFitMode] ?: "FIT",
                 skipIntroAutomatically = p[K.skipIntro] ?: false,
+                hapticsEnabled = p[K.hapticsEnabled] ?: true,
+                settingsGridView = p[K.settingsGridView] ?: true,
                 downloadWifiOnly = p[K.downloadWifiOnly] ?: true,
                 downloadQuality = p[K.downloadQuality] ?: 720,
                 smartDownloads = p[K.smartDownloads] ?: false,
@@ -165,8 +184,14 @@ class UserPreferencesRepository @Inject constructor(
     suspend fun setAmbientIntensity(v: Float) = context.dataStore.edit { it[K.ambientIntensity] = v.coerceIn(0f, 1f) }
     suspend fun setSubtitleScale(v: Float) = context.dataStore.edit { it[K.subtitleScale] = v.coerceIn(0.6f, 2f) }
     suspend fun setSubtitleBackground(v: Boolean) = context.dataStore.edit { it[K.subtitleBackground] = v }
+    suspend fun setSubtitlesEnabled(v: Boolean) = context.dataStore.edit { it[K.subtitlesEnabled] = v }
     suspend fun setSubtitleLanguage(v: String?) = context.dataStore.edit { if (v == null) it.remove(K.subtitleLanguage) else it[K.subtitleLanguage] = v }
+    suspend fun setPreferredAudio(v: String) = context.dataStore.edit { it[K.preferredAudio] = v }
+    suspend fun setPreferredServer(v: String) = context.dataStore.edit { it[K.preferredServer] = v }
+    suspend fun setPlayerFitMode(v: String) = context.dataStore.edit { it[K.playerFitMode] = v }
     suspend fun setSkipIntroAutomatically(v: Boolean) = context.dataStore.edit { it[K.skipIntro] = v }
+    suspend fun setHapticsEnabled(v: Boolean) = context.dataStore.edit { it[K.hapticsEnabled] = v }
+    suspend fun setSettingsGridView(v: Boolean) = context.dataStore.edit { it[K.settingsGridView] = v }
     suspend fun setDownloadWifiOnly(v: Boolean) = context.dataStore.edit { it[K.downloadWifiOnly] = v }
     suspend fun setDownloadQuality(v: Int) = context.dataStore.edit { it[K.downloadQuality] = v }
     suspend fun setAnalyticsEnabled(v: Boolean) = context.dataStore.edit { it[K.analytics] = v }

@@ -33,6 +33,13 @@ class SettingsViewModel @Inject constructor(
     fun setAmbientIntensity(v: Float) = viewModelScope.launch { prefs.setAmbientIntensity(v) }
     fun setSubtitleScale(v: Float) = viewModelScope.launch { prefs.setSubtitleScale(v) }
     fun setSubtitleBackground(v: Boolean) = viewModelScope.launch { prefs.setSubtitleBackground(v) }
+    fun setSubtitlesEnabled(v: Boolean) = viewModelScope.launch { prefs.setSubtitlesEnabled(v) }
+    fun setPreferredAudio(v: String) = viewModelScope.launch { prefs.setPreferredAudio(v) }
+    fun setPreferredServer(v: String) = viewModelScope.launch { prefs.setPreferredServer(v) }
+    fun setPlaybackSpeed(v: Float) = viewModelScope.launch { prefs.setPlaybackSpeed(v) }
+    fun setPlayerFitMode(v: String) = viewModelScope.launch { prefs.setPlayerFitMode(v) }
+    fun setHapticsEnabled(v: Boolean) = viewModelScope.launch { prefs.setHapticsEnabled(v) }
+    fun setSettingsGridView(v: Boolean) = viewModelScope.launch { prefs.setSettingsGridView(v) }
     fun setDownloadWifiOnly(v: Boolean) = viewModelScope.launch { prefs.setDownloadWifiOnly(v) }
     fun setDownloadQuality(v: Int) = viewModelScope.launch { prefs.setDownloadQuality(v) }
     fun setAnalytics(v: Boolean) = viewModelScope.launch { prefs.setAnalyticsEnabled(v) }

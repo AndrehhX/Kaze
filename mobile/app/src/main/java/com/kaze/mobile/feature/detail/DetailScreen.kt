@@ -83,7 +83,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kaze.mobile.core.common.KazeError
 import com.kaze.mobile.core.designsystem.components.AnimeImage
+import com.kaze.mobile.core.designsystem.components.BonesHost
 import com.kaze.mobile.core.designsystem.components.ErrorState
+import com.kaze.mobile.core.designsystem.components.FrostedChromeSurface
 import com.kaze.mobile.core.designsystem.components.KazeButton
 import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeCard
@@ -91,6 +93,7 @@ import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.Pill
 import com.kaze.mobile.core.designsystem.components.ProgressLine
+import com.kaze.mobile.core.designsystem.components.ProgressiveTopBlur
 import com.kaze.mobile.core.designsystem.components.ScoreBadge
 import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
@@ -100,6 +103,7 @@ import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.components.artworkLight
+import com.kaze.mobile.ui.shared.CoverPreviewCache
 import com.kaze.mobile.core.text.SafeRichText
 import com.kaze.mobile.domain.model.Anime
 import com.kaze.mobile.domain.model.AnimeDetail
@@ -153,6 +157,7 @@ fun DetailScreen(
     }
 
     val detail = state.data
+    val preview = remember(vm.route.id) { CoverPreviewCache.get(vm.route.id) }
     val available = detail?.availableEpisodes() ?: 0
     val currentTab = tab ?: if (available > 0) DetailTab.EPISODES else DetailTab.MORE
     Box(Modifier.fillMaxSize()) {
@@ -161,7 +166,7 @@ fun DetailScreen(
                 Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(top = 64.dp)) {
                     ErrorState(state.error!!.userMessage, onRetry = vm::retry, offline = state.error is KazeError.Offline)
                 }
-            } else DetailSkeleton(vm.route.sharedKey)
+            } else DetailSkeleton(vm.route.sharedKey, preview)
         } else {
             val a = detail.anime
             val play: (Int) -> Unit = { ep -> PlayerLauncher.launch(context, PlaybackRequest(a.id, ep, a.displayTitle, a.coverUrl, a.bannerUrl, a.episodes)) }
@@ -275,17 +280,24 @@ private fun CollapsingTopBar(title: String, onBack: () -> Unit, collapsed: () ->
     val c = Kaze.colors
     val isCollapsed by remember { derivedStateOf(collapsed) }
     val pinned = pinnedTabs()
-    Column(Modifier.fillMaxWidth().background(if (isCollapsed) c.background else Color.Transparent)) {
-        Row(
-            Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 4.dp, vertical = 2.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            KazeIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", onBack, background = if (isCollapsed) Color.Transparent else c.scrim.copy(alpha = 0.5f))
-            androidx.compose.animation.AnimatedVisibility(isCollapsed) {
-                Text(title, style = Kaze.type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp))
+    Box(Modifier.fillMaxWidth()) {
+        ProgressiveTopBlur(
+            collapseProgress = { if (isCollapsed) 1f else 0f },
+            height = if (pinned != null) 130.dp else 96.dp,
+            modifier = Modifier.matchParentSize(),
+        )
+        Column(Modifier.fillMaxWidth()) {
+            Row(
+                Modifier.fillMaxWidth().windowInsetsPadding(WindowInsets.statusBars).padding(horizontal = 4.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                KazeIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", onBack, background = if (isCollapsed) Color.Transparent else c.scrim.copy(alpha = 0.55f))
+                androidx.compose.animation.AnimatedVisibility(isCollapsed) {
+                    Text(title, style = Kaze.type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp))
+                }
             }
+            if (pinned != null) DetailTabs(pinned, onTab)
         }
-        if (pinned != null) DetailTabs(pinned, onTab)
     }
 }
 
@@ -314,21 +326,32 @@ private fun DetailTabs(current: DetailTab, onSelect: (DetailTab) -> Unit) {
 @Composable
 private fun WatchBar(label: String, onWatch: () -> Unit, actions: DetailActions, modifier: Modifier) {
     val c = Kaze.colors
-    Row(
-        modifier.fillMaxWidth()
-            .background(Brush.verticalGradient(0f to Color.Transparent, 0.35f to c.background.copy(alpha = 0.94f), 1f to c.background))
+    val shape = RoundedCornerShape(30.dp)
+    Box(
+        modifier
+            .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.navigationBars)
-            .padding(start = 16.dp, end = 16.dp, top = 22.dp, bottom = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+            .clip(shape),
     ) {
-        KazeButton(label, onWatch, Modifier.weight(1f), icon = Icons.Filled.PlayArrow, minHeight = 52.dp)
-        Box(
-            Modifier.size(52.dp).kazeGlass(CircleShape)
-                .clickable(role = Role.Button, onClickLabel = if (actions.inLibrary) "En tu lista: ${actions.libraryLabel}" else "Añadir a mi lista", onClick = actions.onLibrary),
-            contentAlignment = Alignment.Center,
+        FrostedChromeSurface(
+            modifier = Modifier.matchParentSize(),
+            accentWash = c.primary.copy(alpha = 0.30f),
+            cornerRadiusDp = 30.dp,
+        )
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            Icon(if (actions.inLibrary) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd, null, tint = c.primary)
+            KazeButton(label, onWatch, Modifier.weight(1f), icon = Icons.Filled.PlayArrow, minHeight = 50.dp)
+            Box(
+                Modifier.size(50.dp).kazeGlass(CircleShape)
+                    .clickable(role = Role.Button, onClickLabel = if (actions.inLibrary) "En tu lista: ${actions.libraryLabel}" else "Añadir a mi lista", onClick = actions.onLibrary),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(if (actions.inLibrary) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd, null, tint = c.primary)
+            }
         }
     }
 }
@@ -630,17 +653,37 @@ private fun ScoreDistribution(dist: List<Pair<Int, Int>>, userScore: Int?) {
 }
 
 @Composable
-private fun DetailSkeleton(sharedKey: String?) {
-    Column {
-        SkeletonBlock(Modifier.fillMaxWidth().height(300.dp), shape = androidx.compose.ui.graphics.RectangleShape)
-        Row(Modifier.padding(horizontal = 20.dp).pullUp(96.dp)) {
-            SkeletonBlock(Modifier.width(128.dp).aspectRatio(0.7f).sharedPoster(sharedKey))
+private fun DetailSkeleton(sharedKey: String?, preview: Anime? = null) {
+    val c = Kaze.colors
+    val artColor = remember(preview?.color) { parseHexColor(preview?.color) }
+    Column(Modifier.fillMaxSize().background(c.background)) {
+        Box(Modifier.fillMaxWidth().height(300.dp)) {
+            if (preview != null && (!preview.bannerUrl.isNullOrBlank() || !preview.coverUrl.isNullOrBlank())) {
+                AnimeImage(preview.bannerUrl?.takeIf { it.isNotBlank() } ?: preview.coverUrl, null, Modifier.fillMaxSize(), placeholderColor = artColor)
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.2f to Color.Transparent, 1f to c.background)))
+            } else {
+                SkeletonBlock(Modifier.fillMaxSize(), shape = androidx.compose.ui.graphics.RectangleShape)
+            }
         }
-        Spacer(Modifier.height(16.dp))
+        Row(Modifier.padding(horizontal = 20.dp).pullUp(100.dp), verticalAlignment = Alignment.Bottom) {
+            if (preview?.coverUrl?.isNotBlank() == true) {
+                Box(Modifier.width(118.dp).aspectRatio(0.7f).sharedPoster(sharedKey).clip(Kaze.style.posterShape)) {
+                    AnimeImage(preview.coverUrl, null, Modifier.fillMaxSize(), placeholderColor = artColor)
+                }
+            } else {
+                SkeletonBlock(Modifier.width(118.dp).aspectRatio(0.7f).sharedPoster(sharedKey))
+            }
+        }
+        Spacer(Modifier.height(14.dp))
         Column(Modifier.padding(horizontal = 20.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            SkeletonBlock(Modifier.fillMaxWidth(0.8f).height(28.dp))
-            SkeletonBlock(Modifier.fillMaxWidth(0.5f).height(16.dp))
-            SkeletonBlock(Modifier.fillMaxWidth().height(96.dp))
+            if (preview != null) {
+                Text(preview.displayTitle, style = Kaze.type.display, color = c.text)
+            }
+            BonesHost(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (preview == null) SkeletonBlock(Modifier.fillMaxWidth(0.8f).height(28.dp))
+                SkeletonBlock(Modifier.fillMaxWidth(0.5f).height(16.dp))
+                SkeletonBlock(Modifier.fillMaxWidth().height(92.dp))
+            }
         }
     }
 }
