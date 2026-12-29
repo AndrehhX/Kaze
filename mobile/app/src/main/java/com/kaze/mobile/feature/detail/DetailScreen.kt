@@ -3,6 +3,8 @@ package com.kaze.mobile.feature.detail
 import android.content.Intent
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -86,6 +88,7 @@ import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.BonesHost
 import com.kaze.mobile.core.designsystem.components.ErrorState
 import com.kaze.mobile.core.designsystem.components.FrostedChromeSurface
+import com.kaze.mobile.core.designsystem.components.HomeTopGlow
 import com.kaze.mobile.core.designsystem.components.KazeButton
 import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeCard
@@ -103,6 +106,10 @@ import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.components.artworkLight
+import com.kaze.mobile.core.designsystem.components.rememberCollapseProgress
+import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
+import com.kaze.mobile.core.designsystem.motion.pressScale
 import com.kaze.mobile.ui.shared.CoverPreviewCache
 import com.kaze.mobile.core.text.SafeRichText
 import com.kaze.mobile.domain.model.Anime
@@ -224,10 +231,11 @@ fun DetailScreen(
             }
         }
 
+        val topCollapse by rememberCollapseProgress(listState, enterDp = 180.dp, exitDp = 100.dp)
         CollapsingTopBar(
             title = detail?.anime?.displayTitle.orEmpty(),
             onBack = onBack,
-            collapsed = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 700 },
+            collapseProgress = { topCollapse },
             // Las pestañas se quedan fijas arriba al pasar de largo (como en Crunchyroll).
             pinnedTabs = { if (!expanded && detail != null && listState.firstVisibleItemIndex >= 2) currentTab else null },
             onTab = { tab = it },
@@ -276,13 +284,14 @@ private fun share(context: android.content.Context, d: AnimeDetail) {
 }
 
 @Composable
-private fun CollapsingTopBar(title: String, onBack: () -> Unit, collapsed: () -> Boolean, pinnedTabs: () -> DetailTab?, onTab: (DetailTab) -> Unit) {
+private fun CollapsingTopBar(title: String, onBack: () -> Unit, collapseProgress: () -> Float, pinnedTabs: () -> DetailTab?, onTab: (DetailTab) -> Unit) {
     val c = Kaze.colors
-    val isCollapsed by remember { derivedStateOf(collapsed) }
+    val p = collapseProgress().coerceIn(0f, 1f)
+    val isCollapsed = p > 0.45f
     val pinned = pinnedTabs()
     Box(Modifier.fillMaxWidth()) {
         ProgressiveTopBlur(
-            collapseProgress = { if (isCollapsed) 1f else 0f },
+            collapseProgress = collapseProgress,
             height = if (pinned != null) 130.dp else 96.dp,
             modifier = Modifier.matchParentSize(),
         )
@@ -292,9 +301,14 @@ private fun CollapsingTopBar(title: String, onBack: () -> Unit, collapsed: () ->
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 KazeIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", onBack, background = if (isCollapsed) Color.Transparent else c.scrim.copy(alpha = 0.55f))
-                androidx.compose.animation.AnimatedVisibility(isCollapsed) {
-                    Text(title, style = Kaze.type.title, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 8.dp))
-                }
+                Text(
+                    title,
+                    style = Kaze.type.title,
+                    color = c.text,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.padding(horizontal = 8.dp).graphicsLayer { alpha = p },
+                )
             }
             if (pinned != null) DetailTabs(pinned, onTab)
         }
@@ -304,13 +318,17 @@ private fun CollapsingTopBar(title: String, onBack: () -> Unit, collapsed: () ->
 @Composable
 private fun DetailTabs(current: DetailTab, onSelect: (DetailTab) -> Unit) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
     Column(Modifier.fillMaxWidth().background(c.background)) {
         Row(Modifier.padding(horizontal = 8.dp)) {
             DetailTab.entries.forEach { t ->
                 val sel = t == current
                 Column(
                     Modifier.width(IntrinsicSize.Max)
-                        .clickable(role = Role.Tab, onClickLabel = t.label) { onSelect(t) }
+                        .clickable(role = Role.Tab, onClickLabel = t.label) {
+                            if (!sel) haptics.play(KazeHapticCue.TICK)
+                            onSelect(t)
+                        }
                         .padding(horizontal = 12.dp).padding(top = 14.dp),
                 ) {
                     Text(t.label, style = Kaze.type.titleSmall, color = if (sel) c.text else c.textMuted, maxLines = 1)
@@ -326,6 +344,8 @@ private fun DetailTabs(current: DetailTab, onSelect: (DetailTab) -> Unit) {
 @Composable
 private fun WatchBar(label: String, onWatch: () -> Unit, actions: DetailActions, modifier: Modifier) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val libInteraction = remember { MutableInteractionSource() }
     val shape = RoundedCornerShape(30.dp)
     Box(
         modifier
@@ -346,8 +366,13 @@ private fun WatchBar(label: String, onWatch: () -> Unit, actions: DetailActions,
         ) {
             KazeButton(label, onWatch, Modifier.weight(1f), icon = Icons.Filled.PlayArrow, minHeight = 50.dp)
             Box(
-                Modifier.size(50.dp).kazeGlass(CircleShape)
-                    .clickable(role = Role.Button, onClickLabel = if (actions.inLibrary) "En tu lista: ${actions.libraryLabel}" else "Añadir a mi lista", onClick = actions.onLibrary),
+                Modifier.size(50.dp)
+                    .pressScale(libInteraction, 0.92f)
+                    .kazeGlass(CircleShape)
+                    .clickable(libInteraction, null, role = Role.Button, onClickLabel = if (actions.inLibrary) "En tu lista: ${actions.libraryLabel}" else "Añadir a mi lista") {
+                        haptics.play(KazeHapticCue.TAP)
+                        actions.onLibrary()
+                    },
                 contentAlignment = Alignment.Center,
             ) {
                 Icon(if (actions.inLibrary) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd, null, tint = c.primary)
@@ -382,7 +407,17 @@ private fun DetailHeader(detail: AnimeDetail, entry: LibraryEntry?, sharedKey: S
                 },
                 placeholderColor = artColor,
             )
-            if (ambient) Box(Modifier.fillMaxSize().kazeAmbientLight(tint, if (c.isLight) 0.13f else 0.22f, centerY = 0.60f))
+            if (ambient) {
+                HomeTopGlow(
+                    leftUrl = artwork,
+                    leftSeed = artColor,
+                    rightUrl = a.coverUrl,
+                    rightSeed = tint,
+                    visibility = { 0.85f },
+                    modifier = Modifier.fillMaxWidth().height(260.dp),
+                )
+                Box(Modifier.fillMaxSize().kazeAmbientLight(tint, if (c.isLight) 0.13f else 0.22f, centerY = 0.60f))
+            }
             Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                 0f to c.background.copy(alpha = if (c.isLight) 0.72f else 0.55f),
                 0.29f to Color.Transparent,
@@ -422,7 +457,7 @@ private fun DetailHeader(detail: AnimeDetail, entry: LibraryEntry?, sharedKey: S
         FlowRow(Modifier.fillMaxWidth().padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             ActionItem(if (actions.inLibrary) Icons.Filled.BookmarkAdded else Icons.Outlined.BookmarkAdd, actions.libraryLabel, actions.onLibrary, highlighted = actions.inLibrary)
-            ActionItem(if (actions.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favorito", actions.onFavorite, highlighted = actions.isFavorite)
+            ActionItem(if (actions.isFavorite) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, "Favorito", actions.onFavorite, highlighted = actions.isFavorite, cue = KazeHapticCue.FAVORITE)
             ActionItem(Icons.Filled.Groups, "Ver juntos", actions.onWatchTogether)
             actions.onTrailer?.let { ActionItem(Icons.Filled.Theaters, "Tráiler", it) }
             ActionItem(Icons.Filled.Share, "Compartir", actions.onShare)
@@ -438,11 +473,27 @@ private fun DetailHeader(detail: AnimeDetail, entry: LibraryEntry?, sharedKey: S
 }
 
 @Composable
-private fun ActionItem(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit, highlighted: Boolean = false) {
+private fun ActionItem(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    highlighted: Boolean = false,
+    cue: KazeHapticCue = KazeHapticCue.TAP,
+) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
     Column(
-        Modifier.width(84.dp).clip(RoundedCornerShape(12.dp)).background(c.surface)
-            .clickable(role = Role.Button, onClickLabel = label, onClick = onClick).padding(horizontal = 4.dp, vertical = 8.dp),
+        Modifier.width(84.dp)
+            .pressScale(interaction, 0.93f)
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (highlighted) c.primary.copy(alpha = if (c.isLight) 0.14f else 0.16f) else c.surface)
+            .border(1.dp, if (highlighted) c.primary.copy(alpha = 0.40f) else c.outline, RoundedCornerShape(14.dp))
+            .clickable(interaction, null, role = Role.Button, onClickLabel = label) {
+                haptics.play(cue)
+                onClick()
+            }
+            .padding(horizontal = 4.dp, vertical = 8.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {

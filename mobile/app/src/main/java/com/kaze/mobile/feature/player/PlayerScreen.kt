@@ -5,7 +5,10 @@ import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -218,13 +221,65 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
                 if (!showControls && ui.buffering && ui.error == null) {
                     KazeSpinner(Modifier.align(Alignment.Center).size(36.dp), color = Color.White)
                 }
-                doubleTapFlash?.let { side ->
-                    Box(Modifier.align(if (side == TapSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd).padding(32.dp).size(76.dp).clip(CircleShape).background(Kaze.colors.primary.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
-                        Text(if (side == TapSide.LEFT) "−10 s" else "+10 s", color = Color.White, style = Kaze.type.titleSmall)
+                AnimatedVisibility(
+                    visible = doubleTapFlash == TapSide.LEFT,
+                    modifier = Modifier.align(Alignment.CenterStart).padding(28.dp),
+                    enter = if (reduced) EnterTransition.None else fadeIn(tween(120)) + scaleIn(initialScale = 0.85f),
+                    exit = if (reduced) ExitTransition.None else fadeOut(tween(180)) + scaleOut(targetScale = 0.92f),
+                ) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF0C0E14).copy(alpha = 0.82f))
+                            .border(1.dp, Kaze.colors.primary.copy(alpha = 0.45f), RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Filled.Replay10, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        Text("−10 s", color = Color.White, style = Kaze.type.titleSmall)
                     }
                 }
-                (seekPreview?.let { "${formatTime(it)} / ${formatTime(ui.durationMs)}" } ?: hud ?: ui.transientNotice ?: if (ui.speedBoost) "Velocidad 2× · suelta para volver" else null)?.let { msg ->
-                    Text(msg, color = Color.White, style = Kaze.type.titleSmall, modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.72f)).border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(50)).padding(horizontal = 14.dp, vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                AnimatedVisibility(
+                    visible = doubleTapFlash == TapSide.RIGHT,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(28.dp),
+                    enter = if (reduced) EnterTransition.None else fadeIn(tween(120)) + scaleIn(initialScale = 0.85f),
+                    exit = if (reduced) ExitTransition.None else fadeOut(tween(180)) + scaleOut(targetScale = 0.92f),
+                ) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF0C0E14).copy(alpha = 0.82f))
+                            .border(1.dp, Kaze.colors.primary.copy(alpha = 0.45f), RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("+10 s", color = Color.White, style = Kaze.type.titleSmall)
+                        Icon(Icons.Filled.Forward10, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+                val topNotice = seekPreview?.let { "${formatTime(it)} / ${formatTime(ui.durationMs)}" }
+                    ?: hud
+                    ?: ui.transientNotice
+                    ?: if (ui.speedBoost) "Velocidad 2× · suelta para volver" else null
+                AnimatedVisibility(
+                    visible = topNotice != null,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
+                    enter = if (reduced) EnterTransition.None else fadeIn(tween(140)) + scaleIn(initialScale = 0.94f),
+                    exit = if (reduced) ExitTransition.None else fadeOut(tween(180)),
+                ) {
+                    Text(
+                        topNotice.orEmpty(),
+                        color = Color.White,
+                        style = Kaze.type.titleSmall,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF0C0E14).copy(alpha = 0.82f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
+                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
                 }
                 AnimatedVisibility(
                     showControls,
@@ -426,17 +481,30 @@ private fun SeekBar(ui: PlayerUi, scrub: Float?, onScrub: (Float?) -> Unit, onSe
 
 @Composable
 private fun SkipButton(text: String, onClick: () -> Unit, modifier: Modifier) {
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
     Text(
         text, color = Color.White, style = Kaze.type.label,
-        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.55f))
-            .border(1.dp, Kaze.colors.primary, RoundedCornerShape(6.dp))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        modifier = modifier
+            .pressScale(interaction, 0.94f)
+            .kazeGlass(RoundedCornerShape(50), Kaze.colors.primary)
+            .border(1.dp, Kaze.colors.primary.copy(alpha = 0.80f), RoundedCornerShape(50))
+            .clickable(interaction, null, role = Role.Button) {
+                haptics.play(KazeHapticCue.SKIP)
+                onClick()
+            }
+            .padding(horizontal = 16.dp, vertical = 9.dp),
     )
 }
 
 @Composable
 private fun NextEpisodeCard(seconds: Int, episode: Int, coverUrl: String?, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
     val c = Kaze.colors
+    val barFraction by animateFloatAsState(
+        targetValue = seconds.coerceIn(0, 8) / 8f,
+        animationSpec = tween(900),
+        label = "next-ep-bar",
+    )
     Column(
         modifier.width(220.dp).kazeGlass(RoundedCornerShape(16.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -451,7 +519,7 @@ private fun NextEpisodeCard(seconds: Int, episode: Int, coverUrl: String?, onPla
             }
         }
         Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(c.outline)) {
-            Box(Modifier.fillMaxWidth((seconds.coerceIn(0, 8)) / 8f).fillMaxHeight().background(Kaze.colors.primary))
+            Box(Modifier.fillMaxWidth(barFraction).fillMaxHeight().background(Kaze.colors.primary))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KazeButton("Ver ahora", onPlay, modifier = Modifier.weight(1f), minHeight = 40.dp)
@@ -550,11 +618,20 @@ private fun InfoPanel(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, m
             }
         }
         if (r != null && ui.hasNext) {
+            val haptics = LocalKazeHaptics.current
+            val nextInteraction = remember { MutableInteractionSource() }
             Spacer(Modifier.height(8.dp))
             Text("Próximo episodio", style = Kaze.type.title, color = c.text)
             Row(
-                Modifier.fillMaxWidth().clip(Kaze.style.cardShape).background(c.surface)
-                    .clickable(role = Role.Button, onClickLabel = "Ver el episodio ${r.episode + 1}", onClick = vm::next).padding(8.dp),
+                Modifier.fillMaxWidth()
+                    .pressScale(nextInteraction, 0.98f)
+                    .clip(Kaze.style.cardShape)
+                    .background(c.surface)
+                    .border(1.dp, c.outline, Kaze.style.cardShape)
+                    .clickable(nextInteraction, null, role = Role.Button, onClickLabel = "Ver el episodio ${r.episode + 1}") {
+                        haptics.play(KazeHapticCue.PLAY)
+                        vm.next()
+                    }.padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.fillMaxWidth(0.43f).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surfaceHigh)) {

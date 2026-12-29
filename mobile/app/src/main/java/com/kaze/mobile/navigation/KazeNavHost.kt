@@ -34,6 +34,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
+import androidx.navigation.NavBackStackEntry
 import androidx.navigation.NavDestination.Companion.hasRoute
 import androidx.navigation.NavDestination.Companion.hierarchy
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -48,6 +49,7 @@ import com.kaze.mobile.core.designsystem.components.ChromeScrollCollapseState
 import com.kaze.mobile.core.designsystem.components.KazeGlassState
 import com.kaze.mobile.core.designsystem.components.LocalChromeScrollCollapse
 import com.kaze.mobile.core.designsystem.components.LocalKazeGlassState
+import com.kaze.mobile.core.designsystem.components.kazeGlassRoot
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.domain.model.Anime
@@ -122,6 +124,7 @@ fun KazeAppShell(
     val dest = backStack?.destination
     val selected = TopLevel.entries.indexOfFirst { t -> dest?.hierarchy?.any { it.hasRoute(t.route::class) } == true }
     val isTopLevel = selected >= 0
+    val isDetail = dest?.hierarchy?.any { it.hasRoute(AnimeRoute::class) } == true
     val columns = when (widthClass) { WindowWidthSizeClass.Expanded -> 6; WindowWidthSizeClass.Medium -> 4; else -> 3 }
     val useRail = widthClass != WindowWidthSizeClass.Compact
     val motion = Kaze.style.motion
@@ -189,117 +192,160 @@ fun KazeAppShell(
         Row(Modifier.fillMaxSize()) {
             if (useRail && isTopLevel) KazeNavRail(selected, ::goTop)
             Box(Modifier.weight(1f).nestedScroll(scrollCollapseConnection)) {
-                SharedTransitionLayout {
-                    CompositionLocalProvider(LocalSharedTransitionScope provides this) {
-                        NavHost(
-                            navController = nav,
-                            startDestination = if (startOnboarding) OnboardingRoute else HomeRoute,
-                            enterTransition = KazeMotion.enter(motion, reduced),
-                            exitTransition = KazeMotion.exit(motion, reduced),
-                            popEnterTransition = KazeMotion.popEnter(motion, reduced),
-                            popExitTransition = KazeMotion.popExit(motion, reduced),
-                        ) {
-                            screen<OnboardingRoute> {
-                                OnboardingScreen(onDone = { nav.navigate(HomeRoute) { popUpTo(OnboardingRoute) { inclusive = true } } })
-                            }
-                            screen<HomeRoute> {
-                                HomeScreen(
-                                    onOpenAnime = openAnime,
-                                    onSearch = { nav.navigate(SearchRoute()) },
-                                    onNotifications = { nav.navigate(NotificationsRoute) },
-                                    onSeasonal = { nav.navigate(SeasonalRoute()) },
-                                    onSeeAll = { genre -> nav.navigate(SearchRoute(genre = genre)) },
-                                    friendsSection = { social.HomeFriendsRail(openId) { nav.navigate(FriendsRoute) } },
-                                    hideBrandMark = homeMarkHidden,
-                                    onBrandPositioned = homeMarkPositioned,
-                                    avatarUrl = profileId.avatarUrl,
-                                    displayName = profileId.displayName,
-                                    pendingAlerts = pendingAlerts,
-                                    onOpenProfileMenu = { showQuickProfile = true },
-                                )
-                            }
-                            screen<DiscoverRoute> {
-                                DiscoverScreen(
-                                    columns = (columns / 1.5).toInt().coerceAtLeast(2),
-                                    onSearch = { nav.navigate(SearchRoute()) },
-                                    onGenre = { nav.navigate(SearchRoute(genre = it)) },
-                                    onMood = { nav.navigate(MoodRoute) },
-                                    onRoulette = { nav.navigate(RouletteRoute) },
-                                    onSeasonal = { nav.navigate(SeasonalRoute()) },
-                                    onSimilarity = { nav.navigate(SimilarityRoute(LIBRARY_SEED_FALLBACK)) },
-                                    onDna = { if (sessionSignedIn) nav.navigate(DnaRoute) else nav.navigate(LoginRoute) },
-                                    avatarUrl = profileId.avatarUrl,
-                                    displayName = profileId.displayName,
-                                    pendingAlerts = pendingAlerts,
-                                    onOpenProfileMenu = { showQuickProfile = true },
-                                )
-                            }
-                            screen<LibraryRoute>(deepLinks = listOf(navDeepLink<LibraryRoute>(basePath = "kaze://lists"))) { entry ->
-                                LibraryScreen(
-                                    initialTab = entry.toRoute<LibraryRoute>().tab,
-                                    signedIn = sessionSignedIn,
-                                    onLogin = { nav.navigate(LoginRoute) },
-                                    columns = columns, onOpen = openId,
-                                    onOpenCollection = { nav.navigate(CollectionRoute(it)) }, onDna = { nav.navigate(DnaRoute) },
-                                    onSync = { nav.navigate(ConnectedAccountsRoute) },
-                                    onBrowse = { goTop(TopLevel.DISCOVER) },
-                                )
-                            }
-                            screen<CommunityRoute> { CommunityScreen(onOpenAnime = openId, extraTabs = social.communityTabs(nav)) }
-                            screen<ProfileRoute> {
-                                ProfileScreen(
-                                    identity = social.profileIdentity(),
-                                    onSettings = { nav.navigate(SettingsRoute) },
-                                    onEdit = { nav.navigate(EditProfileRoute) },
-                                    onAchievements = { nav.navigate(AchievementsRoute) },
-                                    onStats = { nav.navigate(ProfileStatsRoute) },
-                                    onFriends = { nav.navigate(FriendsRoute) },
-                                    onOpenAnime = openAnime,
-                                    accountCard = { social.ProfileAccountCard(nav) },
-                                )
-                            }
+                Box(
+                    Modifier
+                        .fillMaxSize()
+                        .kazeGlassRoot(glassState, active = { (isTopLevel || isDetail) && !keyboardVisible }),
+                ) {
+                    SharedTransitionLayout {
+                        CompositionLocalProvider(LocalSharedTransitionScope provides this) {
+                            NavHost(
+                                navController = nav,
+                                startDestination = if (startOnboarding) OnboardingRoute else HomeRoute,
+                                enterTransition = {
+                                    if (initialState.isTopLevelDestination() && targetState.isTopLevelDestination()) {
+                                        KazeMotion.topLevelEnter(reduced)
+                                    } else {
+                                        KazeMotion.enter(motion, reduced).invoke(this)
+                                    }
+                                },
+                                exitTransition = {
+                                    if (initialState.isTopLevelDestination() && targetState.isTopLevelDestination()) {
+                                        KazeMotion.topLevelExit(reduced)
+                                    } else {
+                                        KazeMotion.exit(motion, reduced).invoke(this)
+                                    }
+                                },
+                                popEnterTransition = {
+                                    if (initialState.isTopLevelDestination() && targetState.isTopLevelDestination()) {
+                                        KazeMotion.topLevelEnter(reduced)
+                                    } else {
+                                        KazeMotion.popEnter(motion, reduced).invoke(this)
+                                    }
+                                },
+                                popExitTransition = {
+                                    if (initialState.isTopLevelDestination() && targetState.isTopLevelDestination()) {
+                                        KazeMotion.topLevelExit(reduced)
+                                    } else {
+                                        KazeMotion.popExit(motion, reduced).invoke(this)
+                                    }
+                                },
+                            ) {
+                                screen<OnboardingRoute> {
+                                    OnboardingScreen(onDone = { nav.navigate(HomeRoute) { popUpTo(OnboardingRoute) { inclusive = true } } })
+                                }
+                                screen<HomeRoute> {
+                                    HomeScreen(
+                                        onOpenAnime = openAnime,
+                                        onSearch = { nav.navigate(SearchRoute()) },
+                                        onNotifications = { nav.navigate(NotificationsRoute) },
+                                        onSeasonal = { nav.navigate(SeasonalRoute()) },
+                                        onSeeAll = { genre -> nav.navigate(SearchRoute(genre = genre)) },
+                                        friendsSection = { social.HomeFriendsRail(openId) { nav.navigate(FriendsRoute) } },
+                                        hideBrandMark = homeMarkHidden,
+                                        onBrandPositioned = homeMarkPositioned,
+                                        avatarUrl = profileId.avatarUrl,
+                                        displayName = profileId.displayName,
+                                        pendingAlerts = pendingAlerts,
+                                        onOpenProfileMenu = { showQuickProfile = true },
+                                    )
+                                }
+                                screen<DiscoverRoute> {
+                                    DiscoverScreen(
+                                        columns = (columns / 1.5).toInt().coerceAtLeast(2),
+                                        onSearch = { nav.navigate(SearchRoute()) },
+                                        onGenre = { nav.navigate(SearchRoute(genre = it)) },
+                                        onMood = { nav.navigate(MoodRoute) },
+                                        onRoulette = { nav.navigate(RouletteRoute) },
+                                        onSeasonal = { nav.navigate(SeasonalRoute()) },
+                                        onSimilarity = { nav.navigate(SimilarityRoute(LIBRARY_SEED_FALLBACK)) },
+                                        onDna = { if (sessionSignedIn) nav.navigate(DnaRoute) else nav.navigate(LoginRoute) },
+                                        avatarUrl = profileId.avatarUrl,
+                                        displayName = profileId.displayName,
+                                        pendingAlerts = pendingAlerts,
+                                        onOpenProfileMenu = { showQuickProfile = true },
+                                    )
+                                }
+                                screen<LibraryRoute>(deepLinks = listOf(navDeepLink<LibraryRoute>(basePath = "kaze://lists"))) { entry ->
+                                    LibraryScreen(
+                                        initialTab = entry.toRoute<LibraryRoute>().tab,
+                                        signedIn = sessionSignedIn,
+                                        onLogin = { nav.navigate(LoginRoute) },
+                                        columns = columns, onOpen = openId,
+                                        onOpenCollection = { nav.navigate(CollectionRoute(it)) }, onDna = { nav.navigate(DnaRoute) },
+                                        onSync = { nav.navigate(ConnectedAccountsRoute) },
+                                        onBrowse = { goTop(TopLevel.DISCOVER) },
+                                        avatarUrl = profileId.avatarUrl,
+                                        displayName = profileId.displayName,
+                                        pendingAlerts = pendingAlerts,
+                                        onOpenProfileMenu = { showQuickProfile = true },
+                                    )
+                                }
+                                screen<CommunityRoute> {
+                                    CommunityScreen(
+                                        onOpenAnime = openId,
+                                        extraTabs = social.communityTabs(nav),
+                                        avatarUrl = profileId.avatarUrl,
+                                        displayName = profileId.displayName,
+                                        pendingAlerts = pendingAlerts,
+                                        onOpenProfileMenu = { showQuickProfile = true },
+                                    )
+                                }
+                                screen<ProfileRoute> {
+                                    ProfileScreen(
+                                        identity = social.profileIdentity(),
+                                        onSettings = { nav.navigate(SettingsRoute) },
+                                        onEdit = { nav.navigate(EditProfileRoute) },
+                                        onAchievements = { nav.navigate(AchievementsRoute) },
+                                        onStats = { nav.navigate(ProfileStatsRoute) },
+                                        onFriends = { nav.navigate(FriendsRoute) },
+                                        onOpenAnime = openAnime,
+                                        accountCard = { social.ProfileAccountCard(nav) },
+                                    )
+                                }
 
-                            screen<AnimeRoute>(deepLinks = listOf(navDeepLink<AnimeRoute>(basePath = "kaze://anime"))) {
-                                DetailScreen(
-                                    onBack = { nav.popBackStack() },
-                                    onOpenAnime = openAnime,
-                                    onEpisodes = { nav.navigate(EpisodesRoute(it)) },
-                                    onGenre = { nav.navigate(SearchRoute(genre = it)) },
-                                    onTag = { nav.navigate(SearchRoute(tag = it)) },
-                                    onReviews = { id, title -> nav.navigate(ReviewsRoute(id, title)) },
-                                    onWriteReview = { id, title -> nav.navigate(WriteReviewRoute(id, title)) },
-                                    onSimilarity = { nav.navigate(SimilarityRoute(it)) },
-                                    onWatchTogether = { a -> nav.navigate(PartiesRoute(a.id, a.displayTitle, a.coverUrl)) },
-                                    expanded = widthClass == WindowWidthSizeClass.Expanded,
-                                )
+                                screen<AnimeRoute>(deepLinks = listOf(navDeepLink<AnimeRoute>(basePath = "kaze://anime"))) {
+                                    DetailScreen(
+                                        onBack = { nav.popBackStack() },
+                                        onOpenAnime = openAnime,
+                                        onEpisodes = { nav.navigate(EpisodesRoute(it)) },
+                                        onGenre = { nav.navigate(SearchRoute(genre = it)) },
+                                        onTag = { nav.navigate(SearchRoute(tag = it)) },
+                                        onReviews = { id, title -> nav.navigate(ReviewsRoute(id, title)) },
+                                        onWriteReview = { id, title -> nav.navigate(WriteReviewRoute(id, title)) },
+                                        onSimilarity = { nav.navigate(SimilarityRoute(it)) },
+                                        onWatchTogether = { a -> nav.navigate(PartiesRoute(a.id, a.displayTitle, a.coverUrl)) },
+                                        expanded = widthClass == WindowWidthSizeClass.Expanded,
+                                    )
+                                }
+                                screen<EpisodesRoute> { EpisodesScreen(onBack = { nav.popBackStack() }) }
+                                screen<SearchRoute> { SearchScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime, columns = columns) }
+                                screen<SeasonalRoute> { SeasonalScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime, columns = columns) }
+                                screen<MoodRoute> { MoodScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime) }
+                                screen<RouletteRoute> { RouletteScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime) }
+                                screen<SimilarityRoute> { SimilarityScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime) }
+                                screen<CollectionsRoute> { CollectionsScreen(onBack = { nav.popBackStack() }, onOpen = { nav.navigate(CollectionRoute(it)) }) }
+                                screen<CollectionRoute> { CollectionDetailScreen(onBack = { nav.popBackStack() }, onOpenAnime = openId) }
+                                screen<DnaRoute> { DnaScreen(onBack = { nav.popBackStack() }, onBrowse = { goTop(TopLevel.DISCOVER) }) }
+                                screen<HistoryRoute> { HistoryScreen(onBack = { nav.popBackStack() }, onOpen = openId) }
+                                screen<ReviewsRoute> { entry ->
+                                    AniListReviewsScreen(entry.toRoute<ReviewsRoute>().title, onBack = { nav.popBackStack() }, onOpenAnime = openId)
+                                }
+                                screen<AchievementsRoute> { AchievementsScreen(onBack = { nav.popBackStack() }) }
+                                screen<ProfileStatsRoute> { ProfileStatsScreen(onBack = { nav.popBackStack() }) }
+                                screen<SettingsRoute> {
+                                    SettingsScreen(
+                                        onBack = { nav.popBackStack() },
+                                        onAppearance = { nav.navigate(AppearanceRoute) },
+                                        onPrivacy = if (social.hasAccountScreens) ({ nav.navigate(PrivacyRoute) }) else null,
+                                        onConnected = if (social.hasAccountScreens) ({ nav.navigate(ConnectedAccountsRoute) }) else null,
+                                        onAccount = if (social.hasAccountScreens) ({ nav.navigate(AccountRoute) }) else null,
+                                    )
+                                }
+                                screen<AppearanceRoute> { AppearanceScreen(onBack = { nav.popBackStack() }) }
+                                if (!social.hasAccountScreens) screen<EditProfileRoute> { EditLocalProfileScreen(onBack = { nav.popBackStack() }) }
+                                with(social) { socialDestinations(nav, columns) }
                             }
-                            screen<EpisodesRoute> { EpisodesScreen(onBack = { nav.popBackStack() }) }
-                            screen<SearchRoute> { SearchScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime, columns = columns) }
-                            screen<SeasonalRoute> { SeasonalScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime, columns = columns) }
-                            screen<MoodRoute> { MoodScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime) }
-                            screen<RouletteRoute> { RouletteScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime) }
-                            screen<SimilarityRoute> { SimilarityScreen(onBack = { nav.popBackStack() }, onOpenAnime = openAnime) }
-                            screen<CollectionsRoute> { CollectionsScreen(onBack = { nav.popBackStack() }, onOpen = { nav.navigate(CollectionRoute(it)) }) }
-                            screen<CollectionRoute> { CollectionDetailScreen(onBack = { nav.popBackStack() }, onOpenAnime = openId) }
-                            screen<DnaRoute> { DnaScreen(onBack = { nav.popBackStack() }, onBrowse = { goTop(TopLevel.DISCOVER) }) }
-                            screen<HistoryRoute> { HistoryScreen(onBack = { nav.popBackStack() }, onOpen = openId) }
-                            screen<ReviewsRoute> { entry ->
-                                AniListReviewsScreen(entry.toRoute<ReviewsRoute>().title, onBack = { nav.popBackStack() }, onOpenAnime = openId)
-                            }
-                            screen<AchievementsRoute> { AchievementsScreen(onBack = { nav.popBackStack() }) }
-                            screen<ProfileStatsRoute> { ProfileStatsScreen(onBack = { nav.popBackStack() }) }
-                            screen<SettingsRoute> {
-                                SettingsScreen(
-                                    onBack = { nav.popBackStack() },
-                                    onAppearance = { nav.navigate(AppearanceRoute) },
-                                    onPrivacy = if (social.hasAccountScreens) ({ nav.navigate(PrivacyRoute) }) else null,
-                                    onConnected = if (social.hasAccountScreens) ({ nav.navigate(ConnectedAccountsRoute) }) else null,
-                                    onAccount = if (social.hasAccountScreens) ({ nav.navigate(AccountRoute) }) else null,
-                                )
-                            }
-                            screen<AppearanceRoute> { AppearanceScreen(onBack = { nav.popBackStack() }) }
-                            if (!social.hasAccountScreens) screen<EditProfileRoute> { EditLocalProfileScreen(onBack = { nav.popBackStack() }) }
-                            with(social) { socialDestinations(nav, columns) }
                         }
                     }
                 }
@@ -349,6 +395,9 @@ fun KazeAppShell(
         }
     }
 }
+
+private fun NavBackStackEntry.isTopLevelDestination(): Boolean =
+    TopLevel.entries.any { t -> destination.hierarchy.any { it.hasRoute(t.route::class) } }
 
 private val SCREEN_SLUGS = mapOf(
     "Home" to "inicio", "Discover" to "explorar", "Library" to "mis-listas", "Community" to "comunidad", "Profile" to "perfil",

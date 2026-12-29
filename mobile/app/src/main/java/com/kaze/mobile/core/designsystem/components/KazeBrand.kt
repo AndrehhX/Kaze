@@ -39,7 +39,10 @@ import androidx.compose.ui.util.lerp
 import com.kaze.mobile.R
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.theme.Kaze
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.PI
 import kotlin.math.sin
@@ -116,11 +119,17 @@ fun KazeLaunchIntro(
     val progress = remember { Animatable(0f) }
     LaunchedEffect(Unit) {
         withTimeoutOrNull(900) { snapshotFlow(canStart).first { it } }
-        progress.animateTo(1f, tween(KazeMotion.Launch, easing = LinearEasing))
-        if (gateState != null && !gateState.done) {
-            gateState.rise.animateTo(1f, tween(620, easing = LinearEasing))
-            gateState.done = true
+        coroutineScope {
+            val riseJob = if (gateState != null && !gateState.done) {
+                launch {
+                    delay((KazeMotion.Launch * 0.68f).toLong())
+                    gateState.rise.animateTo(1f, tween(580, easing = LinearEasing))
+                }
+            } else null
+            progress.animateTo(1f, tween(KazeMotion.Launch, easing = LinearEasing))
+            riseJob?.join()
         }
+        if (gateState != null) gateState.done = true
         onFinished()
     }
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {

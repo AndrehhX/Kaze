@@ -51,6 +51,7 @@ import com.kaze.mobile.core.designsystem.components.ProgressLine
 import com.kaze.mobile.core.designsystem.components.ScoreBadge
 import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
+import com.kaze.mobile.core.designsystem.components.kazeLaunchRise
 import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
 import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
@@ -144,6 +145,7 @@ fun WideEpisodeCard(
     imageUrl: String? = anime.bannerUrl ?: anime.coverUrl,
 ) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
     val interaction = remember { MutableInteractionSource() }
     Column(
         modifier
@@ -151,7 +153,11 @@ fun WideEpisodeCard(
             .pressScale(interaction, 0.98f)
             .clip(Kaze.style.cardShape)
             .background(c.surface)
-            .clickable(interaction, null, role = Role.Button, onClickLabel = "Abrir ${anime.displayTitle}", onClick = onClick),
+            .border(1.dp, c.outline, Kaze.style.cardShape)
+            .clickable(interaction, null, role = Role.Button, onClickLabel = "Abrir ${anime.displayTitle}") {
+                haptics.play(KazeHapticCue.TAP)
+                onClick()
+            },
     ) {
         Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f)) {
             AnimeImage(imageUrl, null, Modifier.fillMaxSize(), placeholderColor = parseHexColor(anime.color))
@@ -212,9 +218,18 @@ fun LazyListScope.animeRail(
     ranked: Boolean = false,
     captionFor: ((Anime) -> String?)? = null,
     seenState: RevealSeenState? = null,
+    launchOrder: Int? = null,
 ) {
     if (items != null && items.isEmpty()) return
-    item(key = "$key-header", contentType = "header") { SectionHeader(title, subtitle = subtitle, index = index, onSeeAll = onSeeAll) }
+    item(key = "$key-header", contentType = "header") {
+        SectionHeader(
+            title,
+            modifier = if (launchOrder != null) Modifier.kazeLaunchRise(launchOrder) else Modifier,
+            subtitle = subtitle,
+            index = index,
+            onSeeAll = onSeeAll,
+        )
+    }
     item(key = "$key-rail", contentType = "rail") {
         val seen = seenState ?: rememberRevealSeenState()
         if (items == null) {

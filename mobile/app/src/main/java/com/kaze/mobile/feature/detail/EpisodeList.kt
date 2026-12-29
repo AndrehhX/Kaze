@@ -2,7 +2,9 @@ package com.kaze.mobile.feature.detail
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +50,9 @@ import androidx.compose.ui.unit.dp
 import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.parseHexColor
+import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
+import com.kaze.mobile.core.designsystem.motion.pressScale
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.data.library.LibraryRepository
 import com.kaze.mobile.data.library.ProgressRepository
@@ -170,19 +175,30 @@ fun EpisodeRow(
     onMarkUnwatched: () -> Unit,
 ) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
     var menu by remember { mutableStateOf(false) }
     val p = s.progress
     val started = p != null && p.positionMs > 0 && !s.watched
     Row(
         Modifier.fillMaxWidth()
+            .pressScale(interaction, 0.985f)
             .combinedClickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple(),
                 role = Role.Button, onClickLabel = "Reproducir episodio ${s.episode}",
-                onLongClickLabel = "Opciones del episodio ${s.episode}", onLongClick = { menu = true },
-                onClick = onPlay,
+                onLongClickLabel = "Opciones del episodio ${s.episode}",
+                onLongClick = { haptics.play(KazeHapticCue.LONG_PRESS); menu = true },
+                onClick = { haptics.play(KazeHapticCue.PLAY); onPlay() },
             )
             .padding(horizontal = 16.dp, vertical = 6.dp),
     ) {
-        Box(Modifier.width(150.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(c.surfaceHigh)) {
+        Box(
+            Modifier.width(150.dp).aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(c.surfaceHigh)
+                .border(1.dp, c.outline, RoundedCornerShape(12.dp)),
+        ) {
             AnimeImage(s.thumbnail, null, Modifier.fillMaxSize().alpha(if (s.watched) 0.5f else 1f), placeholderColor = parseHexColor(color))
             Box(Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                 Icon(if (s.watched) Icons.Filled.Replay else Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(20.dp))
@@ -196,8 +212,8 @@ fun EpisodeRow(
             badge?.let {
                 Text(
                     it, color = Color.White, style = Kaze.type.label,
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(3.dp))
-                        .background(Color.Black.copy(alpha = 0.7f)).padding(horizontal = 5.dp, vertical = 1.dp),
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(5.dp).clip(RoundedCornerShape(6.dp))
+                        .background(Color.Black.copy(alpha = 0.72f)).padding(horizontal = 6.dp, vertical = 2.dp),
                 )
             }
             if (started) Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(3.dp).background(Color.White.copy(alpha = 0.25f))) {

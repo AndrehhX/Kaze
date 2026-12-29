@@ -3,6 +3,8 @@ package com.kaze.mobile.feature.library
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -101,6 +103,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
+import com.kaze.mobile.core.designsystem.components.KazeQuickAvatar
 import com.kaze.mobile.core.designsystem.components.KazeWindMark
 import com.kaze.mobile.core.designsystem.components.MascotEmptyState
 import com.kaze.mobile.core.designsystem.components.Pill
@@ -147,6 +150,10 @@ fun LibraryScreen(
     onSync: () -> Unit,
     onBrowse: () -> Unit,
     vm: LibraryViewModel = hiltViewModel(),
+    avatarUrl: String? = null,
+    displayName: String = "Invitado",
+    pendingAlerts: Int = 0,
+    onOpenProfileMenu: (() -> Unit)? = null,
 ) {
     val c = Kaze.colors
     val context = LocalContext.current
@@ -163,7 +170,7 @@ fun LibraryScreen(
 
     Box(Modifier.fillMaxSize().kazeAtmosphere(c.secondary, focus = 0.93f)) {
         Column(Modifier.fillMaxSize().imePadding()) {
-            Row(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 12.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 14.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text("Mis listas", style = Kaze.type.display, color = c.text, modifier = Modifier.weight(1f).semantics { heading() })
                 if (signedIn && pager.currentPage == 0) KazeIconButton(if (searching) Icons.Filled.Close else Icons.Filled.Search, if (searching) "Cerrar búsqueda" else "Buscar en tus animes", { searching = !searching; if (!searching) vm.setQuery("") })
                 if (signedIn) Box {
@@ -174,6 +181,16 @@ fun LibraryScreen(
                         DropdownMenuItem({ Text("Exportar copia (JSON)") }, { menu = false; exportLauncher.launch("kaze-mis-listas-${LocalDate.now()}.json") }, leadingIcon = { Icon(Icons.Filled.Upload, null) })
                         DropdownMenuItem({ Text("Importar copia") }, { menu = false; importLauncher.launch(arrayOf("application/json", "text/plain")) }, leadingIcon = { Icon(Icons.Filled.Download, null) })
                     }
+                }
+                if (onOpenProfileMenu != null) {
+                    Spacer(Modifier.width(6.dp))
+                    KazeQuickAvatar(
+                        avatarUrl = avatarUrl,
+                        displayName = displayName,
+                        hasBadge = pendingAlerts > 0,
+                        onClick = onOpenProfileMenu,
+                        size = 36.dp,
+                    )
                 }
             }
             ListsTabs(ListsTab.entries[pager.currentPage]) { t ->
@@ -201,19 +218,31 @@ fun LibraryScreen(
 @Composable
 private fun ListsTabs(current: ListsTab, onSelect: (ListsTab) -> Unit) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
     Column(Modifier.fillMaxWidth()) {
         Row(Modifier.padding(horizontal = 14.dp).selectableGroup(), verticalAlignment = Alignment.CenterVertically) {
             ListsTab.entries.forEach { t ->
                 val sel = t == current
+                val indicator by animateFloatAsState(if (sel) 1f else 0f, tween(200), label = "lists-tab-ind")
                 Column(
                     Modifier.weight(1f).heightIn(min = 48.dp)
-                        .selectable(selected = sel, role = Role.Tab) { onSelect(t) }
+                        .selectable(selected = sel, role = Role.Tab) {
+                            if (!sel) haptics.play(KazeHapticCue.TICK)
+                            onSelect(t)
+                        }
                         .padding(horizontal = 3.dp).padding(top = 12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                 ) {
                     Text(t.label, style = Kaze.type.titleSmall, color = if (sel) c.text else c.textMuted, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(10.dp))
-                    Box(Modifier.fillMaxWidth(0.8f).height(3.dp).clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp)).background(if (sel) c.primary else Color.Transparent))
+                    Box(
+                        Modifier
+                            .fillMaxWidth(0.8f)
+                            .height(3.dp)
+                            .graphicsLayer { scaleX = indicator; alpha = indicator }
+                            .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                            .background(c.primary),
+                    )
                 }
             }
         }
@@ -422,6 +451,8 @@ private fun FollowingRow(
     onRemove: () -> Unit,
 ) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
     var menu by remember { mutableStateOf(false) }
     val total = e.totalEpisodes
     // Como Crunchyroll: qué te toca ver a continuación.
@@ -432,7 +463,17 @@ private fun FollowingRow(
         else -> "Continuar: EP ${e.progress + 1}" to (e.progress + 1)
     }
     Row(
-        Modifier.fillMaxWidth().combinedClickable(onClick = onOpen, onLongClick = { menu = true }, onClickLabel = "Abrir ${e.title}").padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .pressScale(interaction, 0.985f)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = androidx.compose.material3.ripple(),
+                onClick = { haptics.play(KazeHapticCue.TAP); onOpen() },
+                onLongClick = { haptics.play(KazeHapticCue.LONG_PRESS); menu = true },
+                onClickLabel = "Abrir ${e.title}",
+            )
+            .padding(horizontal = 16.dp, vertical = 8.dp),
     ) {
         Box(Modifier.width(92.dp).aspectRatio(0.7f).clip(Kaze.style.posterShape).background(c.surfaceHigh)) {
             AnimeImage(e.coverUrl, null, Modifier.fillMaxSize(), placeholderColor = parseHexColor(e.color))
@@ -597,11 +638,19 @@ private fun ListsTabContent(vm: LibraryViewModel, onOpenCollection: (Long) -> Un
 @Composable
 private fun CollectionCard(col: AnimeCollection, onClick: () -> Unit, onEdit: () -> Unit, onDelete: () -> Unit) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
     var menu by remember { mutableStateOf(false) }
     val date = remember(col.updatedAt) { if (col.updatedAt > 0) SimpleDateFormat("d MMM yyyy", Locale("es")).format(Date(col.updatedAt)) else null }
     Row(
-        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp).clip(Kaze.style.cardShape).background(c.surfaceHigh)
-            .clickable(role = Role.Button, onClickLabel = "Abrir ${col.name}", onClick = onClick).padding(10.dp),
+        Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 6.dp)
+            .pressScale(interaction, 0.98f)
+            .clip(RoundedCornerShape(16.dp)).background(c.surfaceHigh)
+            .border(1.dp, c.outline, RoundedCornerShape(16.dp))
+            .clickable(interaction, androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = "Abrir ${col.name}") {
+                haptics.play(KazeHapticCue.TAP)
+                onClick()
+            }.padding(10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         // Mosaico de hasta 4 portadas.
@@ -724,8 +773,25 @@ private fun groupByDay(h: List<WatchProgress>): List<Pair<String, List<WatchProg
 @Composable
 private fun HistoryCard(p: WatchProgress, managing: Boolean, selected: Boolean, onClick: () -> Unit, onLongClick: () -> Unit) {
     val c = Kaze.colors
-    Column(Modifier.combinedClickable(onClick = onClick, onLongClick = onLongClick, onClickLabel = "Ver ${p.animeTitle} episodio ${p.episode}")) {
-        Box(Modifier.fillMaxWidth().aspectRatio(16f / 9f).clip(RoundedCornerShape(8.dp)).background(c.surfaceHigh).then(if (selected) Modifier.border(3.dp, c.primary, RoundedCornerShape(8.dp)) else Modifier)) {
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
+    Column(
+        Modifier
+            .pressScale(interaction, 0.97f)
+            .combinedClickable(
+                interactionSource = interaction,
+                indication = null,
+                onClick = { haptics.play(KazeHapticCue.TAP); onClick() },
+                onLongClick = { haptics.play(KazeHapticCue.LONG_PRESS); onLongClick() },
+                onClickLabel = "Ver ${p.animeTitle} episodio ${p.episode}",
+            ),
+    ) {
+        Box(
+            Modifier.fillMaxWidth().aspectRatio(16f / 9f)
+                .clip(RoundedCornerShape(12.dp))
+                .background(c.surfaceHigh)
+                .border(if (selected) 2.5.dp else 1.dp, if (selected) c.primary else c.outline, RoundedCornerShape(12.dp)),
+        ) {
             AnimeImage(p.bannerUrl ?: p.coverUrl, null, Modifier.fillMaxSize().alpha(if (p.completed) 0.55f else 1f))
             Box(Modifier.align(Alignment.Center).size(34.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                 Icon(
@@ -812,20 +878,23 @@ private fun DownloadsTab(vm: LibraryViewModel, onBrowse: () -> Unit, onPlay: (Do
 @Composable
 private fun DownloadRow(d: DownloadedEpisode, vm: LibraryViewModel, onPlay: (DownloadedEpisode) -> Unit) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
     val done = d.status == DownloadStatus.COMPLETED
     Row(
         Modifier.fillMaxWidth()
-            .clickable(role = Role.Button, onClickLabel = if (done) "Ver sin conexión" else null) {
+            .pressScale(interaction, 0.985f)
+            .clickable(interaction, androidx.compose.material3.ripple(), role = Role.Button, onClickLabel = if (done) "Ver sin conexión" else null) {
                 when (d.status) {
-                    DownloadStatus.COMPLETED -> onPlay(d)
-                    DownloadStatus.FAILED -> vm.downloadRepo.retry(d)
+                    DownloadStatus.COMPLETED -> { haptics.play(KazeHapticCue.PLAY); onPlay(d) }
+                    DownloadStatus.FAILED -> { haptics.play(KazeHapticCue.TAP); vm.downloadRepo.retry(d) }
                     else -> Unit
                 }
             }
             .padding(horizontal = 16.dp, vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(6.dp)).background(c.surfaceHigh)) {
+        Box(Modifier.width(120.dp).aspectRatio(16f / 9f).clip(RoundedCornerShape(12.dp)).background(c.surfaceHigh).border(1.dp, c.outline, RoundedCornerShape(12.dp))) {
             AnimeImage(d.bannerUrl ?: d.coverUrl, null, Modifier.fillMaxSize().alpha(if (done) 1f else 0.6f))
             if (done) Box(Modifier.align(Alignment.Center).size(30.dp).clip(CircleShape).background(Color.Black.copy(alpha = 0.45f)), contentAlignment = Alignment.Center) {
                 Icon(Icons.Filled.PlayArrow, null, tint = Color.White, modifier = Modifier.size(18.dp))

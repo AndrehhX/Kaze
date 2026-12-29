@@ -114,6 +114,15 @@ object KazeMotion {
         }
     }
 
+    fun topLevelEnter(reduced: Boolean): EnterTransition =
+        if (reduced) fadeIn(tween(0))
+        else fadeIn(tween(210, easing = KazeSpringTokens.RevealEasing)) +
+            scaleIn(initialScale = 0.985f, animationSpec = KazeSpringTokens.Header)
+
+    fun topLevelExit(reduced: Boolean): ExitTransition =
+        if (reduced) fadeOut(tween(0))
+        else fadeOut(tween(150, easing = KazeSpringTokens.RevealEasing))
+
     fun sheetEnter(): EnterTransition = slideInVertically(KazeSpringTokens.NavSlide) { it / 3 } + fadeIn(KazeSpringTokens.NavFade)
     fun sheetExit(): ExitTransition = slideOutVertically { it / 3 } + fadeOut(tween(180))
 }

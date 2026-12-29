@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -78,6 +79,7 @@ import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
 import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
+import com.kaze.mobile.core.designsystem.motion.pressScale
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.KazePalettes
 import com.kaze.mobile.core.designsystem.theme.KazeThemeId
@@ -318,8 +320,17 @@ fun UserProfileScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onOpenUser
 @Composable
 fun ActivityRow(a: Activity, onOpenAnime: (Int) -> Unit, showUser: Boolean = false) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = a.animeId != null, role = Role.Button) { a.animeId?.let(onOpenAnime) }.padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .then(if (a.animeId != null) Modifier.pressScale(interaction, 0.98f) else Modifier)
+            .clickable(interaction, null, enabled = a.animeId != null, role = Role.Button) {
+                haptics.play(KazeHapticCue.TAP)
+                a.animeId?.let(onOpenAnime)
+            }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showUser) { Avatar(a.user, 36); Spacer(Modifier.width(10.dp)) }
@@ -419,10 +430,14 @@ fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: 
                     )
                 }
                 items(filtered, key = { it.id }) { n ->
+                    val rowInteraction = remember { MutableInteractionSource() }
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .pressScale(rowInteraction, 0.98f)
                             .kazeGlass(Kaze.style.cardShape, if (n.readAt == null) c.accent else c.secondary)
-                            .clickable(role = Role.Button) {
+                            .clickable(rowInteraction, null, role = Role.Button) {
                                 haptics.play(KazeHapticCue.TAP)
                                 vm.markRead(n)
                                 n.destination?.let(onOpen)
@@ -471,6 +486,7 @@ fun EditProfileScreen(onBack: () -> Unit, vm: EditProfileViewModel = hiltViewMod
         var banner by rememberSaveable { mutableStateOf(p.bannerUrl.orEmpty()) }
         var theme by rememberSaveable { mutableStateOf(p.profileTheme?.let { KazeThemeId.fromKey(it).name }) }
         var genres by rememberSaveable { mutableStateOf(p.favoriteGenres.toSet()) }
+        var previewFlipped by remember { mutableStateOf(false) }
         val c = Kaze.colors
         val previewTheme = theme?.let(KazeThemeId::fromKey)
         val previewTint = previewTheme?.let { KazePalettes.of(it).primary } ?: c.primary
@@ -484,15 +500,18 @@ fun EditProfileScreen(onBack: () -> Unit, vm: EditProfileViewModel = hiltViewMod
             isGuest = false,
         )
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-            Text("Vista previa en vivo", style = Kaze.type.overline, color = c.textMuted)
+            Text("Vista previa en vivo · toca para voltear", style = Kaze.type.overline, color = c.textMuted)
             com.kaze.mobile.feature.profile.KazeIdentityCard(
                 id = previewId,
                 art = previewId.bannerUrl,
                 tint = previewTint,
                 dna = null,
                 library = null,
-                flipped = false,
-                onToggleFlip = {},
+                flipped = previewFlipped,
+                onToggleFlip = {
+                    haptics.play(KazeHapticCue.CONFIRM)
+                    previewFlipped = !previewFlipped
+                },
             )
             Field("Nombre visible", name, { name = it.take(40) })
             Field("Usuario", username, { username = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' || ch == '.' }.take(24) })
