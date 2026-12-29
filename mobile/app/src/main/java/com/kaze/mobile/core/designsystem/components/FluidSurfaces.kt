@@ -36,7 +36,7 @@ fun Modifier.kazeGlass(shape: Shape, tint: Color = Kaze.colors.primary): Modifie
         onDrawBehind {
             drawRect(body)
             drawRect(sheen)
-            if (!c.isLight && ambient) drawRect(FrostGrainBrush, alpha = FrostGrainAlpha)
+            if (!c.isLight && ambient && !IsSoftwareEmulator) drawRect(FrostGrainBrush, alpha = FrostGrainAlpha)
         }
     }.border(
         1.dp,

@@ -1,13 +1,11 @@
 package com.kaze.mobile.core.designsystem.components
 
 import android.graphics.Bitmap
-import android.graphics.RenderEffect
 import android.graphics.RenderNode
-import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
+import androidx.compose.foundation.Canvas as ComposeCanvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -22,21 +20,21 @@ import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.BlurEffect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageShader
 import androidx.compose.ui.graphics.ShaderBrush
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
@@ -48,6 +46,13 @@ import androidx.compose.ui.unit.dp
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import kotlin.math.abs
+
+/** Evita RenderNode/RenderEffect/ImageShader en emuladores con SwiftShader/gfxstream (inestables en GLES software). */
+internal val IsSoftwareEmulator: Boolean =
+    Build.HARDWARE.equals("ranchu", ignoreCase = true) ||
+        Build.HARDWARE.equals("goldfish", ignoreCase = true) ||
+        Build.FINGERPRINT.contains("generic", ignoreCase = true) ||
+        Build.MODEL.contains("sdk_gphone", ignoreCase = true)
 
 /** Ruido sutil anti-banding compartido por todas las superficies de cristal oscuro. */
 internal val FrostGrainBrush: ShaderBrush by lazy {
@@ -70,7 +75,6 @@ internal const val FrostGrainAlpha = 0.032f
 @Stable
 class KazeGlassState {
     var renderNode: Any? = null
-    var blurNode: Any? = null
     internal var rootCoords: LayoutCoordinates? = null
     internal var rawRootPosition: Offset = Offset.Zero
     var hasContent by mutableStateOf(false)
@@ -157,70 +161,10 @@ private fun android.graphics.Canvas.drawGlassNode(node: Any) {
     drawRenderNode(node as RenderNode)
 }
 
-@RequiresApi(Build.VERSION_CODES.S)
-private fun blurGlassNodeFor(existing: Any?, width: Int, height: Int, radiusPx: Float): Any =
-    (existing as? RenderNode ?: RenderNode("KazeGlassBlur")).apply {
-        setPosition(0, 0, width, height)
-        setClipToBounds(true)
-        setRenderEffect(RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP))
-    }
-
-@RequiresApi(Build.VERSION_CODES.S)
-private fun recordBlurSample(
-    blurNode: Any,
-    sourceNode: Any,
-    offsetX: Float,
-    offsetY: Float,
-) {
-    val target = blurNode as RenderNode
-    val src = sourceNode as RenderNode
-    val canvas = target.beginRecording()
-    try {
-        canvas.save()
-        canvas.translate(-offsetX, -offsetY)
-        canvas.drawRenderNode(src)
-        canvas.restore()
-    } finally {
-        target.endRecording()
-    }
-}
-
-@RequiresApi(Build.VERSION_CODES.Q)
-private fun damageNodeFor(width: Int, height: Int): Any =
-    RenderNode("KazeDamage").apply {
-        setPosition(0, 0, width, height)
-        setClipToBounds(true)
-    }
-
 /**
- * Aísla repintados continuos (shimmers, ondas, contadores animados) para no invalidar toda la ventana.
+ * Aísla repintados continuos usando la capa nativa de Compose (sin secuestrar drawContext.canvas).
  */
-fun Modifier.damageBoundary(): Modifier =
-    if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
-        this
-    } else {
-        this.drawWithCache {
-            val w = size.width.toInt()
-            val h = size.height.toInt()
-            val node = if (w > 0 && h > 0) damageNodeFor(w, h) else null
-            onDrawWithContent {
-                val target = drawContext.canvas
-                if (node == null || !target.nativeCanvas.isHardwareAccelerated) {
-                    drawContent()
-                    return@onDrawWithContent
-                }
-                val rec = glassNodeBeginRecording(node)
-                drawContext.canvas = Canvas(rec)
-                try {
-                    drawContent()
-                } finally {
-                    drawContext.canvas = target
-                    glassNodeEndRecording(node)
-                }
-                target.nativeCanvas.drawGlassNode(node)
-            }
-        }.graphicsLayer()
-    }
+fun Modifier.damageBoundary(): Modifier = this.graphicsLayer { clip = true }
 
 /**
  * Graba el contenido desplazable en un RenderNode para que barras flotantes apliquen blur real.
@@ -239,13 +183,13 @@ fun Modifier.kazeGlassRoot(
     .drawWithCache {
         val w = size.width.toInt()
         val h = size.height.toInt()
-        val node = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && w > 0 && h > 0) {
+        val node = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && !IsSoftwareEmulator && w > 0 && h > 0) {
             glassNodeFor(state.renderNode, w, h)
         } else null
         state.renderNode = node
         onDrawWithContent {
             val target = drawContext.canvas
-            if (node != null && active() && target.nativeCanvas.isHardwareAccelerated) {
+            if (node != null && !IsSoftwareEmulator && active() && target.nativeCanvas.isHardwareAccelerated) {
                 val rec = glassNodeBeginRecording(node)
                 drawContext.canvas = Canvas(rec)
                 try {
@@ -283,7 +227,8 @@ fun DrawScope.drawChromeHairline(cornerRadius: Float, light: Boolean, alpha: Flo
 
 /**
  * Superficie de cristal esmerilado real para barras flotantes (NavBar, Mini-Player, WatchBar).
- * Usa RenderEffect blur en Android 12+ con fallback traslúcido anti-banding en API 26–30.
+ * En Android 12+ con GPU real usa Compose BlurEffect sobre un Canvas hijo sin grabaciones reentrantes;
+ * en API 26–30 y emuladores con SwiftShader cae a un cristal traslúcido limpio.
  */
 @Composable
 fun FrostedChromeSurface(
@@ -301,56 +246,69 @@ fun FrostedChromeSurface(
         return
     }
     var localOffset by remember { mutableStateOf(Offset.Zero) }
-    val tintBase = if (c.isLight) c.surface.copy(alpha = 0.84f) else Color(0xFF121318).copy(alpha = 0.78f)
-    val fallbackBase = if (c.isLight) c.surface.copy(alpha = 0.90f) else Color(0xFF121318).copy(alpha = 0.85f)
+    val foundationColor = if (c.isLight) c.surface else Color(0xFF121318)
+    val tintBase = foundationColor.copy(alpha = if (c.isLight) 0.84f else 0.78f)
+    val fallbackBase = foundationColor.copy(alpha = if (c.isLight) 0.90f else 0.86f)
     val useLiveBlur = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+        !IsSoftwareEmulator &&
         ambient &&
         glassState != null &&
         glassState.hasContent &&
         glassState.renderNode != null
 
     Box(
-        modifier = modifier
-            .onGloballyPositioned { coords ->
-                val state = glassState ?: return@onGloballyPositioned
-                val next = state.relativeOffsetOf(coords)
-                if (abs(next.x - localOffset.x) > 0.5f || abs(next.y - localOffset.y) > 0.5f) {
-                    localOffset = next
+        modifier = modifier.onGloballyPositioned { coords ->
+            val state = glassState ?: return@onGloballyPositioned
+            val next = state.relativeOffsetOf(coords)
+            if (abs(next.x - localOffset.x) > 0.5f || abs(next.y - localOffset.y) > 0.5f) {
+                localOffset = next
+            }
+        },
+    ) {
+        if (useLiveBlur) {
+            ComposeCanvas(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer {
+                        clip = true
+                        renderEffect = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                            BlurEffect(blurRadiusPx, blurRadiusPx, TileMode.Clamp)
+                        } else null
+                    },
+            ) {
+                drawRect(foundationColor)
+                val src = glassState?.renderNode
+                if (src != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && glassNodeHasContent(src)) {
+                    translate(left = -localOffset.x, top = -localOffset.y) {
+                        drawIntoCanvas { it.nativeCanvas.drawGlassNode(src) }
+                    }
                 }
             }
-            .drawWithCache {
-                val w = size.width.toInt()
-                val h = size.height.toInt()
-                val specular = Brush.verticalGradient(
-                    0f to Color.White.copy(alpha = if (c.isLight) 0.20f else 0.055f),
-                    0.35f to Color.Transparent,
-                    1f to Color.Black.copy(alpha = if (c.isLight) 0.02f else 0.14f),
-                )
-                val cornerPx = cornerRadiusDp.toPx().coerceAtMost(size.height / 2f)
-                val blurNode = if (useLiveBlur && w > 0 && h > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    blurGlassNodeFor(glassState?.blurNode, w, h, blurRadiusPx)
-                } else null
-                if (blurNode != null && glassState != null) glassState.blurNode = blurNode
-                onDrawBehind {
-                    val src = glassState?.renderNode
-                    if (blurNode != null && src != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && drawContext.canvas.nativeCanvas.isHardwareAccelerated) {
-                        recordBlurSample(blurNode, src, localOffset.x, localOffset.y)
-                        drawIntoCanvas { it.nativeCanvas.drawGlassNode(blurNode) }
-                        drawRect(tintBase)
-                    } else {
-                        drawRect(fallbackBase)
+        }
+        Box(
+            Modifier
+                .fillMaxSize()
+                .drawWithCache {
+                    val specular = Brush.verticalGradient(
+                        0f to Color.White.copy(alpha = if (c.isLight) 0.20f else 0.055f),
+                        0.35f to Color.Transparent,
+                        1f to Color.Black.copy(alpha = if (c.isLight) 0.02f else 0.14f),
+                    )
+                    val cornerPx = cornerRadiusDp.toPx().coerceAtMost(size.height / 2f)
+                    onDrawBehind {
+                        drawRect(if (useLiveBlur) tintBase else fallbackBase)
+                        if (accentWash.alpha > 0.01f) {
+                            drawRect(accentWash.copy(alpha = (accentWash.alpha * 0.16f).coerceIn(0f, 0.22f)))
+                        }
+                        drawRect(specular)
+                        if (!c.isLight && ambient && !IsSoftwareEmulator) {
+                            drawRect(FrostGrainBrush, alpha = FrostGrainAlpha)
+                        }
+                        drawChromeHairline(cornerPx, c.isLight)
                     }
-                    if (accentWash.alpha > 0.01f) {
-                        drawRect(accentWash.copy(alpha = (accentWash.alpha * 0.16f).coerceIn(0f, 0.22f)))
-                    }
-                    drawRect(specular)
-                    if (!c.isLight && ambient) {
-                        drawRect(FrostGrainBrush, alpha = FrostGrainAlpha)
-                    }
-                    drawChromeHairline(cornerPx, c.isLight)
-                }
-            },
-    )
+                },
+        )
+    }
 }
 
 /**
@@ -377,7 +335,7 @@ fun ProgressiveTopBlur(
                     1f to Color.Transparent,
                 )
                 drawRect(brush)
-                if (!c.isLight) {
+                if (!c.isLight && !IsSoftwareEmulator) {
                     drawRect(FrostGrainBrush, alpha = FrostGrainAlpha * p)
                 }
                 drawLine(

@@ -124,7 +124,6 @@ fun KazeAppShell(
     val dest = backStack?.destination
     val selected = TopLevel.entries.indexOfFirst { t -> dest?.hierarchy?.any { it.hasRoute(t.route::class) } == true }
     val isTopLevel = selected >= 0
-    val isDetail = dest?.hierarchy?.any { it.hasRoute(AnimeRoute::class) } == true
     val columns = when (widthClass) { WindowWidthSizeClass.Expanded -> 6; WindowWidthSizeClass.Medium -> 4; else -> 3 }
     val useRail = widthClass != WindowWidthSizeClass.Compact
     val motion = Kaze.style.motion
@@ -195,7 +194,7 @@ fun KazeAppShell(
                 Box(
                     Modifier
                         .fillMaxSize()
-                        .kazeGlassRoot(glassState, active = { (isTopLevel || isDetail) && !keyboardVisible }),
+                        .kazeGlassRoot(glassState, active = { isTopLevel && !keyboardVisible }),
                 ) {
                     SharedTransitionLayout {
                         CompositionLocalProvider(LocalSharedTransitionScope provides this) {
