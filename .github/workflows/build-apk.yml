@@ -281,7 +281,9 @@ jobs:
           avdmanager create avd --name Kaze --package "$SYSTEM_IMAGE" --device pixel_6 --path "$ANDROID_AVD_HOME/Kaze.avd" <<< 'no'
           emulator -list-avds | grep -Fx Kaze
           emulator_log="$EVIDENCE/emulator.log"
-          stdbuf -oL -eL emulator -avd Kaze -no-window -no-boot-anim -no-snapshot -no-audio -no-metrics -gpu swiftshader > "$emulator_log" 2>&1 &
+          # SwiftShader (gles/vulkan) tiene un SIGSEGV conocido con gradientes en emuladores 37.x;
+          # swangle_indirect (ANGLE) evita la caída del proceso emulador en runners sin GPU.
+          stdbuf -oL -eL emulator -avd Kaze -no-window -no-boot-anim -no-snapshot -no-audio -no-metrics -gpu swangle_indirect > "$emulator_log" 2>&1 &
           emulator_pid=$!
           if ! timeout 210 bash -c 'while kill -0 "$1" 2>/dev/null; do [[ $(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\r") == 1 ]] && exit 0; sleep 3; done; exit 1' _ "$emulator_pid"; then
             tail -80 "$emulator_log"
