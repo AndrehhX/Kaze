@@ -24,6 +24,7 @@ import com.kaze.mobile.data.backend.parseIsoMillis
 import com.kaze.mobile.data.backend.toPlaybackState
 import com.kaze.mobile.data.library.ActivityTypes
 import com.kaze.mobile.data.library.LibraryRepository
+import com.kaze.mobile.data.playback.DemoMediaProvider
 import com.kaze.mobile.domain.model.LibraryEntry
 import com.kaze.mobile.domain.party.PartySync
 import com.kaze.mobile.domain.party.SyncCorrection
@@ -131,6 +132,7 @@ class PartyRoomViewModel @Inject constructor(
     @ApplicationContext context: Context,
     private val repo: PartyRepository,
     private val provider: MediaProvider,
+    private val demoProvider: DemoMediaProvider,
     private val social: SocialRepository,
 ) : ViewModel() {
     val route = savedState.toRoute<PartyRoomRoute>()
@@ -249,7 +251,12 @@ class PartyRoomViewModel @Inject constructor(
         }
         _ui.update { it.copy(switchingAudio = audio, playbackError = null) }
         sourceJob = viewModelScope.launch {
-            val result = provider.resolve(room.animeId, room.episode, room.animeTitle, audio.key)
+            val live = provider.resolve(room.animeId, room.episode, room.animeTitle, audio.key)
+            // La sala local de prueba no depende de la red: si el proveedor real falla,
+            // cae al catálogo demo autorizado (y conserva sus avisos de audio no disponible).
+            val result = if (t.isDemo && live is Outcome.Failure) {
+                demoProvider.resolve(room.animeId, room.episode, room.animeTitle, audio.key)
+            } else live
             val latest = t.party.value?.takeIf { it.episode == room.episode && it.endedAt == null } ?: return@launch
             val src = (result as? Outcome.Success)?.value?.takeIf {
                 (t.isDemo || it.demoNotice == null) && audio.matches(it)
