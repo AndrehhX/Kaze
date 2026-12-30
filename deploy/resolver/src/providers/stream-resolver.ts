@@ -124,7 +124,7 @@ function cleanSearchTitle(title: string): string {
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
     .replace(/\(.*?\)/g, '')
-    .replace(/\[.*?\]/g, '')
+    .replace(/\[(?:sub(?:\s+espanol)?|latino|castellano|espanol|dub|raw|bd|tv|uncensored|1080p|720p|480p)\]/gi, '')
     .replace(/[^a-z0-9\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();

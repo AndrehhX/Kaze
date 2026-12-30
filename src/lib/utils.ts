@@ -47,7 +47,7 @@ export function formatDuration(totalSeconds: number): string {
 export function relativeTime(fromMs: number, nowMs: number = Date.now()): string {
   const diff = fromMs - nowMs;
   const abs = Math.abs(diff);
-  const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+  const rtf = new Intl.RelativeTimeFormat("es", { numeric: "auto" });
   const units: [Intl.RelativeTimeFormatUnit, number][] = [
     ["year", 31_536_000_000],
     ["month", 2_592_000_000],
@@ -59,7 +59,7 @@ export function relativeTime(fromMs: number, nowMs: number = Date.now()): string
   for (const [unit, ms] of units) {
     if (abs >= ms) return rtf.format(Math.round(diff / ms), unit);
   }
-  return "just now";
+  return "ahora mismo";
 }
 
 export function clamp(n: number, min: number, max: number) {

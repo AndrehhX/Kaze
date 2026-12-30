@@ -12,53 +12,62 @@ import { cn } from "@/lib/utils";
 
 const item = "flex min-h-10 items-center gap-2.5 rounded-[min(var(--k-radius-btn),10px)] px-3 text-sm outline-none cursor-pointer data-[highlighted]:bg-[var(--k-btn-ghost)]";
 
+const FREE_FRAMES = new Set(["cosmic-fire", "cyber-neon", "sakura", "golden-aura", "abyssal-vortex"]);
+
 export function Avatar({
   src,
   name,
   size = 32,
   frame,
+  className,
 }: {
   src: string | null | undefined;
   name: string;
   size?: number;
   frame?: string | null;
+  className?: string;
 }) {
-  const frameClass =
-    frame === "cosmic-fire"
-      ? "p-[3px] bg-gradient-to-tr from-amber-500 via-rose-500 to-orange-400 shadow-[0_0_12px_rgba(255,80,0,0.6)] animate-pulse"
-      : frame === "cyber-neon"
-      ? "p-[3px] bg-gradient-to-tr from-cyan-400 via-fuchsia-500 to-emerald-400 shadow-[0_0_12px_rgba(0,240,255,0.6)]"
-      : frame === "sakura"
-      ? "p-[3px] bg-gradient-to-tr from-pink-400 via-rose-300 to-white shadow-[0_0_12px_rgba(255,102,170,0.5)]"
-      : frame === "golden-aura"
-      ? "p-[3px] bg-gradient-to-tr from-yellow-300 via-amber-400 to-yellow-600 shadow-[0_0_12px_rgba(255,215,0,0.7)]"
-      : frame === "abyssal-vortex"
-      ? "p-[3px] bg-gradient-to-tr from-purple-600 via-indigo-500 to-cyan-400 shadow-[0_0_12px_rgba(138,43,226,0.6)]"
-      : frame && /^kz-[a-z]+$/.test(frame)
-      ? `k-frame-${frame}` // marcos de Apoya KAZE (globals.css)
-      : "";
+  const activeFrame =
+    frame && (FREE_FRAMES.has(frame) || /^kz-[a-z]+$/.test(frame)) ? `k-avatar-ring k-frame-${frame}` : "";
+  const ringWidth = size <= 36 ? 2 : size <= 72 ? 3 : 4;
+  const isVideo = Boolean(src && /\.(mp4|webm|mov)(\?|#|$)/i.test(src));
 
   return (
-    <span className={cn("relative inline-grid place-items-center rounded-full shrink-0", frameClass)}>
-      {src ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={src}
-          alt=""
-          width={size}
-          height={size}
-          className="rounded-full object-cover shrink-0 ring-1 ring-line/40"
-          style={{ width: size, height: size }}
-        />
-      ) : (
-        <span
-          className="grid shrink-0 place-items-center rounded-full bg-gradient-to-br from-primary to-accent font-bold text-white shadow-sm"
-          style={{ width: size, height: size, fontSize: size * 0.42 }}
-          aria-hidden
-        >
-          {(name || "U").slice(0, 1).toUpperCase()}
-        </span>
-      )}
+    <span
+      className={cn("relative inline-grid place-items-center rounded-full shrink-0", activeFrame, className)}
+      style={activeFrame ? ({ ["--k-ring-w" as string]: `${ringWidth}px` } as React.CSSProperties) : undefined}
+    >
+      <span
+        className={cn(
+          "relative grid shrink-0 place-items-center overflow-hidden rounded-full bg-surface-high",
+          activeFrame ? "ring-1 ring-bg/80" : "ring-1 ring-white/10",
+        )}
+        style={{ width: size, height: size }}
+      >
+        {src ? (
+          isVideo ? (
+            <video src={src} autoPlay loop muted playsInline className="size-full object-cover object-center" />
+          ) : (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img
+              src={src}
+              alt=""
+              width={size}
+              height={size}
+              className="size-full object-cover object-center"
+              referrerPolicy="no-referrer"
+            />
+          )
+        ) : (
+          <span
+            className="grid size-full place-items-center bg-gradient-to-br from-primary to-accent font-bold text-white"
+            style={{ fontSize: Math.max(11, Math.round(size * 0.42)) }}
+            aria-hidden
+          >
+            {(name || "U").slice(0, 1).toUpperCase()}
+          </span>
+        )}
+      </span>
     </span>
   );
 }
@@ -86,7 +95,7 @@ export function UserMenu() {
           <DM.Trigger asChild>
             <button
               type="button"
-              className="rounded-full ring-1 ring-line/60 transition-transform hover:scale-105 active:scale-95"
+              className="rounded-full transition-transform hover:scale-105 active:scale-95"
               aria-label={`Menú de ${guestName}`}
             >
               <Avatar src={guestProfile.avatar_url} name={guestName} size={32} frame={guestProfile.avatar_frame} />
@@ -138,7 +147,7 @@ export function UserMenu() {
       <DM.Trigger asChild>
         <button
           type="button"
-          className="rounded-full ring-1 ring-line/60 transition-transform hover:scale-105 active:scale-95"
+          className="rounded-full transition-transform hover:scale-105 active:scale-95"
           aria-label={`Menú de cuenta de ${name}`}
         >
           <Avatar src={profile?.avatar_url} name={name} size={32} frame={profile?.avatar_frame} />

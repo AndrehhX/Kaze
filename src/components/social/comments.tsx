@@ -15,6 +15,11 @@ import { cn, relativeTime } from "@/lib/utils";
 import { useNow } from "@/lib/hooks";
 import { Skeleton } from "@/components/ui/primitives";
 import { SupporterBadges, SupporterName, commentFrameClass, supporterFrame } from "@/components/support/supporter-name";
+import { ProfileEffect } from "@/components/support/profile-effect";
+import { useSupporter } from "@/components/support/use-supporter";
+import { visibleCosmetics } from "@/lib/support/tiers";
+import { parseProfileCustom } from "@/lib/profile-custom";
+import { THEMES, isThemeId, type ThemeId } from "@/lib/themes";
 import { HoverCard } from "./hover-card";
 
 export function useComments(targetType: "review" | "discussion" | "episode", targetId: string, enabled = true) {
@@ -81,35 +86,60 @@ export function CommentComposer({ targetType, targetId, parentId, onDone, autoFo
 }
 
 type AuthorPreview = {
-  profile: { username: string; display_name: string | null; avatar_url: string | null; banner_url: string | null; bio: string | null } | null;
+  profile: {
+    username: string;
+    display_name: string | null;
+    avatar_url: string | null;
+    banner_url: string | null;
+    bio: string | null;
+    avatar_frame: string | null;
+    profile_theme: string | null;
+    pinned_sections: unknown;
+  } | null;
   comments: number;
   likes: number;
 };
 
-/** Tarjeta al pasar el cursor: banner, avatar, bio y métricas del autor del comentario. */
+function isVideoMedia(url: string | null | undefined): boolean {
+  return Boolean(url && /\.(mp4|webm|mov)(\?|#|$)/i.test(url));
+}
+
+/** Tarjeta al pasar el cursor: banner/fondo animado, efectos, avatar con aro y métricas en vivo. */
 function AuthorCard({ id, username }: { id: string; username: string }) {
+  const supporter = useSupporter(id).data ?? null;
   const q = useQuery({
     queryKey: ["author-preview", id],
-    staleTime: 10 * 60_000,
+    staleTime: 30_000,
     queryFn: async (): Promise<AuthorPreview> => {
       const sb = getSupabaseBrowser()!;
       const [{ data: p }, { count }, { data: reviews }, { data: myComments }] = await Promise.all([
-        sb.from("profiles").select("username, display_name, avatar_url, banner_url, bio").eq("id", id).maybeSingle(),
+        sb
+          .from("profiles")
+          .select("username, display_name, avatar_url, banner_url, bio, avatar_frame, profile_theme, pinned_sections")
+          .eq("id", id)
+          .maybeSingle(),
         sb.from("comments").select("id", { count: "exact", head: true }).eq("user_id", id),
         sb.from("reviews").select("like_count").eq("user_id", id),
-        sb.from("comments").select("id").eq("user_id", id).limit(500),
+        sb.from("comments").select("id").eq("user_id", id).limit(1000),
       ]);
       const reviewLikes = ((reviews ?? []) as { like_count: number | null }[]).reduce((n, r) => n + (r.like_count ?? 0), 0);
-      // Los me gusta de comentarios viven en content_likes; sin esto la tarjeta no sumaba los likes dados.
+      // content_likes usa clave primaria compuesta (sin columna id); consultamos por target_id en bloques de 100.
       const commentIds = ((myComments ?? []) as { id: string }[]).map((c) => c.id);
       let commentLikes = 0;
       if (commentIds.length) {
-        const { count: likeCount } = await sb
-          .from("content_likes")
-          .select("id", { count: "exact", head: true })
-          .eq("target_type", "comment")
-          .in("target_id", commentIds);
-        commentLikes = likeCount ?? 0;
+        const chunks: string[][] = [];
+        for (let i = 0; i < commentIds.length; i += 100) chunks.push(commentIds.slice(i, i + 100));
+        const counts = await Promise.all(
+          chunks.map(async (chunk) => {
+            const { count: likeCount } = await sb
+              .from("content_likes")
+              .select("target_id", { count: "exact", head: true })
+              .eq("target_type", "comment")
+              .in("target_id", chunk);
+            return likeCount ?? 0;
+          }),
+        );
+        commentLikes = counts.reduce((acc, n) => acc + n, 0);
       }
       return { profile: p as AuthorPreview["profile"], comments: count ?? 0, likes: reviewLikes + commentLikes };
     },
@@ -119,28 +149,46 @@ function AuthorCard({ id, username }: { id: string; username: string }) {
   if (q.isError) {
     return <div className="w-full rounded-xl border border-line bg-surface p-3 text-xs text-muted">No se pudo cargar el perfil.</div>;
   }
+  const pTheme: ThemeId = p?.profile_theme && isThemeId(p.profile_theme) ? p.profile_theme : "midnight";
+  const customBg = parseProfileCustom(p?.pinned_sections).background;
+  const coverUrl = p?.banner_url || customBg?.url || null;
+  const frame = supporterFrame(supporter) ?? p?.avatar_frame;
   return (
-    <div className="w-full overflow-hidden rounded-xl border border-line bg-surface text-left shadow-2xl">
-      <div className="h-20 w-full bg-surface-high">
-        {p?.banner_url ? <img src={p.banner_url} alt="" className="size-full object-cover" /> : null}
-      </div>
-      <div className="px-3 pb-3">
-        <div className="-mt-6 mb-1 size-12 overflow-hidden rounded-full border-2 border-surface bg-surface-high">
-          {p?.avatar_url ? (
-            <img src={p.avatar_url} alt="" className="size-full object-cover" />
+    <div
+      data-theme={pTheme}
+      style={{ colorScheme: THEMES[pTheme].scheme }}
+      className="w-full overflow-hidden rounded-xl border border-line bg-surface text-left text-fg shadow-2xl"
+    >
+      <div className="relative h-24 w-full overflow-hidden bg-surface-high">
+        {coverUrl ? (
+          isVideoMedia(coverUrl) ? (
+            <video src={coverUrl} autoPlay loop muted playsInline className="size-full object-cover" />
           ) : (
-            <span className="grid size-full place-items-center text-sm font-bold" aria-hidden>{shown[0]?.toUpperCase()}</span>
-          )}
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={coverUrl} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />
+          )
+        ) : (
+          <div className="absolute inset-0 bg-[radial-gradient(ellipse_at_20%_20%,var(--k-primary),transparent_60%),radial-gradient(ellipse_at_85%_60%,var(--k-accent),transparent_55%)] opacity-65" />
+        )}
+        <ProfileEffect effect={visibleCosmetics(supporter).profileEffect} />
+        <div className="pointer-events-none absolute inset-0 bg-gradient-to-t from-surface via-surface/35 to-transparent" />
+      </div>
+      <div className="relative px-3.5 pb-3.5">
+        <div className="-mt-7 mb-1.5 inline-flex rounded-full bg-surface p-0.5 shadow-md">
+          <Avatar src={p?.avatar_url} name={shown} size={52} frame={frame} />
         </div>
-        <p className="text-sm font-semibold">{shown}</p>
+        <p className="flex items-center gap-1.5 text-sm font-semibold">
+          <SupporterName supporter={supporter} className="truncate">{shown}</SupporterName>
+          <SupporterBadges supporter={supporter} size="sm" link={false} />
+        </p>
         <p className="text-xs text-muted">@{p?.username || username}</p>
-        {p?.bio && <p className="mt-1 line-clamp-2 text-xs text-fg/80">{p.bio}</p>}
-        <p className="mt-2 flex items-center gap-3 text-xs text-muted">
+        {p?.bio && <p className="mt-1.5 line-clamp-2 text-xs text-fg/80">{p.bio}</p>}
+        <p className="mt-2.5 flex items-center gap-3 text-xs text-muted">
           <span><b className="text-fg">{q.data?.comments ?? "…"}</b> comentarios</span>
           <span><b className="text-fg">{q.data?.likes ?? "…"}</b> me gusta</span>
         </p>
         <Link href={`/profile/${p?.username || username}`} className="mt-2 inline-block text-xs font-semibold text-primary-ink hover:underline">
-          Ver perfil â†’
+          Ver perfil →
         </Link>
       </div>
     </div>
@@ -161,9 +209,10 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
   };
 
   // Likes globales (content_likes) de todos los comentarios del hilo, en una sola consulta.
+  const likesQueryKey = ["comment-likes", targetType, targetId, (data ?? []).map((c) => c.id).join(",")] as const;
   const likeRows = useQuery({
     // Los ids van en la clave: al añadir/borrar comentarios la consulta se refresca sola.
-    queryKey: ["comment-likes", targetType, targetId, (data ?? []).map((c) => c.id).join(",")],
+    queryKey: likesQueryKey,
     enabled: !!data?.length,
     staleTime: 60_000,
     queryFn: async () => {
@@ -175,18 +224,38 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
     },
   });
   const likesOf = (id: string) => (likeRows.data ?? []).filter((r) => r.target_id === id);
-  const toggleLike = async (id: string) => {
+  const toggleLike = async (comment: Comment) => {
     if (!me) return toast("Inicia sesión para dar me gusta");
     const sb = getSupabaseBrowser()!;
+    const id = comment.id;
     const mine = likesOf(id).some((r) => r.user_id === me);
+    const delta = mine ? -1 : 1;
+
+    // Actualización optimista inmediata en el hilo y en la tarjeta del autor.
+    const prevLikes = qc.getQueryData<{ target_id: string; user_id: string }[]>(likesQueryKey);
+    const prevAuthor = qc.getQueryData<AuthorPreview>(["author-preview", comment.user_id]);
+    qc.setQueryData<{ target_id: string; user_id: string }[]>(likesQueryKey, (cur = []) =>
+      mine ? cur.filter((r) => !(r.target_id === id && r.user_id === me)) : [...cur, { target_id: id, user_id: me }],
+    );
+    if (prevAuthor) {
+      qc.setQueryData<AuthorPreview>(["author-preview", comment.user_id], {
+        ...prevAuthor,
+        likes: Math.max(0, prevAuthor.likes + delta),
+      });
+    }
+
     const { error: e } = mine
       ? await sb.from("content_likes").delete().eq("target_type", "comment").eq("target_id", id).eq("user_id", me)
       : await sb.from("content_likes").insert({ target_type: "comment", target_id: id, user_id: me });
     // 23505 = clave duplicada (doble clic): el like ya estaba, no es un fallo.
-    if (e && e.code !== "23505") toast.error(friendlyDbError(e));
-    else qc.invalidateQueries({ queryKey: ["comment-likes", targetType, targetId] });
-    // La tarjeta del autor muestra los me gusta recibidos: se refresca al dar/quitar el like.
-    qc.invalidateQueries({ queryKey: ["author-preview"] });
+    if (e && e.code !== "23505") {
+      if (prevLikes) qc.setQueryData(likesQueryKey, prevLikes);
+      if (prevAuthor) qc.setQueryData(["author-preview", comment.user_id], prevAuthor);
+      toast.error(friendlyDbError(e));
+    } else {
+      qc.invalidateQueries({ queryKey: ["comment-likes", targetType, targetId] });
+      qc.invalidateQueries({ queryKey: ["author-preview", comment.user_id] });
+    }
   };
 
   if (isLoading) return <Skeleton className="h-20" />;
@@ -220,7 +289,7 @@ export function CommentThread({ targetType, targetId }: { targetType: "review" |
             <div className="mt-1 flex items-center gap-1">
               <button
                 className="k-btn k-btn-ghost k-btn-sm !min-h-8 text-xs"
-                onClick={() => toggleLike(c.id)}
+                onClick={() => toggleLike(c)}
                 aria-pressed={likesOf(c.id).some((r) => r.user_id === me)}
                 aria-label="Me gusta"
               >

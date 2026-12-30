@@ -17,7 +17,7 @@ export default async function Page({ params }: PageProps<"/community/discussions
   return (
     <div className="mt-6 max-w-4xl">
       <Link href="/community/discussions" className="k-btn k-btn-ghost k-btn-sm mb-4">
-        ← All discussions
+        ← Todos los debates
       </Link>
       <DiscussionThread id={id} />
     </div>

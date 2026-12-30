@@ -157,7 +157,7 @@ export function ReviewCard({ r, liked, showMedia }: { r: Review; liked: boolean;
   const now = useNow();
   const [comments, setComments] = useState(false);
   const [editing, setEditing] = useState(false);
-  const name = r.author?.display_name || r.author?.username || "Member";
+  const name = r.author?.display_name || r.author?.username || "Usuario";
 
   const toggleLike = async () => {
     if (!me) return toast("Inicia sesión para dar me gusta a las reseñas");
@@ -166,6 +166,7 @@ export function ReviewCard({ r, liked, showMedia }: { r: Review; liked: boolean;
     if (error) toast.error(friendlyDbError(error));
     qc.invalidateQueries({ queryKey: ["reviews"] });
     qc.invalidateQueries({ queryKey: ["review-likes"] });
+    qc.invalidateQueries({ queryKey: ["author-preview", r.user_id] });
   };
   const remove = async () => {
     const { error } = await getSupabaseBrowser()!.from("reviews").delete().eq("id", r.id);
@@ -242,7 +243,7 @@ export function ReviewCard({ r, liked, showMedia }: { r: Review; liked: boolean;
         {me === r.user_id ? (
           <>
             <button className="k-btn k-btn-ghost k-btn-sm text-xs" onClick={() => setEditing(true)}>
-              <PenLine className="size-3.5" aria-hidden /> Edit
+              <PenLine className="size-3.5" aria-hidden /> Editar
             </button>
             <button className="k-btn k-btn-ghost k-btn-sm text-xs text-muted" onClick={remove}>
               <Trash2 className="size-3.5" aria-hidden /> Borrar
@@ -287,7 +288,7 @@ export function MediaReviews({ mediaId, snapshot }: { mediaId: number; snapshot:
     <div className="space-y-4">
       {status === "signed-in" && !mine && !writing && (
         <button className="k-btn k-btn-primary k-btn-sm" onClick={() => setWriting(true)}>
-          <PenLine className="size-4" aria-hidden /> Write a review
+          <PenLine className="size-4" aria-hidden /> Escribir una reseña
         </button>
       )}
       {status === "signed-out" && (

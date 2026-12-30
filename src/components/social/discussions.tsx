@@ -81,7 +81,7 @@ export function DiscussionComposer({ mediaId, snapshot, onDone }: { mediaId?: nu
         m.mutate();
       }}
     >
-      {snapshot?.title && <p className="k-label text-primary-ink">About {snapshot.title}</p>}
+      {snapshot?.title && <p className="k-label text-primary-ink">Sobre {snapshot.title}</p>}
       <div>
         <label htmlFor="d-title" className="mb-1.5 block text-sm font-semibold">
           Título
@@ -97,7 +97,7 @@ export function DiscussionComposer({ mediaId, snapshot, onDone }: { mediaId?: nu
         {errors.body && <p className="mt-1 text-xs text-danger">{errors.body}</p>}
       </div>
       <label className="flex items-center gap-2 text-sm">
-        <input type="checkbox" checked={form.has_spoilers} onChange={(e) => setForm((f) => ({ ...f, has_spoilers: e.target.checked }))} className="accent-[var(--k-primary)]" /> Contains spoilers
+        <input type="checkbox" checked={form.has_spoilers} onChange={(e) => setForm((f) => ({ ...f, has_spoilers: e.target.checked }))} className="accent-[var(--k-primary)]" /> Contiene spoilers
       </label>
       <div className="flex justify-end gap-2">
         {onDone && (
@@ -126,7 +126,7 @@ export function DiscussionList({ mediaId, snapshot, limit }: { mediaId?: number;
           <DiscussionComposer mediaId={mediaId} snapshot={snapshot} onDone={() => setComposing(false)} />
         ) : (
           <button className="k-btn k-btn-primary k-btn-sm" onClick={() => setComposing(true)}>
-            <Plus className="size-4" aria-hidden /> New discussion
+            <Plus className="size-4" aria-hidden /> Nuevo debate
           </button>
         ))}
       {isLoading && <Skeleton className="h-32" />}
@@ -146,13 +146,13 @@ export function DiscussionList({ mediaId, snapshot, limit }: { mediaId?: number;
                 )}
                 <div className="min-w-0 flex-1">
                   <p className="truncate font-semibold">
-                    {d.status === "locked" && <Lock className="mr-1 inline size-3.5" aria-label="Locked" />}
+                    {d.status === "locked" && <Lock className="mr-1 inline size-3.5" aria-label="Cerrado" />}
                     {d.title}
                     {d.has_spoilers && <span className="ml-2 rounded bg-danger/15 px-1.5 py-0.5 text-[0.625rem] font-bold uppercase text-danger">Spoilers</span>}
                   </p>
                   <p className="truncate text-xs text-muted">
                     {d.author?.display_name || d.author?.username} · {d.media_snapshot?.title ? `${d.media_snapshot.title} · ` : ""}
-                    active {now ? relativeTime(new Date(d.last_activity_at).getTime(), now) : ""}
+                    activo {now ? relativeTime(new Date(d.last_activity_at).getTime(), now) : ""}
                   </p>
                 </div>
                 <span className="flex shrink-0 items-center gap-1 text-sm text-muted">
@@ -184,7 +184,7 @@ export function DiscussionThread({ id }: { id: string }) {
   if (isLoading) return <Skeleton className="h-64" />;
   if (error) return <ErrorPanel title="No se pudo cargar este debate" message={(error as Error).message} />;
   if (!data) return <EmptyState title="Debate no encontrado" body="Puede que se haya eliminado o que no tengas acceso." action={<Link href="/community/discussions" className="k-btn k-btn-outline k-btn-sm">Todos los debates</Link>} />;
-  const name = data.author?.display_name || data.author?.username || "Member";
+  const name = data.author?.display_name || data.author?.username || "Usuario";
   const remove = async () => {
     const { error } = await getSupabaseBrowser()!.from("discussions").delete().eq("id", id);
     if (error) toast.error(friendlyDbError(error));
@@ -225,7 +225,7 @@ export function DiscussionThread({ id }: { id: string }) {
         </div>
       </header>
       <section aria-label="Respuestas" className="k-card p-5">
-        <h2 className="font-display text-lg">Replies · {data.comment_count}</h2>
+        <h2 className="font-display text-lg">Respuestas · {data.comment_count}</h2>
         {data.status === "locked" ? <p className="mt-2 text-sm text-muted">Un moderador ha cerrado este debate.</p> : <CommentThread targetType="discussion" targetId={data.id} />}
       </section>
     </article>

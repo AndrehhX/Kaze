@@ -62,7 +62,7 @@ import { friendlyDbError } from "@/lib/social";
 import { useKazeMotion } from "@/lib/motion";
 import { cn, formatNumber } from "@/lib/utils";
 import { isSupabaseConfigured } from "@/lib/env";
-import { FALLBACK_GENRES } from "@/lib/anilist/browse-params";
+import { FALLBACK_GENRES, genreLabel } from "@/lib/anilist/browse-params";
 import { useGuestProfile, writeGuestProfile, DEFAULT_GUEST_PROFILE } from "@/lib/profile/guest";
 
 export type ProfileData = {
@@ -314,8 +314,12 @@ export function ProfileShell({
         {/* Banner con paralaje */}
         <motion.div style={{ y: bannerY }} className="absolute inset-0 h-[min(48svh,420px)] overflow-hidden" aria-hidden>
           {p.banner_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={p.banner_url} alt="" className="size-full object-cover" />
+            /\.(mp4|webm|mov)(\?|#|$)/i.test(p.banner_url) ? (
+              <video src={p.banner_url} autoPlay loop muted playsInline className="size-full object-cover" />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={p.banner_url} alt="" className="size-full object-cover" referrerPolicy="no-referrer" />
+            )
           ) : bannerEntry?.media.banner ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={bannerEntry.media.banner} alt="" className="size-full object-cover opacity-70" />
@@ -354,24 +358,33 @@ export function ProfileShell({
               al final de la bio y se veía descolocado). */}
           <div className="flex flex-wrap items-center gap-5">
             {/* Avatar interactivo */}
-            <motion.div
-              initial={reduced ? false : { scale: 0.6, opacity: 0, rotate: -8 }}
-              animate={{ scale: 1, opacity: 1, rotate: 0 }}
-              transition={{ type: "spring", stiffness: 220, damping: 18, delay: 0.25 }}
-              className="group relative rounded-full p-1 shadow-[var(--k-shadow-pop)] [background:linear-gradient(135deg,var(--k-primary),var(--k-accent))]"
-            >
-              <Avatar src={p.avatar_url} name={name} size={104} frame={supporterFrame(supporter) ?? p.avatar_frame} />
-              {d.isMe && (
-                <button
-                  type="button"
-                  onClick={() => setEdit(true)}
-                  className="absolute inset-0 m-1 grid place-items-center rounded-full bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100"
-                  title="Cambiar avatar"
+            {(() => {
+              const effectiveFrame = supporterFrame(supporter) ?? p.avatar_frame;
+              const hasFrame = Boolean(effectiveFrame && effectiveFrame !== "none");
+              return (
+                <motion.div
+                  initial={reduced ? false : { scale: 0.6, opacity: 0, rotate: -8 }}
+                  animate={{ scale: 1, opacity: 1, rotate: 0 }}
+                  transition={{ type: "spring", stiffness: 220, damping: 18, delay: 0.25 }}
+                  className={cn(
+                    "group relative inline-flex rounded-full shadow-[var(--k-shadow-pop)]",
+                    !hasFrame && "ring-[3px] ring-bg",
+                  )}
                 >
-                  <Camera className="size-6" />
-                </button>
-              )}
-            </motion.div>
+                  <Avatar src={p.avatar_url} name={name} size={104} frame={effectiveFrame} />
+                  {d.isMe && (
+                    <button
+                      type="button"
+                      onClick={() => setEdit(true)}
+                      className="absolute inset-0 z-10 grid place-items-center rounded-full bg-black/60 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                      title="Cambiar avatar"
+                    >
+                      <Camera className="size-6" />
+                    </button>
+                  )}
+                </motion.div>
+              );
+            })()}
 
             <motion.div
               className="min-w-0 flex-1"
@@ -420,7 +433,7 @@ export function ProfileShell({
             <ul className="mt-5 flex flex-wrap gap-1.5" aria-label="Géneros favoritos">
               {p.favorite_genres?.map((g) => (
                 <li key={g} className="k-chip text-xs">
-                  {g}
+                  {genreLabel(g)}
                 </li>
               ))}
             </ul>
@@ -715,7 +728,7 @@ function EditProfile({
       <form onSubmit={save} className="space-y-6 px-6 pb-6 pt-3 max-h-[82vh] overflow-y-auto">
         {/* Previsualización rápida */}
         <div className="relative overflow-hidden rounded-xl border border-line p-4 bg-surface flex items-center gap-4">
-          <Avatar src={v.avatar_url || profile.avatar_url} name={v.display_name || "U"} size={56} />
+          <Avatar src={v.avatar_url || profile.avatar_url} name={v.display_name || "U"} size={56} frame={profile.avatar_frame} />
           <div className="min-w-0 flex-1">
             <p className="truncate text-base font-bold">{v.display_name || "Tu Nombre"}</p>
             <p className="truncate text-xs text-muted">@{profile.username} · {THEMES[v.profile_theme as ThemeId]?.name || "Tema"}</p>
@@ -861,7 +874,7 @@ function EditProfile({
                     })
                   }
                 >
-                  {g}
+                  {genreLabel(g)}
                 </button>
               );
             })}

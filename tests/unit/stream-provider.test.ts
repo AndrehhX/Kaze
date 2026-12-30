@@ -292,6 +292,13 @@ describe('Stream Resolver Season Matching', () => {
     expect(matchBestSlug(lat, 'Tokyo Ghoul', 'Tokyo Ghoul')).toBe('tokyo-ghoul-latino');
     expect(matchBestSlug(lat, 'Tokyo Ghoul √A', 'Tokyo Ghoul √A')).toBe('tokyo-ghoul-a-latino');
     expect(matchBestSlug(lat, 'Tokyo Ghoul:re', 'Tokyo Ghoul:re')).toBe('tokyo-ghoulre-s3-latino');
+
+    // Reporte real: "Tokyo Ghoul: [PINTO]" (OVA) perdía [PINTO] en cleanSearchTitle y caía en T1 ("tokyo-ghoul").
+    expect(matchBestSlug(av1, 'Tokyo Ghoul: [PINTO]', 'Tokyo Ghoul: [PINTO]', 'OVA')).toBe('tokyo-ghoul-pinto');
+    expect(matchBestSlug(jk, 'Tokyo Ghoul: [PINTO]', 'Tokyo Ghoul: [PINTO]', 'OVA')).toBe('tokyo-ghoul-pinto');
+    expect(matchBestSlug(lat, 'Tokyo Ghoul: [PINTO]', 'Tokyo Ghoul: [PINTO]', 'OVA')).toBe('tokyo-ghoul-jack-y-pinto-latino');
+    expect(matchBestSlug(['tokyo-ghoul'], 'Tokyo Ghoul: [PINTO]', 'Tokyo Ghoul: [PINTO]', 'OVA')).toBeNull();
+    expect(matchBestSlug(['oshi-no-ko', 'oshi-no-ko-2nd-season'], '[Oshi no Ko]', 'Oshi no Ko')).toBe('oshi-no-ko');
   });
 
   it('soporta temporadas >5, sufijos numéricos finales y títulos con romaji distinto al inglés', async () => {

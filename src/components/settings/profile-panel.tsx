@@ -12,7 +12,7 @@ import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { refreshProfile } from "@/components/providers/auth-provider";
 import { friendlyDbError } from "@/lib/social";
 import { THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
-import { FALLBACK_GENRES } from "@/lib/anilist/browse-params";
+import { FALLBACK_GENRES, genreLabel } from "@/lib/anilist/browse-params";
 import { Avatar } from "@/components/shell/user-menu";
 import { Panel } from "./panels";
 import { SafeImage } from "@/components/ui/primitives";
@@ -192,8 +192,12 @@ export function ProfileSettingsPanel() {
       <section className="k-card relative overflow-hidden p-0 shadow-2xl border border-line">
         <div className="relative h-44 w-full overflow-hidden bg-elevated">
           {form.banner_url ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img src={form.banner_url} alt="Portada" className="size-full object-cover" />
+            /\.(mp4|webm|mov)(\?|#|$)/i.test(form.banner_url) ? (
+              <video src={form.banner_url} autoPlay loop muted playsInline className="size-full object-cover" />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={form.banner_url} alt="Portada" className="size-full object-cover" referrerPolicy="no-referrer" />
+            )
           ) : (
             <div className="size-full bg-[radial-gradient(ellipse_at_20%_20%,var(--k-primary),transparent_55%),radial-gradient(ellipse_at_90%_60%,var(--k-accent),transparent_50%)] opacity-70" />
           )}
@@ -231,7 +235,7 @@ export function ProfileSettingsPanel() {
             <div className="mt-4 flex flex-wrap gap-1.5">
               {form.favorite_genres?.map((g) => (
                 <span key={g} className="k-chip text-xs !py-0.5 !px-2">
-                  {g}
+                  {genreLabel(g)}
                 </span>
               ))}
             </div>
@@ -520,7 +524,7 @@ export function ProfileSettingsPanel() {
                 )}
               >
                 {selected && "✓ "}
-                {g}
+                {genreLabel(g)}
               </button>
             );
           })}

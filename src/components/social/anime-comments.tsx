@@ -14,6 +14,7 @@ import {
   EyeOff,
 } from "lucide-react";
 import { toast } from "sonner";
+import { useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/stores/auth";
 import { useGuestProfile } from "@/lib/profile/guest";
 import { Avatar } from "@/components/shell/user-menu";
@@ -199,6 +200,7 @@ export function AnimeComments({
 }) {
   const authUser = useAuth((s) => s.user);
   const authProfile = useAuth((s) => s.profile);
+  const qc = useQueryClient();
   const [guestProfile] = useGuestProfile();
 
   const now = useNow();
@@ -493,6 +495,8 @@ export function AnimeComments({
         // 23505 = clave duplicada: el like ya estaba guardado, no es un fallo real.
         if (error && error.code !== "23505") {
           toast.error("No se pudo guardar tu me gusta. Inténtalo de nuevo.");
+        } else {
+          qc.invalidateQueries({ queryKey: ["author-preview"] });
         }
       })();
     }

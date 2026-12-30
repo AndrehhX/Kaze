@@ -1291,32 +1291,77 @@ html[data-motion="reduce"] *::after {
   to { background-position: 200% 50%; }
 }
 
+/* Sistema de aros huecos para Avatar (el centro queda transparente y la foto nunca gira). */
+.k-avatar-ring {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 9999px;
+  padding: var(--k-ring-w, 2.5px);
+  isolation: isolate;
+}
+.k-avatar-ring::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  padding: var(--k-ring-w, 2.5px);
+  background: var(--k-ring-bg, transparent);
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+}
+.k-frame-cosmic-fire {
+  --k-ring-bg: conic-gradient(from 0deg, #f97316, #ef4444, #facc15, #f97316);
+  box-shadow: 0 0 12px rgba(249, 115, 22, 0.42);
+}
+.k-frame-cosmic-fire::before { animation: k-frame-spin 5s linear infinite; }
+.k-frame-cyber-neon {
+  --k-ring-bg: conic-gradient(from 45deg, #22d3ee, #d946ef, #34d399, #22d3ee);
+  box-shadow: 0 0 12px rgba(34, 211, 238, 0.42);
+}
+.k-frame-cyber-neon::before { animation: k-frame-spin 6s linear infinite; }
+.k-frame-sakura {
+  --k-ring-bg: linear-gradient(135deg, #f472b6, #fda4af, #fbcfe8, #f472b6);
+  box-shadow: 0 0 10px rgba(244, 114, 182, 0.38);
+}
+.k-frame-golden-aura {
+  --k-ring-bg: conic-gradient(from 0deg, #fde047, #f59e0b, #fffbeb, #d97706, #fde047);
+  box-shadow: 0 0 12px rgba(245, 158, 11, 0.44);
+}
+.k-frame-golden-aura::before { animation: k-frame-spin 8s linear infinite; }
+.k-frame-abyssal-vortex {
+  --k-ring-bg: conic-gradient(from 0deg, #8b5cf6, #38bdf8, #4f46e5, #8b5cf6);
+  box-shadow: 0 0 12px rgba(139, 92, 246, 0.42);
+}
+.k-frame-abyssal-vortex::before { animation: k-frame-spin 6s linear infinite; }
+
 /* Marcos de avatar exclusivos (Viento). */
 .k-frame-kz-viento {
-  padding: 3px;
-  background: conic-gradient(from 0deg, #34d399, #38bdf8, #a78bfa, #34d399);
-  animation: k-frame-spin 6s linear infinite;
-  box-shadow: 0 0 12px rgba(56, 189, 248, 0.5);
+  --k-ring-bg: conic-gradient(from 0deg, #34d399, #38bdf8, #a78bfa, #34d399);
+  box-shadow: 0 0 12px rgba(56, 189, 248, 0.45);
 }
+.k-frame-kz-viento::before { animation: k-frame-spin 5s linear infinite; }
 .k-frame-kz-rayo {
-  padding: 3px;
-  background: linear-gradient(135deg, #fde047, #a855f7 45%, #fde047 55%, #6d28d9);
+  --k-ring-bg: linear-gradient(135deg, #fde047, #a855f7 45%, #fde047 55%, #6d28d9);
+  box-shadow: 0 0 12px rgba(168, 85, 247, 0.45);
+}
+.k-frame-kz-rayo::before {
   background-size: 250% 250%;
   animation: k-grad-shift 2.4s linear infinite, k-rayo 3s steps(1) infinite;
 }
 .k-frame-kz-luna {
-  padding: 3px;
-  background: radial-gradient(circle at 30% 30%, #fffbeb, #e0e7ff 55%, #6366f1);
-  box-shadow: 0 0 14px rgba(224, 231, 255, 0.65);
+  --k-ring-bg: radial-gradient(circle at 30% 30%, #fffbeb, #e0e7ff 55%, #6366f1);
+  box-shadow: 0 0 12px rgba(224, 231, 255, 0.55);
 }
 .k-frame-kz-hanabi {
-  padding: 3px;
-  background: conic-gradient(#f43f5e, #f59e0b, #22c55e, #06b6d4, #a855f7, #f43f5e);
-  animation: k-frame-spin 4s linear infinite;
-  box-shadow: 0 0 14px rgba(244, 63, 94, 0.45);
+  --k-ring-bg: conic-gradient(#f43f5e, #f59e0b, #22c55e, #06b6d4, #a855f7, #f43f5e);
+  box-shadow: 0 0 12px rgba(244, 63, 94, 0.42);
 }
-.k-frame-kz-viento > *, .k-frame-kz-hanabi > * { animation: k-frame-spin 6s linear infinite reverse; }
-.k-frame-kz-hanabi > * { animation-duration: 4s; }
+.k-frame-kz-hanabi::before { animation: k-frame-spin 4s linear infinite; }
 @keyframes k-frame-spin { to { transform: rotate(360deg); } }
 @keyframes k-rayo {
   0%, 92%, 100% { box-shadow: 0 0 10px rgba(168, 85, 247, 0.5); }
