@@ -412,6 +412,13 @@ inline fun <reified T : Any> NavGraphBuilder.screen(
     noinline content: @Composable (androidx.navigation.NavBackStackEntry) -> Unit,
 ) {
     composable<T>(deepLinks = deepLinks) { entry ->
-        CompositionLocalProvider(LocalNavAnimatedScope provides this) { content(entry) }
+        // Las pantallas se graban dentro del RenderNode raíz de kazeGlassRoot. Una superficie
+        // hija no puede volver a dibujar ese mismo RenderNode: al regresar de una ficha a una
+        // pestaña se formaba una referencia circular que cerraba la app. El cristal exterior
+        // (barra inferior, mini-reproductor y hoja rápida) mantiene el desenfoque en vivo.
+        CompositionLocalProvider(
+            LocalNavAnimatedScope provides this,
+            LocalKazeGlassState provides null,
+        ) { content(entry) }
     }
 }

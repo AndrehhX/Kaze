@@ -80,6 +80,12 @@ class KazeGlassState {
     var hasContent by mutableStateOf(false)
         internal set
 
+    /**
+     * Verdadero mientras [kazeGlassRoot] graba el contenido en [renderNode]. Una superficie
+     * hija que dibujara ese mismo nodo durante la grabación crearía un ciclo que tumba la app.
+     */
+    internal var recording: Boolean = false
+
     internal fun relativeOffsetOf(coords: LayoutCoordinates): Offset {
         val root = rootCoords
         if (root != null && root.isAttached && coords.isAttached) {
@@ -189,7 +195,10 @@ fun Modifier.kazeGlassRoot(
         state.renderNode = node
         onDrawWithContent {
             val target = drawContext.canvas
-            if (node != null && !IsSoftwareEmulator && active() && target.nativeCanvas.isHardwareAccelerated) {
+            val canRecord = node != null && !IsSoftwareEmulator && active() && !state.recording &&
+                target.nativeCanvas.isHardwareAccelerated
+            if (node != null && canRecord) {
+                state.recording = true
                 val rec = glassNodeBeginRecording(node)
                 drawContext.canvas = Canvas(rec)
                 try {
@@ -197,6 +206,7 @@ fun Modifier.kazeGlassRoot(
                 } finally {
                     drawContext.canvas = target
                     glassNodeEndRecording(node)
+                    state.recording = false
                 }
                 val ready = glassNodeHasContent(node)
                 if (state.hasContent != ready) state.hasContent = ready
@@ -204,7 +214,9 @@ fun Modifier.kazeGlassRoot(
                     drawIntoCanvas { it.nativeCanvas.drawGlassNode(node) }
                 }
             } else {
-                if (node == null && state.hasContent) state.hasContent = false
+                // Sin grabación (p. ej. fuera de una pestaña superior) el RenderNode contiene una
+                // foto vieja: las superficies hijas no deben dibujarla.
+                if (state.hasContent && (node == null || !active())) state.hasContent = false
                 drawContent()
             }
         }
@@ -278,7 +290,9 @@ fun FrostedChromeSurface(
             ) {
                 drawRect(foundationColor)
                 val src = glassState?.renderNode
-                if (src != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && glassNodeHasContent(src)) {
+                if (src != null && glassState?.recording == false &&
+                    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S && glassNodeHasContent(src)
+                ) {
                     translate(left = -localOffset.x, top = -localOffset.y) {
                         drawIntoCanvas { it.nativeCanvas.drawGlassNode(src) }
                     }
