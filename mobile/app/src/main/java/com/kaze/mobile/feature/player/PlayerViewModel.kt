@@ -38,6 +38,7 @@ import com.kaze.mobile.domain.playback.PlaybackEntitlement
 import com.kaze.mobile.feature.social.DiscordRichPresence
 import com.kaze.mobile.feature.social.DiscordRichPresenceImpl
 import com.kaze.mobile.domain.playback.SkipKind
+import com.kaze.mobile.domain.playback.ServerOptionInfo
 import com.kaze.mobile.domain.playback.SkipLogic
 import com.kaze.mobile.domain.playback.SkipMarker
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -98,6 +99,10 @@ data class PlayerUi(
     val currentAudioOption: String = "sub",
     val currentServerOption: String = "auto",
     val isDubbedAvailable: Boolean = false,
+    val isEnglishDubAvailable: Boolean? = null,
+    val availableServers: List<ServerOptionInfo> = emptyList(),
+    val activeServerId: String? = null,
+    val hasHardsub: Boolean = false,
     val offline: Boolean = false,
     val transientNotice: String? = null,
 ) {
@@ -282,6 +287,7 @@ class PlayerViewModel @Inject constructor(
                 is Outcome.Failure -> { _ui.update { it.copy(error = r.error.userMessage, buffering = false, currentAudioOption = effectiveAudio, currentServerOption = effectiveServer, fitMode = effectiveFit) }; discordPresence.clearPresence() }
                 is Outcome.Success -> {
                     val src = r.value
+                    val (resolvedAudio, nextEnglishAvail, fallbackNotice) = resolveEffectiveAudio(_ui.value, src, effectiveAudio)
                     val item = buildMediaItem(request, src)
                     applyTextPreferences(p)
                     val resume = if (resumeProgress) progressRepo.get(request.animeId, request.episode)
@@ -290,7 +296,22 @@ class PlayerViewModel @Inject constructor(
                     player.setPlaybackSpeed(p.playbackSpeed)
                     player.prepare()
                     player.playWhenReady = true
-                    _ui.update { it.copy(source = src, resumedFromMs = resume, speed = p.playbackSpeed, fitMode = effectiveFit, isDubbedAvailable = src.isDubbedAvailable, currentAudioOption = effectiveAudio, currentServerOption = effectiveServer) }
+                    _ui.update {
+                        it.copy(
+                            source = src,
+                            resumedFromMs = resume,
+                            speed = p.playbackSpeed,
+                            fitMode = effectiveFit,
+                            isDubbedAvailable = src.isDubbedAvailable,
+                            isEnglishDubAvailable = nextEnglishAvail,
+                            availableServers = src.availableServers,
+                            activeServerId = src.currentServer,
+                            hasHardsub = src.hasHardsub,
+                            currentAudioOption = resolvedAudio,
+                            currentServerOption = effectiveServer,
+                            transientNotice = fallbackNotice,
+                        )
+                    }
                     discordPresence.updatePresence(request.title, request.episode, player.currentPosition, request.coverUrl)
                     startTicker()
                 }
@@ -317,12 +338,52 @@ class PlayerViewModel @Inject constructor(
 
     private fun applyTextPreferences(p: UserPrefs) {
         player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
             .setPreferredTextLanguage(p.preferredSubtitleLanguage ?: "es")
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !p.subtitlesEnabled)
             .build()
     }
 
+    private fun resolveEffectiveAudio(
+        current: PlayerUi,
+        src: PlaybackSource,
+        requestedAudio: String,
+    ): Triple<String, Boolean?, String?> {
+        val fellBackToSub = requestedAudio != "sub" && src.audioLanguage.equals("ja", ignoreCase = true)
+        val effectiveAudio = if (fellBackToSub) "sub" else requestedAudio
+        val nextEnglishAvail = src.isEnglishDubAvailable
+            ?: if (requestedAudio == "ingles" && fellBackToSub) false else current.isEnglishDubAvailable
+        val notice = if (fellBackToSub) {
+            val langLabel = if (requestedAudio == "latino") "español" else "inglés"
+            "Sin doblaje en $langLabel para este episodio. Reproduciendo en japonés."
+        } else null
+        return Triple(effectiveAudio, nextEnglishAvail, notice)
+    }
+
     fun clearTransientNotice() = _ui.update { it.copy(transientNotice = null) }
+
+    fun quickToggleSubtitles() {
+        val currentEnabled = if (_ui.value.textTracks.isEmpty()) {
+            prefs.value?.subtitlesEnabled ?: true
+        } else {
+            !_ui.value.subtitlesOff && _ui.value.textTracks.any { it.selected }
+        }
+        val nextEnabled = !currentEnabled
+        val builder = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !nextEnabled)
+        if (nextEnabled) {
+            builder.setPreferredTextLanguage(prefs.value?.preferredSubtitleLanguage ?: "es")
+        }
+        player.trackSelectionParameters = builder.build()
+        viewModelScope.launch { prefsRepo.setSubtitlesEnabled(nextEnabled) }
+        val notice = when {
+            !nextEnabled && _ui.value.hasHardsub -> "Subtítulos externos desactivados (video con subs integrados)"
+            !nextEnabled -> "Subtítulos desactivados"
+            _ui.value.textTracks.isEmpty() && _ui.value.hasHardsub -> "Subtítulos activados · sin pistas extra"
+            else -> "Subtítulos activados"
+        }
+        _ui.update { it.copy(subtitlesOff = !nextEnabled, transientNotice = notice) }
+    }
 
     fun switchAudio(audio: String) {
         val previousAudio = _ui.value.currentAudioOption
@@ -356,14 +417,28 @@ class PlayerViewModel @Inject constructor(
                 is Outcome.Success -> {
                     if (generation != audioSwitchGeneration) return@launch
                     val src = res.value
-                    prefsRepo.setPreferredAudio(audio)
+                    val (resolvedAudio, nextEnglishAvail, fallbackNotice) = resolveEffectiveAudio(_ui.value, src, audio)
+                    if (resolvedAudio == audio) prefsRepo.setPreferredAudio(audio)
                     val p = prefs.value ?: prefsRepo.prefs.filterNotNull().first()
                     applyTextPreferences(p)
                     player.setMediaItem(buildMediaItem(r, src), currentPos)
                     player.setPlaybackSpeed(currentSpeed)
                     player.prepare()
                     player.playWhenReady = true
-                    _ui.update { it.copy(source = src, error = null, buffering = false, isDubbedAvailable = src.isDubbedAvailable, currentAudioOption = audio, transientNotice = null) }
+                    _ui.update {
+                        it.copy(
+                            source = src,
+                            error = null,
+                            buffering = false,
+                            isDubbedAvailable = src.isDubbedAvailable,
+                            isEnglishDubAvailable = nextEnglishAvail,
+                            availableServers = src.availableServers,
+                            activeServerId = src.currentServer,
+                            hasHardsub = src.hasHardsub,
+                            currentAudioOption = resolvedAudio,
+                            transientNotice = fallbackNotice,
+                        )
+                    }
                 }
             }
         }
@@ -407,7 +482,20 @@ class PlayerViewModel @Inject constructor(
                     player.setPlaybackSpeed(currentSpeed)
                     player.prepare()
                     player.playWhenReady = true
-                    _ui.update { it.copy(source = src, error = null, buffering = false, currentServerOption = server, transientNotice = "Cambiado a ${src.mediaTitle}") }
+                    _ui.update {
+                        it.copy(
+                            source = src,
+                            error = null,
+                            buffering = false,
+                            isDubbedAvailable = src.isDubbedAvailable,
+                            isEnglishDubAvailable = src.isEnglishDubAvailable ?: it.isEnglishDubAvailable,
+                            availableServers = src.availableServers,
+                            activeServerId = src.currentServer,
+                            hasHardsub = src.hasHardsub,
+                            currentServerOption = server,
+                            transientNotice = "Cambiado a ${src.mediaTitle}",
+                        )
+                    }
                 }
             }
         }

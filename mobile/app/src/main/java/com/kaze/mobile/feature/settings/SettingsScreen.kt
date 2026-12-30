@@ -194,7 +194,7 @@ fun SettingsScreen(
                     )
                     ChoiceItem(
                         "Servidor preferido",
-                        listOf("auto" to "Auto", "fast" to "Rápido", "clean" to "Limpio"),
+                        listOf("auto" to "Auto", "fast" to "HLS", "clean" to "MP4 Directo"),
                         prefs.preferredServer.ifBlank { "auto" },
                         vm::setPreferredServer,
                         highlighted = highlightedKey == "preferred_server",
@@ -313,7 +313,7 @@ private val searchableSettings = listOf(
     SettingSearchEntry("theme", "Tema y colores", "Elige entre los 4 temas de KAZE", null, "Apariencia", "tema colores sakura midnight cyber zen oscuro claro"),
     SettingSearchEntry("haptics", "Respuesta háptica", "Vibración sutil en botones y controles", null, "Apariencia", "haptica vibracion tactil toque"),
     SettingSearchEntry("preferred_audio", "Audio preferido", "Japonés, Latino o Inglés", SettingsSection.Playback, "Reproducción", "audio idioma doblaje latino japones ingles"),
-    SettingSearchEntry("preferred_server", "Servidor preferido", "Automático, rápido o limpio", SettingsSection.Playback, "Reproducción", "servidor fuente stream rapido limpio"),
+    SettingSearchEntry("preferred_server", "Servidor preferido", "Auto, HLS o MP4 directo", SettingsSection.Playback, "Reproducción", "servidor fuente stream hls mp4 directo rapido limpio"),
     SettingSearchEntry("playback_speed", "Velocidad por defecto", "1×, 1.25×, 1.5× o 2×", SettingsSection.Playback, "Reproducción", "velocidad reproduccion rapido"),
     SettingSearchEntry("player_fit", "Ajuste de pantalla", "Ajustar, llenar o zoom", SettingsSection.Playback, "Reproducción", "ajuste pantalla zoom llenar recortar"),
     SettingSearchEntry("auto_next", "Siguiente episodio automático", "Cuenta atrás antes de pasar al siguiente", SettingsSection.Playback, "Reproducción", "siguiente episodio auto"),

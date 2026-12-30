@@ -16,7 +16,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -63,6 +65,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SubtitlesOff
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -145,6 +149,11 @@ data class PlayerChrome(
     val adjustVolume: (Float) -> Float,
 )
 
+private enum class SettingsPage(val title: String) {
+    MAIN("Preferencias de reproducción"), SERVER("Servidor"), AUDIO("Audio"), SUBS("Subtítulos"), QUALITY("Calidad"),
+    SPEED("Velocidad de reproducción"), FIT("Ajuste de pantalla"), SUB_STYLE("Estilo de subtítulos"), AMBIENT("Modo cine"),
+}
+
 @Composable
 fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -152,6 +161,7 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
     val reduced = Kaze.reducedMotion
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsPage by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
     var showStats by rememberSaveable { mutableStateOf(false) }
     var theater by rememberSaveable { mutableStateOf(false) }
     var textureView by remember { mutableStateOf<TextureView?>(null) }
@@ -281,13 +291,28 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
                             .semantics { liveRegion = LiveRegionMode.Polite },
                     )
                 }
+                val subsActive = !ui.subtitlesOff && (
+                    ui.textTracks.any { it.selected } ||
+                    (ui.textTracks.isEmpty() && (prefs?.subtitlesEnabled ?: true))
+                )
                 AnimatedVisibility(
                     showControls,
                     Modifier.fillMaxSize(),
                     enter = if (reduced) EnterTransition.None else fadeIn(tween(KazeMotion.Micro)),
                     exit = if (reduced) ExitTransition.None else fadeOut(tween(KazeMotion.Controls)),
                 ) {
-                    Controls(ui, vm, chrome, immersive, onSettings = { showSettings = true }, theater = theater, onTheater = { theater = !theater })
+                    Controls(
+                        ui = ui,
+                        vm = vm,
+                        chrome = chrome,
+                        immersive = immersive,
+                        subsActive = subsActive,
+                        onToggleSubtitles = { vm.quickToggleSubtitles() },
+                        onOpenSubtitles = { settingsPage = SettingsPage.SUBS; showSettings = true },
+                        onSettings = { settingsPage = SettingsPage.MAIN; showSettings = true },
+                        theater = theater,
+                        onTheater = { theater = !theater },
+                    )
                 }
                 if (ui.nextCountdown == null) ui.activeSkip?.let { marker ->
                     SkipButton(
@@ -330,7 +355,7 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
         }
     }
 
-    if (showSettings) PlayerSettingsSheet(ui, vm, showStats, { showStats = it }, onDismiss = { showSettings = false })
+    if (showSettings) PlayerSettingsSheet(ui, vm, settingsPage, showStats, { showStats = it }, onDismiss = { showSettings = false })
 }
 
 @Composable
@@ -371,7 +396,64 @@ private fun PlayerIcon(icon: ImageVector, label: String, onClick: () -> Unit, ic
 }
 
 @Composable
-private fun Controls(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, immersive: Boolean, onSettings: () -> Unit, theater: Boolean, onTheater: () -> Unit) {
+private fun PlayerSubtitlesButton(
+    active: Boolean,
+    onToggle: () -> Unit,
+    onLongPress: () -> Unit,
+    touch: Dp = 48.dp,
+) {
+    val haptics = LocalKazeHaptics.current
+    val primary = Kaze.colors.primary
+    Box(
+        Modifier.size(touch).clip(CircleShape)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = touch / 2, color = primary),
+                role = Role.Button,
+                onClickLabel = if (active) "Desactivar subtítulos" else "Activar subtítulos",
+                onLongClickLabel = "Elegir subtítulos",
+                onClick = {
+                    haptics.play(if (active) KazeHapticCue.TOGGLE_OFF else KazeHapticCue.TOGGLE_ON)
+                    onToggle()
+                },
+                onLongClick = {
+                    haptics.play(KazeHapticCue.SHEET_OPEN)
+                    onLongPress()
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (active) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff,
+            contentDescription = if (active) "Subtítulos activados (mantén para elegir)" else "Subtítulos desactivados (mantén para elegir)",
+            tint = if (active) Color.White else Color.White.copy(alpha = 0.5f),
+            modifier = Modifier.size(23.dp),
+        )
+        if (active) {
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = 9.dp)
+                    .size(width = 14.dp, height = 2.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(primary)
+            )
+        }
+    }
+}
+
+@Composable
+private fun Controls(
+    ui: PlayerUi,
+    vm: PlayerViewModel,
+    chrome: PlayerChrome,
+    immersive: Boolean,
+    subsActive: Boolean,
+    onToggleSubtitles: () -> Unit,
+    onOpenSubtitles: () -> Unit,
+    onSettings: () -> Unit,
+    theater: Boolean,
+    onTheater: () -> Unit,
+) {
     var scrub by remember { mutableStateOf<Float?>(null) }
     val dur = ui.durationMs.coerceAtLeast(1)
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
@@ -394,6 +476,7 @@ private fun Controls(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, im
             } else Spacer(Modifier.weight(1f))
             if (ui.hasNext) PlayerIcon(Icons.Filled.SkipNext, "Siguiente episodio", vm::next)
             if (chrome.isWide) PlayerIcon(Icons.Filled.Theaters, if (theater) "Salir de modo cine" else "Modo cine", onTheater)
+            PlayerSubtitlesButton(subsActive, onToggle = onToggleSubtitles, onLongPress = onOpenSubtitles)
             PlayerIcon(Icons.Filled.PictureInPictureAlt, "Ventana flotante", chrome.onEnterPip, iconSize = 22.dp)
             PlayerIcon(Icons.Filled.Settings, "Preferencias de reproducción", onSettings)
             PlayerIcon(if (chrome.isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, if (chrome.isFullscreen) "Salir de pantalla completa" else "Pantalla completa", chrome.onToggleFullscreen, iconSize = 26.dp)
@@ -597,11 +680,48 @@ private fun InfoPanel(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, m
                 }
             }
         }
-        // Audio: una pastilla con las opciones disponibles (Japonés / Latino / Inglés), sin banderas gigantes.
-        if (ui.isDubbedAvailable || ui.source?.isDubbedAvailable == true) {
-            Segmented(
-                listOf("sub" to "Japonés", "latino" to "Español latino", "ingles" to "Inglés"), ui.currentAudioOption, vm::switchAudio,
-            )
+        // Audio y servidor alineados con la web (sólo botones disponibles).
+        val dubbed = ui.isDubbedAvailable || ui.source?.isDubbedAvailable == true
+        val showSpanish = dubbed || ui.currentAudioOption == "latino"
+        val showEnglish = ui.isEnglishDubAvailable != false || ui.currentAudioOption == "ingles"
+        val audioOptions = buildList {
+            add("sub" to "Japonés")
+            if (showSpanish) add("latino" to "Español")
+            if (showEnglish) add("ingles" to "Inglés")
+        }
+        if (ui.source != null && audioOptions.size > 1) {
+            Segmented(audioOptions, ui.currentAudioOption, vm::switchAudio)
+        }
+        if (ui.availableServers.isNotEmpty() || ui.hasHardsub) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (ui.availableServers.isNotEmpty()) {
+                    val activeServer = ui.activeServerId ?: ui.currentServerOption
+                    Segmented(
+                        ui.availableServers.map { opt ->
+                            val suffix = if (opt.verified == false) "†" else ""
+                            opt.id to "${opt.name}$suffix · ${opt.badge}"
+                        },
+                        activeServer,
+                        vm::switchServer,
+                    )
+                }
+                if (ui.hasHardsub) {
+                    Text(
+                        "Subs integrados",
+                        style = Kaze.type.label,
+                        color = Color(0xFFFFD180),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0x33FFAB40))
+                            .border(1.dp, Color(0x55FFAB40), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
         }
         ui.resumedFromMs?.let { Text("Retomado desde ${formatTime(it)}", style = Kaze.type.bodySmall, color = c.textMuted) }
         ui.source?.demoNotice?.let { notice ->
@@ -674,21 +794,26 @@ private fun Segmented(options: List<Pair<String, String>>, selected: String, onS
     }
 }
 
-private enum class SettingsPage(val title: String) {
-    MAIN("Preferencias de reproducción"), SERVER("Servidor"), AUDIO("Audio"), SUBS("Subtítulos"), QUALITY("Calidad"),
-    SPEED("Velocidad de reproducción"), FIT("Ajuste de pantalla"), SUB_STYLE("Estilo de subtítulos"), AMBIENT("Modo cine"),
-}
-
 /** Ajustes como lista (igual que Crunchyroll): cada fila muestra su valor y abre su propia página. */
 @Composable
-private fun PlayerSettingsSheet(ui: PlayerUi, vm: PlayerViewModel, showStats: Boolean, onStats: (Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun PlayerSettingsSheet(
+    ui: PlayerUi,
+    vm: PlayerViewModel,
+    initialPage: SettingsPage,
+    showStats: Boolean,
+    onStats: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val c = Kaze.colors
     val prefs by vm.prefs.collectAsStateWithLifecycle()
-    var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
+    var page by rememberSaveable(initialPage) { mutableStateOf(initialPage) }
     val dubbed = ui.isDubbedAvailable || ui.source?.isDubbedAvailable == true
-    val serverLabel = when (ui.currentServerOption) {
-        "fast" -> "Ultra rápido"
-        "clean" -> "HD limpio"
+    val activeServer = ui.availableServers.firstOrNull { it.id == (ui.activeServerId ?: ui.currentServerOption) }
+    val serverLabel = when {
+        activeServer != null && ui.currentServerOption == "auto" -> "Auto · ${activeServer.name} ${activeServer.badge}"
+        activeServer != null -> "${activeServer.name} · ${activeServer.badge}"
+        ui.currentServerOption == "fast" -> "HLS"
+        ui.currentServerOption == "clean" -> "MP4 Directo"
         else -> "Automático"
     }
     val audioLabel = when (ui.currentAudioOption) {
@@ -727,14 +852,28 @@ private fun PlayerSettingsSheet(ui: PlayerUi, vm: PlayerViewModel, showStats: Bo
                 }
                 SettingsPage.SERVER -> {
                     RadioRow("Automático (recomendado)", ui.currentServerOption == "auto") { vm.switchServer("auto"); page = SettingsPage.MAIN }
-                    RadioRow("Ultra rápido (HLS)", ui.currentServerOption == "fast") { vm.switchServer("fast"); page = SettingsPage.MAIN }
-                    RadioRow("HD limpio (MP4 directo)", ui.currentServerOption == "clean") { vm.switchServer("clean"); page = SettingsPage.MAIN }
+                    if (ui.availableServers.isNotEmpty()) {
+                        ui.availableServers.forEach { opt ->
+                            val title = listOfNotNull(
+                                opt.name + if (opt.verified == false) "†" else "",
+                                opt.badge.takeIf { it.isNotBlank() },
+                                opt.description.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            RadioRow(title, ui.currentServerOption == opt.id) { vm.switchServer(opt.id); page = SettingsPage.MAIN }
+                        }
+                    } else {
+                        RadioRow("HLS (streaming por segmentos)", ui.currentServerOption == "fast") { vm.switchServer("fast"); page = SettingsPage.MAIN }
+                        RadioRow("MP4 Directo (desde el CDN)", ui.currentServerOption == "clean") { vm.switchServer("clean"); page = SettingsPage.MAIN }
+                    }
+                    if (ui.hasHardsub) SubHeader("Este video incluye subtítulos integrados.")
                     if (ui.source?.mediaTitle?.isNotBlank() == true) SubHeader("Fuente actual: ${ui.source.mediaTitle}")
                 }
                 SettingsPage.AUDIO -> {
+                    val showSpanish = dubbed || ui.currentAudioOption == "latino"
+                    val showEnglish = ui.isEnglishDubAvailable != false || ui.currentAudioOption == "ingles"
                     RadioRow("Japonés (subtitulado)", ui.currentAudioOption == "sub") { vm.switchAudio("sub"); page = SettingsPage.MAIN }
-                    if (dubbed) RadioRow("Español latino (doblado)", ui.currentAudioOption == "latino") { vm.switchAudio("latino"); page = SettingsPage.MAIN }
-                    RadioRow("Inglés (doblado)", ui.currentAudioOption == "ingles") { vm.switchAudio("ingles"); page = SettingsPage.MAIN }
+                    if (showSpanish) RadioRow("Español latino (doblado)", ui.currentAudioOption == "latino") { vm.switchAudio("latino"); page = SettingsPage.MAIN }
+                    if (showEnglish) RadioRow("Inglés (doblado)", ui.currentAudioOption == "ingles") { vm.switchAudio("ingles"); page = SettingsPage.MAIN }
                     if (ui.audioTracks.size > 1) {
                         SubHeader("Pistas de este video")
                         ui.audioTracks.forEach { a -> RadioRow(a.label, a.selected) { vm.selectAudio(a) } }
