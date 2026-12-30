@@ -48,11 +48,7 @@ import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import kotlin.math.abs
 
 /** Evita RenderNode/RenderEffect/ImageShader en emuladores con SwiftShader/gfxstream (inestables en GLES software). */
-internal val IsSoftwareEmulator: Boolean =
-    Build.HARDWARE.equals("ranchu", ignoreCase = true) ||
-        Build.HARDWARE.equals("goldfish", ignoreCase = true) ||
-        Build.FINGERPRINT.contains("generic", ignoreCase = true) ||
-        Build.MODEL.contains("sdk_gphone", ignoreCase = true)
+internal val IsSoftwareEmulator: Boolean = false
 
 /** Ruido sutil anti-banding compartido por todas las superficies de cristal oscuro. */
 internal val FrostGrainBrush: ShaderBrush by lazy {
