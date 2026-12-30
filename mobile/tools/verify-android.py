@@ -14,10 +14,25 @@ EVIDENCE = Path(sys.argv[1])
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 VERIFY_LIVE = os.getenv("VERIFY_LIVE") == "true"
 VERIFY_UPDATE_CODE = os.getenv("VERIFY_UPDATE_CODE")
+DUMP_ERROR = ""
 
 
 def adb(*args, capture=False):
     return subprocess.run(["adb", *args], capture_output=capture, check=True, timeout=35).stdout
+
+
+def set_animations(scale):
+    for setting in ("animator_duration_scale", "transition_animation_scale", "window_animation_scale"):
+        adb("shell", "settings", "put", "global", setting, str(scale))
+
+
+def restart_without_animations():
+    # En el emulador sin GPU la animación del fondo consume la CPU y hace que
+    # `uiautomator` agote el tiempo esperando una ventana accesible. Tras grabar
+    # el arranque con animaciones, el resto del recorrido corre sin ellas.
+    set_animations(0)
+    adb("shell", "am", "force-stop", PACKAGE)
+    launch()
 
 
 def screenshot(name):
@@ -35,6 +50,7 @@ def tap_node(el):
 
 
 def ui_nodes():
+    global DUMP_ERROR
     path = "/data/local/tmp/kaze-window.xml"
     for _ in range(5):
         try:
@@ -43,9 +59,13 @@ def ui_nodes():
                 xml = adb("exec-out", "cat", path, capture=True)
                 root = ET.fromstring(xml)
                 if root.tag == "hierarchy":
+                    DUMP_ERROR = ""
                     return list(root.iter("node"))
-        except (ET.ParseError, subprocess.SubprocessError):
-            pass
+                DUMP_ERROR = f"raíz inesperada: {root.tag}"
+            else:
+                DUMP_ERROR = result.decode(errors="replace").strip()[-300:]
+        except (ET.ParseError, subprocess.SubprocessError) as exc:
+            DUMP_ERROR = repr(exc)
         time.sleep(0.55)
     return []
 
@@ -66,6 +86,8 @@ def find(labels, timeout=22, required=True):
     if required:
         seen = sorted({el.get("text") or el.get("content-desc") for el in ui_nodes() if el.get("text") or el.get("content-desc")})
         print(f"Textos visibles al fallar: {seen[:40]}")
+        if DUMP_ERROR:
+            print(f"Último error de uiautomator: {DUMP_ERROR}")
         raise AssertionError(f"No se encontró en pantalla: {', '.join(labels)}")
     return None
 
@@ -192,6 +214,7 @@ def start_guest():
 
 
 def verify_live_paths():
+    set_animations(0)
     start_guest()
     tap("Perfil")
     tap("Ajustes")
@@ -226,6 +249,7 @@ def verify_live_paths():
 
 def verify_update():
     banner = "Tu próxima versión está lista"
+    set_animations(0)
     start_guest()
     if find((banner,), timeout=4, required=False) is None:
         tap("Perfil")
@@ -253,6 +277,10 @@ def verify():
     find(("Sin conexión",))
     find(("Reintentar",))
     screenshot("02-inicio")
+    restart_without_animations()
+    find(("Inicio",))
+    find(("Sin conexión",))
+    find(("Reintentar",))
 
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
         "-d", "kaze://party/LOCAL", PACKAGE)
@@ -261,6 +289,7 @@ def verify():
     find(("Este episodio aún no está disponible en español latino.",))
     tap("Subtitulado")
     screenshot("11-audio-sala-local")
+    print("Sala local: audio alternativo muestra el aviso esperado.", flush=True)
     launch()
     find(("Inicio",))
 
@@ -271,6 +300,7 @@ def verify():
     tap("Perfil")
     find(("Ajustes",))
     screenshot("03-perfil-invitado")
+    print("Perfil de invitado y descargas verificados.", flush=True)
     tap("Ajustes")
     find(("Notificaciones",))
     assert not any(node.get("text") in ("Estadísticas anónimas", "Episodios nuevos", "Solo con Wi-Fi")
@@ -289,6 +319,7 @@ def verify():
     screenshot("05-aviso-android")
     tap("Aviso de prueba de KAZE")
     find(("Iniciar sesión",))
+    print("Ajustes, permiso de Android y aviso de prueba verificados.", flush=True)
     tap("Iniciar sesión")
     google = find(("Continuar con Google",))
     assert google.get("enabled") == "true", "La opción de Google aparece desactivada"
