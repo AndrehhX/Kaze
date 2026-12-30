@@ -235,12 +235,12 @@ fun DiscussionDetailScreen(onBack: () -> Unit, onOpenUser: (String) -> Unit, vm:
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Avatar(disc.author, 28); Spacer(Modifier.width(8.dp))
                             Text("${disc.author?.name ?: "Usuario de KAZE"} · ${relativeTime(disc.createdAt)}", style = Kaze.type.bodySmall, color = c.textMuted, modifier = Modifier.weight(1f))
-                            KazeIconButton(Icons.Filled.Flag, "Report discussion", { reporting = "discussion" to disc.id }, tint = c.textMuted)
+                            KazeIconButton(Icons.Filled.Flag, "Reportar discusión", { reporting = "discussion" to disc.id }, tint = c.textMuted)
                         }
-                        SpoilerShield(disc.hasSpoilers, label = "Spoiler discussion") { Column { UserText(disc.body) } }
+                        SpoilerShield(disc.hasSpoilers, label = "Discusión con spoilers") { Column { UserText(disc.body) } }
                         val isLiked = "discussion:${disc.id}" in liked
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            KazeIconButton(if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (isLiked) "Unlike" else "Like", { vm.like("discussion", disc.id) }, tint = if (isLiked) c.accent else c.textMuted)
+                            KazeIconButton(if (isLiked) Icons.Filled.Favorite else Icons.Filled.FavoriteBorder, if (isLiked) "Ya no me gusta" else "Me gusta", { vm.like("discussion", disc.id) }, tint = if (isLiked) c.accent else c.textMuted)
                             Text("${disc.likeCount} · ${disc.commentCount} comentarios", style = Kaze.type.label, color = c.textMuted)
                         }
                     }

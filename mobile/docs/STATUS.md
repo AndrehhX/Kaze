@@ -1,4 +1,13 @@
-# KAZE Mobile — feature status (honest report)
+# KAZE Mobile — feature status
+
+> **Estado actual (30/12/2026 · APK `7.0.2`, `versionCode 23`):** Este documento conserva abajo el **snapshot histórico del 2026-11-01** (cuando la app solo tenía `DemoMediaProvider`). Desde entonces se implementaron y publicaron:
+> - `OruneiMediaProvider` en producción (`/api/playback/session`), con soporte HLS/MP4 directo, `availableServers`, doblaje español/inglés independiente, detección de `hardsub`, AniSkip, y botón rápido de subtítulos en el reproductor.
+> - Descargas offline (`DownloadRepository`), sistema de actualización in-app (`AppUpdateChecker`), UI Mochy/Project Fluid (`MidnightNeon`, cristal/háptica, perfil 3D, `KazeNavPill`, `KazeMiniPlayerBar`), Google Credential Manager y firma release automatizada en `.github/workflows/build-apk.yml` con verificación en emulador Android 15 (`-gpu swangle_indirect`).
+> - Consulta el estado vigente en [`mobile/README.md`](../README.md) y [`AGENTS.md`](../../AGENTS.md).
+
+---
+
+## Historical snapshot (2026-11-01)
 
 Verification methods used:
 - **JVM/Robolectric tests** — 51 tests plus 4 opt-in screenshot renders (`gradlew testDebugUnitTest`), all passing.

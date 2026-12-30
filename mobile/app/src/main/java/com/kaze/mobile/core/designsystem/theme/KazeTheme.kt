@@ -18,6 +18,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
+import com.kaze.mobile.core.designsystem.haptics.rememberKazeHaptics
 
 val LocalKazeColors = staticCompositionLocalOf { KazePalettes.MidnightNeon }
 val LocalKazeStyle = staticCompositionLocalOf { KazeStyles.of(KazeThemeId.MIDNIGHT_NEON) }
@@ -57,9 +60,11 @@ fun KazeTheme(
     ambientEffects: Boolean = true,
     wallpaperAccent: Boolean = false,
     highContrast: Boolean = false,
+    hapticsEnabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
     val reduce = reducedMotion || systemAnimationsDisabled()
+    val haptics = rememberKazeHaptics { hapticsEnabled && !reduce }
     var target = KazePalettes.of(themeId)
     if (wallpaperAccent && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
         val ctx = LocalContext.current
@@ -82,6 +87,8 @@ fun KazeTheme(
         LocalKazeTypography provides typography,
         LocalReducedMotion provides reduce,
         LocalAmbientEffects provides (ambientEffects && !reduce),
+        LocalKazeHaptics provides haptics,
+        LocalHapticFeedback provides haptics,
     ) {
         MaterialTheme(
             colorScheme = colors.toMaterial(themeId.isDark),

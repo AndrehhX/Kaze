@@ -1,5 +1,7 @@
 # KAZE 風 · Project Fluid
 
+> **Nota histórica (fase 0.6.0-rc.2 · código 16):** Este documento registra la investigación inicial con Mochy Music 10.3.2 y la validación temprana de Project Fluid. Desde entonces la app evolucionó hacia la arquitectura actual (`7.0.2`, código `23`: `OruneiMediaProvider` con servidores HLS/MP4 e inglés independiente, botón rápido de subtítulos, descargas offline, sistema de actualización y verificación en emulador Android 15 con `-gpu swangle_indirect`). Consulta [`mobile/README.md`](../mobile/README.md).
+
 ## Investigación visual
 
 Se usaron las tres grabaciones aportadas, la APK oficial de Mochy Music y la versión global 0.5.9 de KAZE. Las grabaciones se estudiaron mediante hojas de contacto de 100 ms en las transiciones. Las capturas del emulador son una fuente separada. Los tiempos de las grabaciones se cuentan desde el inicio de cada archivo. [Mochy 10.3.2](https://github.com/realidkroo/Mochy-Music/releases/tag/mochy-10.3.2)

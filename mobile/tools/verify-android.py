@@ -14,10 +14,25 @@ EVIDENCE = Path(sys.argv[1])
 EVIDENCE.mkdir(parents=True, exist_ok=True)
 VERIFY_LIVE = os.getenv("VERIFY_LIVE") == "true"
 VERIFY_UPDATE_CODE = os.getenv("VERIFY_UPDATE_CODE")
+DUMP_ERROR = ""
 
 
 def adb(*args, capture=False):
     return subprocess.run(["adb", *args], capture_output=capture, check=True, timeout=35).stdout
+
+
+def set_animations(scale):
+    for setting in ("animator_duration_scale", "transition_animation_scale", "window_animation_scale"):
+        adb("shell", "settings", "put", "global", setting, str(scale))
+
+
+def restart_without_animations():
+    # En el emulador sin GPU la animación del fondo consume la CPU y hace que
+    # `uiautomator` agote el tiempo esperando una ventana accesible. Tras grabar
+    # el arranque con animaciones, el resto del recorrido corre sin ellas.
+    set_animations(0)
+    adb("shell", "am", "force-stop", PACKAGE)
+    launch()
 
 
 def screenshot(name):
@@ -35,6 +50,7 @@ def tap_node(el):
 
 
 def ui_nodes():
+    global DUMP_ERROR
     path = "/data/local/tmp/kaze-window.xml"
     for _ in range(5):
         try:
@@ -43,9 +59,13 @@ def ui_nodes():
                 xml = adb("exec-out", "cat", path, capture=True)
                 root = ET.fromstring(xml)
                 if root.tag == "hierarchy":
+                    DUMP_ERROR = ""
                     return list(root.iter("node"))
-        except (ET.ParseError, subprocess.SubprocessError):
-            pass
+                DUMP_ERROR = f"raíz inesperada: {root.tag}"
+            else:
+                DUMP_ERROR = result.decode(errors="replace").strip()[-300:]
+        except (ET.ParseError, subprocess.SubprocessError) as exc:
+            DUMP_ERROR = repr(exc)
         time.sleep(0.55)
     return []
 
@@ -64,6 +84,10 @@ def find(labels, timeout=22, required=True):
                 return el
         time.sleep(0.35)
     if required:
+        seen = sorted({el.get("text") or el.get("content-desc") for el in ui_nodes() if el.get("text") or el.get("content-desc")})
+        print(f"Textos visibles al fallar: {seen[:40]}")
+        if DUMP_ERROR:
+            print(f"Último error de uiautomator: {DUMP_ERROR}")
         raise AssertionError(f"No se encontró en pantalla: {', '.join(labels)}")
     return None
 
@@ -176,16 +200,28 @@ def verify_roulette():
 
 
 def start_guest():
+    print("start_guest: configurando noche sin conexión", flush=True)
     adb("shell", "cmd", "uimode", "night", "yes")
     adb("shell", "cmd", "connectivity", "airplane-mode", "enable")
     launch()
-    for _ in range(2):
+    for step in range(2):
+        print(f"start_guest: Continuar {step + 1}/2", flush=True)
         tap("Continuar")
+    print("start_guest: Entrar a KAZE", flush=True)
     tap("Entrar a KAZE", "Omitir")
     find(("Inicio",))
+    print("start_guest: Inicio visible", flush=True)
+
+
+def enable_gesture_navigation():
+    adb("shell", "cmd", "overlay", "enable", "com.android.internal.systemui.navbar.gestural")
+    adb("shell", "cmd", "overlay", "disable", "com.android.internal.systemui.navbar.threebutton")
+    time.sleep(2)
 
 
 def verify_live_paths():
+    set_animations(0)
+    enable_gesture_navigation()
     start_guest()
     tap("Perfil")
     tap("Ajustes")
@@ -207,6 +243,26 @@ def verify_live_paths():
     resumed = next((line for line in activities.splitlines() if "topResumedActivity" in line), "")
     assert "MainActivity" in resumed, "La portada abrió directamente el reproductor"
     screenshot("12-ficha-desde-inicio")
+    adb("shell", "input", "keyevent", "KEYCODE_BACK")
+    find(("Inicio",))
+    activities = adb("shell", "dumpsys", "activity", "activities", capture=True).decode()
+    resumed = next((line for line in activities.splitlines() if "topResumedActivity" in line), "")
+    assert "MainActivity" in resumed, "Atrás desde la ficha cerró la app"
+    screenshot("12b-vuelta-a-inicio")
+    tap("Ver ficha")
+    find(("Atrás",))
+    tap("Atrás")
+    find(("Inicio",))
+    tap("Ver ficha")
+    find(("Atrás",))
+    adb("shell", "input", "swipe", "2", "1200", "760", "1200", "300")
+    find(("Inicio",))
+    activities = adb("shell", "dumpsys", "activity", "activities", capture=True).decode()
+    resumed = next((line for line in activities.splitlines() if "topResumedActivity" in line), "")
+    assert "MainActivity" in resumed, "El gesto de atrás desde la ficha cerró la app"
+    print("Volver atrás desde la ficha regresa a Inicio con botón, tecla y gesto predictivo.", flush=True)
+    tap("Ver ficha")
+    find(("Atrás",))
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
     launch()
     find(("Inicio",))
@@ -220,6 +276,7 @@ def verify_live_paths():
 
 def verify_update():
     banner = "Tu próxima versión está lista"
+    set_animations(0)
     start_guest()
     if find((banner,), timeout=4, required=False) is None:
         tap("Perfil")
@@ -247,6 +304,10 @@ def verify():
     find(("Sin conexión",))
     find(("Reintentar",))
     screenshot("02-inicio")
+    restart_without_animations()
+    find(("Inicio",))
+    find(("Sin conexión",))
+    find(("Reintentar",))
 
     adb("shell", "am", "start", "-W", "-a", "android.intent.action.VIEW",
         "-d", "kaze://party/LOCAL", PACKAGE)
@@ -255,6 +316,7 @@ def verify():
     find(("Este episodio aún no está disponible en español latino.",))
     tap("Subtitulado")
     screenshot("11-audio-sala-local")
+    print("Sala local: audio alternativo muestra el aviso esperado.", flush=True)
     launch()
     find(("Inicio",))
 
@@ -265,6 +327,7 @@ def verify():
     tap("Perfil")
     find(("Ajustes",))
     screenshot("03-perfil-invitado")
+    print("Perfil de invitado y descargas verificados.", flush=True)
     tap("Ajustes")
     find(("Notificaciones",))
     assert not any(node.get("text") in ("Estadísticas anónimas", "Episodios nuevos", "Solo con Wi-Fi")
@@ -283,6 +346,7 @@ def verify():
     screenshot("05-aviso-android")
     tap("Aviso de prueba de KAZE")
     find(("Iniciar sesión",))
+    print("Ajustes, permiso de Android y aviso de prueba verificados.", flush=True)
     tap("Iniciar sesión")
     google = find(("Continuar con Google",))
     assert google.get("enabled") == "true", "La opción de Google aparece desactivada"
@@ -292,6 +356,8 @@ def verify():
 
 
 if __name__ == "__main__":
+    logcat_file = open(EVIDENCE / "logcat.txt", "wb")
+    logcat = subprocess.Popen(["adb", "logcat", "-v", "time"], stdout=logcat_file, stderr=subprocess.STDOUT)
     try:
         if VERIFY_UPDATE_CODE:
             verify_update()
@@ -300,7 +366,20 @@ if __name__ == "__main__":
         else:
             verify()
     except (AssertionError, subprocess.SubprocessError, ET.ParseError):
-        screenshot("error")
-        adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True)
-        adb("pull", "/sdcard/kaze-window.xml", str(EVIDENCE / "error.xml"))
+        for step in (
+            lambda: screenshot("error"),
+            lambda: adb("shell", "uiautomator", "dump", "/sdcard/kaze-window.xml", capture=True),
+            lambda: adb("pull", "/sdcard/kaze-window.xml", str(EVIDENCE / "error.xml")),
+        ):
+            try:
+                step()
+            except subprocess.SubprocessError as e:
+                print(f"Diagnóstico fallido: {e}")
+        try:
+            print(subprocess.run(["adb", "devices", "-l"], capture_output=True, text=True, timeout=15).stdout)
+        except subprocess.SubprocessError:
+            pass
         raise
+    finally:
+        logcat.terminate()
+        logcat_file.close()

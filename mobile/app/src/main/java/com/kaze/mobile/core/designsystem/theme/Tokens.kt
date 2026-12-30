@@ -95,17 +95,17 @@ data class KazeTypography(
 
 object KazePalettes {
     val MidnightNeon = KazeColors(
-        background = Color(0xFF101318),
-        surface = Color(0xFF191E26),
-        surfaceHigh = Color(0xFF242A34),
-        primary = Color(0xFFB86BFF),
-        secondary = Color(0xFF8C75FF),
-        accent = Color(0xFFFF50C8),
-        text = Color(0xFFF7F3F8),
-        textMuted = Color(0xFFB8BDC8),
-        outline = Color(0x35C5CCD8),
-        onPrimary = Color(0xFF16111D),
-        scrim = Color(0xCC101318),
+        background = Color(0xFF08090D),
+        surface = Color(0xFF13151B),
+        surfaceHigh = Color(0xFF1C1F28),
+        primary = Color(0xFFB975FF),
+        secondary = Color(0xFF6E7BFF),
+        accent = Color(0xFFFF58C8),
+        text = Color(0xFFF7F8FC),
+        textMuted = Color(0xFF9CA2B2),
+        outline = Color(0x1FFFFFFF),
+        onPrimary = Color(0xFF100B18),
+        scrim = Color(0xD908090D),
         success = Color(0xFF4ADE80),
         warning = Color(0xFFFBBF24),
         error = Color(0xFFFF6B8B),
@@ -248,14 +248,14 @@ object KazeTypographies {
         val l = style.labelFamily
         return when (style.id) {
             KazeThemeId.MIDNIGHT_NEON -> KazeTypography(
-                display = TextStyle(fontFamily = d, fontWeight = FontWeight.Black, fontSize = 40.sp, lineHeight = 42.sp, letterSpacing = (-0.03).em),
-                headline = TextStyle(fontFamily = d, fontWeight = FontWeight.ExtraBold, fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.02).em),
-                title = TextStyle(fontFamily = d, fontWeight = FontWeight.Bold, fontSize = 19.sp, lineHeight = 24.sp),
-                titleSmall = TextStyle(fontFamily = b, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp),
+                display = TextStyle(fontFamily = d, fontWeight = FontWeight.Black, fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.04).em),
+                headline = TextStyle(fontFamily = d, fontWeight = FontWeight.Bold, fontSize = 26.sp, lineHeight = 30.sp, letterSpacing = (-0.03).em),
+                title = TextStyle(fontFamily = d, fontWeight = FontWeight.Bold, fontSize = 18.sp, lineHeight = 23.sp, letterSpacing = (-0.02).em),
+                titleSmall = TextStyle(fontFamily = b, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = (-0.015).em),
                 body = TextStyle(fontFamily = b, fontWeight = FontWeight.Normal, fontSize = 15.sp, lineHeight = 22.sp),
                 bodySmall = TextStyle(fontFamily = b, fontWeight = FontWeight.Normal, fontSize = 13.sp, lineHeight = 18.sp),
-                label = TextStyle(fontFamily = l, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.02.em),
-                overline = TextStyle(fontFamily = l, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.18.em),
+                label = TextStyle(fontFamily = l, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, letterSpacing = 0.01.em, fontFeatureSettings = "tnum"),
+                overline = TextStyle(fontFamily = l, fontWeight = FontWeight.Bold, fontSize = 11.sp, letterSpacing = 0.14.em, fontFeatureSettings = "tnum"),
             )
             KazeThemeId.SAKURA_DREAM -> KazeTypography(
                 display = TextStyle(fontFamily = d, fontWeight = FontWeight.Light, fontSize = 38.sp, lineHeight = 44.sp, letterSpacing = (-0.01).em),

@@ -1,4 +1,6 @@
-# Guía de mudanza de VPS (paso a paso)
+# Guía de mudanza de VPS (referencia histórica)
+
+> **Estado (30/12/2026):** La producción se migró a Azure (`kaze-unified-vm` + `panbot-vm`; ver [`deploy/azure-unified/README.md`](../deploy/azure-unified/README.md) y [`COMPILACION_EN_LA_NUBE.md`](COMPILACION_EN_LA_NUBE.md)). Esta guía se conserva para migraciones manuales entre VPS tradicionales (`ssh vps`).
 
 > Para cuando caduque la VPS actual y haya que pasar **todo** a una nueva: la web, el resolver, Redis, el bot de Discord y el panel.
 > Tiempo estimado: **45–90 min**. La web no se cae durante la mudanza: la VPS vieja sigue sirviendo hasta el cambio de DNS (paso 9).
@@ -19,7 +21,7 @@
 | Panel CasaOS | servicio `casaos` | **Opcional**, se reinstala si lo quieres |
 
 ## 1. Unos días antes
-> 📅 **VPS 2 (producción actual, alias `vps`) vence el 29 de diciembre de 2026.** Empieza la mudanza hacia el 23–25 de diciembre.
+> 📅 *Nota histórica:* esta referencia correspondía al vencimiento de la antigua VPS 2 el 29 de diciembre de 2026, antes de consolidar la infraestructura en Azure.
 
 - [ ] Contrata la VPS nueva: **Ubuntu 24.04 (o 22.04), mínimo 1 vCPU / 2 GB RAM / 20 GB de disco**. Mejor 2 vCPU si el precio es parecido.
 - [ ] Ten a mano: la **IP** y la **contraseña de root** de la VPS nueva (te las da el proveedor), y acceso a Cloudflare.

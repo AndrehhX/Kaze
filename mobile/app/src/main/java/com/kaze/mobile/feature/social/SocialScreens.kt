@@ -5,6 +5,7 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -76,6 +77,9 @@ import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
 import com.kaze.mobile.core.designsystem.components.kazeAtmosphere
 import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
+import com.kaze.mobile.core.designsystem.motion.pressScale
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.KazePalettes
 import com.kaze.mobile.core.designsystem.theme.KazeThemeId
@@ -122,20 +126,20 @@ fun relativeTime(iso: String?): String {
     if (ms == 0L) return ""
     val diff = (System.currentTimeMillis() - ms) / 1000
     return when {
-        diff < 60 -> "just now"
-        diff < 3600 -> "${diff / 60}m ago"
-        diff < 86_400 -> "${diff / 3600}h ago"
-        diff < 7 * 86_400 -> "${diff / 86_400}d ago"
+        diff < 60 -> "ahora mismo"
+        diff < 3600 -> "hace ${diff / 60} min"
+        diff < 86_400 -> "hace ${diff / 3600} h"
+        diff < 7 * 86_400 -> "hace ${diff / 86_400} d"
         else -> DateFormat.getDateInstance(DateFormat.MEDIUM).format(Date(ms))
     }
 }
 
 fun describeActivity(a: Activity): String = when (a.type) {
-    "added" -> "added ${a.animeTitle} to their list"
-    "completed" -> "completed ${a.animeTitle}"
-    "progress" -> "watched ${a.detail ?: "un episodio"} of ${a.animeTitle}"
-    "rated" -> "rated ${a.animeTitle} ${a.detail ?: ""}"
-    "review_posted" -> "reviewed ${a.animeTitle}"
+    "added" -> "agregó ${a.animeTitle} a su lista"
+    "completed" -> "completó ${a.animeTitle}"
+    "progress" -> "vio ${a.detail ?: "un episodio"} de ${a.animeTitle}"
+    "rated" -> "calificó ${a.animeTitle} ${a.detail ?: ""}"
+    "review_posted" -> "reseñó ${a.animeTitle}"
     "party_hosted" -> "inició una sala compartida para ${a.animeTitle}"
     "favorited" -> "marcó como favorito ${a.animeTitle}"
     else -> a.animeTitle ?: a.type
@@ -316,8 +320,17 @@ fun UserProfileScreen(onBack: () -> Unit, onOpenAnime: (Int) -> Unit, onOpenUser
 @Composable
 fun ActivityRow(a: Activity, onOpenAnime: (Int) -> Unit, showUser: Boolean = false) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
     Row(
-        Modifier.fillMaxWidth().clickable(enabled = a.animeId != null, role = Role.Button) { a.animeId?.let(onOpenAnime) }.padding(horizontal = 16.dp, vertical = 8.dp),
+        Modifier
+            .fillMaxWidth()
+            .then(if (a.animeId != null) Modifier.pressScale(interaction, 0.98f) else Modifier)
+            .clickable(interaction, null, enabled = a.animeId != null, role = Role.Button) {
+                haptics.play(KazeHapticCue.TAP)
+                a.animeId?.let(onOpenAnime)
+            }
+            .padding(horizontal = 16.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (showUser) { Avatar(a.user, 36); Spacer(Modifier.width(10.dp)) }
@@ -356,10 +369,24 @@ fun ReportDialog(title: String, onSend: (String) -> Unit, onDismiss: () -> Unit)
 fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: Boolean, onLogin: () -> Unit, configured: Boolean, vm: NotificationsViewModel = hiltViewModel()) {
     val items by vm.items.collectAsStateWithLifecycle()
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    var filter by rememberSaveable { mutableIntStateOf(0) }
+    val filtered = remember(items.data, filter) {
+        val list = items.data.orEmpty()
+        when (filter) {
+            1 -> list.filter { it.readAt == null }
+            2 -> list.filter { !it.isPartyInvitation }
+            3 -> list.filter { it.isPartyInvitation }
+            else -> list
+        }
+    }
     Column(Modifier.fillMaxSize().kazeAtmosphere(c.secondary)) {
         KazeTopBar("Notificaciones", onBack, actions = {
             if (signedIn && items.data.orEmpty().any { it.readAt == null }) {
-                KazeIconButton(Icons.Filled.DoneAll, "Marcar todo como leído", { vm.markRead(null) })
+                KazeIconButton(Icons.Filled.DoneAll, "Marcar todo como leído", {
+                    haptics.play(KazeHapticCue.CONFIRM)
+                    vm.markRead(null)
+                })
             }
         })
         NotificationAccessCard(Modifier.padding(horizontal = 16.dp, vertical = 6.dp))
@@ -371,20 +398,47 @@ fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: 
             }
             return@Column
         }
+        val unreadCount = items.data.orEmpty().count { it.readAt == null }
+        FlowRow(
+            Modifier.padding(horizontal = 16.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            listOf(
+                "Todas",
+                if (unreadCount > 0) "No leídas $unreadCount" else "No leídas",
+                "Social",
+                "Salas",
+            ).forEachIndexed { idx, label ->
+                KazeChip(label, selected = filter == idx, onClick = {
+                    haptics.play(KazeHapticCue.TICK)
+                    filter = idx
+                })
+            }
+        }
         PullToRefreshBox(isRefreshing = items.loading && items.data != null, onRefresh = { vm.refresh() }, modifier = Modifier.fillMaxSize()) {
             LazyColumn(contentPadding = PaddingValues(bottom = 120.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (items.loading && items.data == null) items(3) {
                     SkeletonBlock(Modifier.fillMaxWidth().padding(horizontal = 16.dp).height(76.dp))
                 }
                 items.error?.let { error -> item { ErrorState(error.userMessage, onRetry = { vm.refresh() }) } }
-                if (!items.loading && items.error == null && items.data.orEmpty().isEmpty()) item {
-                    MascotEmptyState("Estás al día", "Aquí verás solicitudes, respuestas e invitaciones a salas.", pose = MascotPose.Phone)
+                if (!items.loading && items.error == null && filtered.isEmpty()) item {
+                    MascotEmptyState(
+                        if (filter == 0) "Estás al día" else "Sin avisos aquí",
+                        if (filter == 0) "Aquí verás solicitudes, respuestas e invitaciones a salas." else "No hay notificaciones que coincidan con este filtro.",
+                        pose = MascotPose.Phone,
+                    )
                 }
-                items(items.data.orEmpty(), key = { it.id }) { n ->
+                items(filtered, key = { it.id }) { n ->
+                    val rowInteraction = remember { MutableInteractionSource() }
                     Row(
-                        Modifier.fillMaxWidth().padding(horizontal = 16.dp)
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp)
+                            .pressScale(rowInteraction, 0.98f)
                             .kazeGlass(Kaze.style.cardShape, if (n.readAt == null) c.accent else c.secondary)
-                            .clickable(role = Role.Button) {
+                            .clickable(rowInteraction, null, role = Role.Button) {
+                                haptics.play(KazeHapticCue.TAP)
                                 vm.markRead(n)
                                 n.destination?.let(onOpen)
                             }
@@ -419,9 +473,10 @@ fun NotificationsScreen(onBack: () -> Unit, onOpen: (String) -> Unit, signedIn: 
 fun EditProfileScreen(onBack: () -> Unit, vm: EditProfileViewModel = hiltViewModel()) {
     val profile by vm.profile.collectAsStateWithLifecycle()
     val state by vm.state.collectAsStateWithLifecycle()
+    val haptics = LocalKazeHaptics.current
     val p = profile.data
-    if (state.done) { LaunchedEffect(Unit) { onBack() } }
-    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+    if (state.done) { LaunchedEffect(Unit) { haptics.play(KazeHapticCue.CONFIRM); onBack() } }
+    Column(Modifier.fillMaxSize().kazeAtmosphere(Kaze.colors.primary, focus = 0.85f).verticalScroll(rememberScrollState())) {
         KazeTopBar("Editar perfil", onBack, subtitle = "Visible para otros usuarios de KAZE")
         if (p == null) { if (profile.error != null) ErrorState(profile.error!!.userMessage) else Box(Modifier.fillMaxWidth().padding(40.dp), contentAlignment = Alignment.Center) { KazeSpinner() }; return@Column }
         var name by rememberSaveable { mutableStateOf(p.displayName) }
@@ -431,22 +486,47 @@ fun EditProfileScreen(onBack: () -> Unit, vm: EditProfileViewModel = hiltViewMod
         var banner by rememberSaveable { mutableStateOf(p.bannerUrl.orEmpty()) }
         var theme by rememberSaveable { mutableStateOf(p.profileTheme?.let { KazeThemeId.fromKey(it).name }) }
         var genres by rememberSaveable { mutableStateOf(p.favoriteGenres.toSet()) }
+        var previewFlipped by remember { mutableStateOf(false) }
         val c = Kaze.colors
+        val previewTheme = theme?.let(KazeThemeId::fromKey)
+        val previewTint = previewTheme?.let { KazePalettes.of(it).primary } ?: c.primary
+        val previewId = com.kaze.mobile.feature.profile.ProfileIdentity(
+            displayName = name.ifBlank { "Tu nombre" },
+            username = username.ifBlank { null },
+            bio = bio,
+            avatarUrl = avatar.takeIf { it.startsWith("https://") },
+            bannerUrl = banner.takeIf { it.startsWith("https://") },
+            theme = previewTheme,
+            isGuest = false,
+        )
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Text("Vista previa en vivo · toca para voltear", style = Kaze.type.overline, color = c.textMuted)
+            com.kaze.mobile.feature.profile.KazeIdentityCard(
+                id = previewId,
+                art = previewId.bannerUrl,
+                tint = previewTint,
+                dna = null,
+                library = null,
+                flipped = previewFlipped,
+                onToggleFlip = {
+                    haptics.play(KazeHapticCue.CONFIRM)
+                    previewFlipped = !previewFlipped
+                },
+            )
             Field("Nombre visible", name, { name = it.take(40) })
-            Field("Usuario", username, { username = it.take(24) })
-            Field("Biografía", bio, { bio = it.take(300) }, singleLine = false)
+            Field("Usuario", username, { username = it.filter { ch -> ch.isLetterOrDigit() || ch == '_' || ch == '.' }.take(24) })
+            Field("Biografía (${bio.length}/300)", bio, { bio = it.take(300) }, singleLine = false)
             Field("URL de imagen de avatar (https)", avatar, { avatar = it.take(500) })
             Field("URL de imagen de banner (https)", banner, { banner = it.take(500) })
             Text("Color de tu perfil", style = Kaze.type.title, color = c.text)
             Text("Solo cambia cómo ven tu perfil. El tema de la app está en Ajustes → Apariencia.", style = Kaze.type.bodySmall, color = c.textMuted)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                KazeChip("Ninguno", selected = theme == null, onClick = { theme = null })
-                KazeThemeId.entries.forEach { t -> KazeChip(t.label, selected = theme == t.name, onClick = { theme = t.name }) }
+                KazeChip("Ninguno", selected = theme == null, onClick = { haptics.play(KazeHapticCue.TICK); theme = null })
+                KazeThemeId.entries.forEach { t -> KazeChip(t.label, selected = theme == t.name, onClick = { haptics.play(KazeHapticCue.TICK); theme = t.name }) }
             }
             Text("Géneros favoritos", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                AniListCatalog.genres.forEach { g -> KazeChip(com.kaze.mobile.domain.model.genreLabel(g), selected = g in genres, onClick = { genres = if (g in genres) genres - g else genres + g }) }
+                AniListCatalog.genres.forEach { g -> KazeChip(com.kaze.mobile.domain.model.genreLabel(g), selected = g in genres, onClick = { haptics.play(KazeHapticCue.TICK); genres = if (g in genres) genres - g else genres + g }) }
             }
             state.error?.let { Text(it, color = c.error, style = Kaze.type.bodySmall) }
             KazeButton("Guardar perfil", { vm.save(name, username, bio, avatar, banner, theme, genres.toList()) }, loading = state.busy, modifier = Modifier.fillMaxWidth())

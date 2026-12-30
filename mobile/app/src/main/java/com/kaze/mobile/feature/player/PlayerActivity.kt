@@ -17,6 +17,7 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -76,7 +77,14 @@ class PlayerActivity : ComponentActivity() {
             val config = LocalConfiguration.current
             val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
             val wide = isTabletWide(config)
-            KazeTheme(themeId = p.theme, reducedMotion = p.reducedMotion, ambientEffects = false, highContrast = p.highContrast) {
+            val themeId = p.effectiveTheme(isSystemInDarkTheme())
+            KazeTheme(
+                themeId = themeId,
+                reducedMotion = p.reducedMotion,
+                ambientEffects = false,
+                highContrast = p.highContrast,
+                hapticsEnabled = p.hapticsEnabled,
+            ) {
                 PlayerScreen(
                     vm,
                     PlayerChrome(

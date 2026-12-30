@@ -38,7 +38,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 
-data class PersonalRail(val title: String, val subtitle: String?, val items: List<Anime>, val reasons: Map<Int, String>)
+data class PersonalRail(val title: String, val subtitle: String?, val items: List<Anime>, val reasons: Map<Int, String>, val rawGenre: String? = null)
 
 @OptIn(ExperimentalCoroutinesApi::class, kotlinx.coroutines.FlowPreview::class)
 @HiltViewModel
@@ -110,16 +110,17 @@ class HomeViewModel @Inject constructor(
 
     private suspend fun loadPersonal(genre: String?, seed: LibraryEntry?, owned: Set<Int>) {
         if (genre != null) {
+            val localized = com.kaze.mobile.domain.model.genreLabel(genre)
             val r = anilist.search(SearchFilters(genres = setOf(genre), sort = SearchSort.SCORE_DESC), page = 1, perPage = 20)
             if (r is Outcome.Success) _favoriteGenre.value = PersonalRail(
-                "Because you love $genre", "Top-rated $genre on AniList",
-                r.value.items.filterNot { it.id in owned }, emptyMap(),
+                "Porque te encanta $localized", "Lo mejor valorado de $localized",
+                r.value.items.filterNot { it.id in owned }, emptyMap(), rawGenre = genre,
             )
         } else _favoriteGenre.value = null
         if (seed != null) {
             val r = anilist.graph(seed.animeId)
             if (r is Outcome.Success) _becauseYouLiked.value = PersonalRail(
-                "Because you liked ${seed.title}", "Recommended by AniList users who also loved it",
+                "Porque viste ${seed.title}", "Recomendado por fans de esta obra",
                 r.value.recommendations.map { it.anime }.filterNot { it.id in owned },
                 emptyMap(),
             )

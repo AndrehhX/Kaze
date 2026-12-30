@@ -1,6 +1,9 @@
 package com.kaze.mobile.feature.discover
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Box
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
@@ -55,8 +59,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
@@ -74,8 +80,9 @@ import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.KazeSpinner
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
+import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
 import com.kaze.mobile.core.designsystem.theme.Kaze
-import com.kaze.mobile.core.designsystem.components.kazeGlass
 import com.kaze.mobile.domain.model.AniListCatalog
 import com.kaze.mobile.domain.model.Anime
 import com.kaze.mobile.domain.model.AnimeSeason
@@ -101,6 +108,13 @@ fun SearchScreen(
     val grid = rememberLazyGridState()
     val keyboard = LocalSoftwareKeyboardController.current
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    var searchFocused by remember { mutableStateOf(false) }
+    val pillBorder by animateColorAsState(
+        targetValue = if (searchFocused) c.primary.copy(alpha = 0.75f) else c.text.copy(alpha = if (c.isLight) 0.12f else 0.10f),
+        animationSpec = tween(180),
+        label = "searchPillBorder",
+    )
 
     LaunchedEffect(Unit) { if (state.filters.isEmpty) runCatching { focus.requestFocus() } }
     val nearEnd by remember { derivedStateOf { grid.layoutInfo.visibleItemsInfo.lastOrNull()?.index?.let { it >= grid.layoutInfo.totalItemsCount - 6 } == true } }
@@ -113,10 +127,16 @@ fun SearchScreen(
         ) {
             KazeIconButton(Icons.AutoMirrored.Filled.ArrowBack, "Atrás", onBack)
             Row(
-                Modifier.weight(1f).heightIn(min = 48.dp).kazeGlass(Kaze.style.chipShape).padding(start = 14.dp, end = 4.dp),
+                Modifier
+                    .weight(1f)
+                    .heightIn(min = 48.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(c.surface)
+                    .border(1.dp, pillBorder, RoundedCornerShape(24.dp))
+                    .padding(start = 14.dp, end = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Search, null, tint = c.textMuted)
+                Icon(Icons.Filled.Search, null, tint = if (searchFocused) c.primary else c.textMuted)
                 Spacer(Modifier.width(8.dp))
                 Box(Modifier.weight(1f)) {
                     if (state.filters.query.isEmpty()) Text("Buscar anime", style = Kaze.type.body, color = c.textMuted)
@@ -128,10 +148,17 @@ fun SearchScreen(
                         cursorBrush = SolidColor(c.primary),
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                         keyboardActions = KeyboardActions(onSearch = { keyboard?.hide(); vm.submit() }),
-                        modifier = Modifier.fillMaxWidth().focusRequester(focus).semantics { contentDescription = "Buscar anime" },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(focus)
+                            .onFocusChanged { searchFocused = it.isFocused }
+                            .semantics { contentDescription = "Buscar anime" },
                     )
                 }
-                if (state.filters.query.isNotEmpty()) KazeIconButton(Icons.Filled.Close, "Borrar búsqueda", { vm.setQuery("") })
+                if (state.filters.query.isNotEmpty()) KazeIconButton(Icons.Filled.Close, "Borrar búsqueda", {
+                    haptics.play(KazeHapticCue.TICK)
+                    vm.setQuery("")
+                })
             }
             BadgedBox(badge = { if (state.filters.activeCount > 0) Badge { Text("${state.filters.activeCount}") } }) {
                 KazeIconButton(Icons.Filled.Tune, "Filtros avanzados", { showFilters = true })
@@ -150,7 +177,14 @@ fun SearchScreen(
         }
 
         when {
-            !state.searched && state.filters.isEmpty -> SearchSuggestions(saved, genres, onPick = vm::setQuery, onGenre = { vm.setFilters(state.filters.copy(genres = setOf(it))) }, onClearHistory = { vm.clearHistory() })
+            !state.searched && state.filters.isEmpty -> SearchSuggestions(
+                saved,
+                genres,
+                onPick = { haptics.play(KazeHapticCue.TICK); vm.setQuery(it) },
+                onGenre = { haptics.play(KazeHapticCue.TICK); vm.setFilters(state.filters.copy(genres = setOf(it))) },
+                onQuickFilter = { f -> haptics.play(KazeHapticCue.TICK); vm.setFilters(f) },
+                onClearHistory = { haptics.play(KazeHapticCue.TICK); vm.clearHistory() },
+            )
             state.error != null && state.results.isEmpty() -> ErrorState(state.error!!.userMessage, onRetry = vm::submit, offline = state.error is KazeError.Offline)
             state.searched && state.results.isEmpty() && !state.loading -> EmptyState("Sin resultados", "Prueba con menos filtros o con otra escritura. AniList busca por título romaji, inglés y nativo.", icon = Icons.Filled.Search)
             else -> LazyVerticalGrid(
@@ -185,9 +219,22 @@ fun SearchScreen(
 }
 
 @Composable
-private fun SearchSuggestions(saved: List<String>, genres: List<String>, onPick: (String) -> Unit, onGenre: (String) -> Unit, onClearHistory: () -> Unit) {
+private fun SearchSuggestions(
+    saved: List<String>,
+    genres: List<String>,
+    onPick: (String) -> Unit,
+    onGenre: (String) -> Unit,
+    onQuickFilter: (SearchFilters) -> Unit,
+    onClearHistory: () -> Unit,
+) {
     val c = Kaze.colors
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Text("Accesos rápidos", style = Kaze.type.title, color = c.text)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            KazeChip("En emisión", onClick = { onQuickFilter(SearchFilters(status = "RELEASING", sort = SearchSort.POPULARITY_DESC)) })
+            KazeChip("Mejor valorados", onClick = { onQuickFilter(SearchFilters(sort = SearchSort.SCORE_DESC)) })
+            KazeChip("Películas", onClick = { onQuickFilter(SearchFilters(format = "MOVIE", sort = SearchSort.SCORE_DESC)) })
+        }
         if (saved.isNotEmpty()) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("Búsquedas recientes", style = Kaze.type.title, color = c.text, modifier = Modifier.weight(1f))
@@ -245,7 +292,7 @@ fun AdvancedFiltersSheet(
                 Text("Etiquetas", style = Kaze.type.title, color = c.text)
                 Row(Modifier.fillMaxWidth().height(44.dp).background(c.surfaceHigh, Kaze.style.chipShape).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
                     Box(Modifier.weight(1f)) {
-                        if (tagQuery.isEmpty()) Text("Find a tag (e.g. Time Travel)", style = Kaze.type.bodySmall, color = c.textMuted)
+                        if (tagQuery.isEmpty()) Text("Buscar etiqueta (ej. Time Travel)", style = Kaze.type.bodySmall, color = c.textMuted)
                         BasicTextField(tagQuery, { tagQuery = it.take(40) }, singleLine = true, textStyle = Kaze.type.body.copy(color = c.text), cursorBrush = SolidColor(c.primary), modifier = Modifier.fillMaxWidth())
                     }
                 }
@@ -256,18 +303,18 @@ fun AdvancedFiltersSheet(
                     shown.forEach { t -> KazeChip(t, selected = t in f.tags, onClick = { f = f.copy(tags = if (t in f.tags) f.tags - t else f.tags + t) }) }
                 }
             }
-            Text("Season", style = Kaze.type.title, color = c.text)
+            Text("Temporada", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 AnimeSeason.entries.forEach { s -> KazeChip(prettyEnum(s.name), selected = f.season == s.name, onClick = { f = f.copy(season = if (f.season == s.name) null else s.name) }) }
             }
-            Text("Year: ${f.year ?: "Any"}", style = Kaze.type.title, color = c.text)
+            Text("Año: ${f.year ?: "Cualquiera"}", style = Kaze.type.title, color = c.text)
             Slider(
                 value = (f.year ?: (thisYear + 1)).toFloat(),
                 onValueChange = { v -> f = f.copy(year = v.toInt().takeIf { it <= thisYear }) },
                 valueRange = 1970f..(thisYear + 1).toFloat(),
                 steps = thisYear + 1 - 1970 - 1,
                 colors = SliderDefaults.colors(thumbColor = c.primary, activeTrackColor = c.primary),
-                modifier = Modifier.semantics { contentDescription = "Release year, slide fully right for any year" },
+                modifier = Modifier.semantics { contentDescription = "Año de estreno, desliza a la derecha para cualquiera" },
             )
             Text("Formato", style = Kaze.type.title, color = c.text)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -289,8 +336,8 @@ fun AdvancedFiltersSheet(
                 SearchSort.entries.forEach { s -> KazeChip(s.label, selected = f.sort == s, onClick = { f = f.copy(sort = s) }) }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                KazeButton("Reset", { f = SearchFilters(query = f.query) }, kind = KazeButtonKind.Secondary)
-                KazeButton("Show results", { onApply(f) }, modifier = Modifier.weight(1f))
+                KazeButton("Limpiar", { f = SearchFilters(query = f.query) }, kind = KazeButtonKind.Secondary)
+                KazeButton("Mostrar resultados", { onApply(f) }, modifier = Modifier.weight(1f))
             }
         }
     }

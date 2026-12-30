@@ -38,6 +38,7 @@ import com.kaze.mobile.domain.playback.PlaybackEntitlement
 import com.kaze.mobile.feature.social.DiscordRichPresence
 import com.kaze.mobile.feature.social.DiscordRichPresenceImpl
 import com.kaze.mobile.domain.playback.SkipKind
+import com.kaze.mobile.domain.playback.ServerOptionInfo
 import com.kaze.mobile.domain.playback.SkipLogic
 import com.kaze.mobile.domain.playback.SkipMarker
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -96,8 +97,14 @@ data class PlayerUi(
     val resumedFromMs: Long? = null,
     val speedBoost: Boolean = false,
     val currentAudioOption: String = "sub",
+    val currentServerOption: String = "auto",
     val isDubbedAvailable: Boolean = false,
+    val isEnglishDubAvailable: Boolean? = null,
+    val availableServers: List<ServerOptionInfo> = emptyList(),
+    val activeServerId: String? = null,
+    val hasHardsub: Boolean = false,
     val offline: Boolean = false,
+    val transientNotice: String? = null,
 ) {
     val hasNext: Boolean get() = request?.let { r -> r.totalEpisodes == null || r.episode < r.totalEpisodes } ?: false
     val hasPrevious: Boolean get() = (request?.episode ?: 1) > 1
@@ -213,24 +220,43 @@ class PlayerViewModel @Inject constructor(
         load(request)
     }
 
-    private fun load(request: PlaybackRequest, audio: String = _ui.value.currentAudioOption, resumeProgress: Boolean = true) {
+    private fun load(
+        request: PlaybackRequest,
+        audio: String? = null,
+        server: String? = null,
+        resumeProgress: Boolean = true,
+    ) {
         tickJob?.cancel()
         loadJob?.cancel()
         audioJob?.cancel()
         saveProgress(force = true)
         player.stop()
-        umami.screen("/ver/${request.animeId}/${request.episode}", "${request.title} · EP ${request.episode}")
-        umami.event("episodio_reproducido", mapOf("anime" to request.title, "animeId" to request.animeId, "episodio" to request.episode, "audio" to audio, "app" to true, "sin_conexion" to downloadRepo.isDownloaded(request.animeId, request.episode)))
         countdownJob?.cancel()
         markedEpisodeWatched = false
         skippedMarkers.clear()
         nextTriggered = false
-        _ui.update { PlayerUi(request = request, fitMode = it.fitMode, speed = it.speed, currentAudioOption = audio) }
+        val initialAudio = audio ?: _ui.value.currentAudioOption
+        val initialServer = server ?: _ui.value.currentServerOption
+        _ui.update {
+            PlayerUi(
+                request = request,
+                fitMode = it.fitMode,
+                speed = it.speed,
+                currentAudioOption = initialAudio,
+                currentServerOption = initialServer,
+            )
+        }
         loadJob = viewModelScope.launch {
             val p = prefsRepo.prefs.filterNotNull().first()
+            val effectiveAudio = audio ?: p.preferredAudio.ifBlank { "sub" }
+            val effectiveServer = server ?: p.preferredServer.ifBlank { "auto" }
+            val effectiveFit = runCatching { FitMode.valueOf(p.playerFitMode) }.getOrDefault(FitMode.FIT)
+            val serverArg = effectiveServer.takeIf { it == "fast" || it == "clean" }
+            umami.screen("/ver/${request.animeId}/${request.episode}", "${request.title} · EP ${request.episode}")
+            umami.event("episodio_reproducido", mapOf("anime" to request.title, "animeId" to request.animeId, "episodio" to request.episode, "audio" to effectiveAudio, "servidor" to effectiveServer, "app" to true, "sin_conexion" to downloadRepo.isDownloaded(request.animeId, request.episode)))
             // Descargado: se reproduce desde el teléfono, sin internet.
             downloadRepo.offlineItem(request.animeId, request.episode, request.title)?.let { offline ->
-                val offAudio = downloadRepo.offlineAudio(request.animeId, request.episode) ?: audio
+                val offAudio = downloadRepo.offlineAudio(request.animeId, request.episode) ?: effectiveAudio
                 val item = offline.buildUpon()
                     .setMediaMetadata(MediaMetadata.Builder().setTitle("${request.title} · EP ${request.episode}").setArtist("Descargado").setArtworkUri(request.coverUrl?.let(Uri::parse)).build())
                     .build()
@@ -240,52 +266,52 @@ class PlayerViewModel @Inject constructor(
                     entitlement = PlaybackEntitlement.Licensed("offline", Long.MAX_VALUE),
                     audioLanguage = when (offAudio) { "latino" -> "es-419"; "ingles" -> "en"; else -> "ja" }, isDubbedAvailable = false,
                 )
+                applyTextPreferences(p)
                 val resume = if (resumeProgress) progressRepo.get(request.animeId, request.episode)?.takeIf { !it.completed && it.positionMs > 10_000 }?.positionMs else null
                 player.setMediaSource(DefaultMediaSourceFactory(downloadRepo.playbackDataSourceFactory).createMediaSource(item), resume ?: 0L)
                 player.setPlaybackSpeed(p.playbackSpeed)
                 player.prepare()
                 player.playWhenReady = true
-                _ui.update { it.copy(source = src, resumedFromMs = resume, speed = p.playbackSpeed, isDubbedAvailable = false, currentAudioOption = offAudio, offline = true) }
+                _ui.update { it.copy(source = src, resumedFromMs = resume, speed = p.playbackSpeed, fitMode = effectiveFit, isDubbedAvailable = false, currentAudioOption = offAudio, currentServerOption = effectiveServer, offline = true) }
                 startTicker()
                 // Descargado: los marcadores no viajan con el archivo; se piden si hay red.
                 launch {
-                    val r = provider.resolve(request.animeId, request.episode, request.title, preferredAudio = audio)
+                    val r = provider.resolve(request.animeId, request.episode, request.title, preferredAudio = effectiveAudio, preferredServer = serverArg)
                     if (r is Outcome.Success && r.value.skipMarkers.isNotEmpty()) {
                         _ui.update { it.copy(source = it.source?.copy(skipMarkers = r.value.skipMarkers)) }
                     }
                 }
                 return@launch
             }
-            when (val r = provider.resolve(request.animeId, request.episode, request.title, preferredAudio = audio)) {
-                is Outcome.Failure -> { _ui.update { it.copy(error = r.error.userMessage, buffering = false) }; discordPresence.clearPresence() }
+            when (val r = provider.resolve(request.animeId, request.episode, request.title, preferredAudio = effectiveAudio, preferredServer = serverArg)) {
+                is Outcome.Failure -> { _ui.update { it.copy(error = r.error.userMessage, buffering = false, currentAudioOption = effectiveAudio, currentServerOption = effectiveServer, fitMode = effectiveFit) }; discordPresence.clearPresence() }
                 is Outcome.Success -> {
                     val src = r.value
-                    val item = MediaItem.Builder()
-                        .setUri(src.uri)
-                        .setMimeType(src.mimeType)
-                        .setMediaId("${request.animeId}:${request.episode}")
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle("${request.title} · EP ${request.episode}")
-                                .setArtist(src.mediaTitle)
-                                .setArtworkUri(request.coverUrl?.let(Uri::parse))
-                                .build()
-                        )
-                        .setSubtitleConfigurations(src.subtitles.map { s ->
-                            MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url)).setMimeType(s.mimeType).setLanguage(s.language).setLabel(s.label).build()
-                        })
-                        .build()
-                    player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
-                        .setPreferredTextLanguage(p.preferredSubtitleLanguage)
-                        .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                        .build()
+                    val (resolvedAudio, nextEnglishAvail, fallbackNotice) = resolveEffectiveAudio(_ui.value, src, effectiveAudio)
+                    val item = buildMediaItem(request, src)
+                    applyTextPreferences(p)
                     val resume = if (resumeProgress) progressRepo.get(request.animeId, request.episode)
                         ?.takeIf { !it.completed && it.positionMs > 10_000 }?.positionMs else null
                     player.setMediaItem(item, resume ?: 0L)
                     player.setPlaybackSpeed(p.playbackSpeed)
                     player.prepare()
                     player.playWhenReady = true
-                    _ui.update { it.copy(source = src, resumedFromMs = resume, speed = p.playbackSpeed, isDubbedAvailable = src.isDubbedAvailable, currentAudioOption = audio) }
+                    _ui.update {
+                        it.copy(
+                            source = src,
+                            resumedFromMs = resume,
+                            speed = p.playbackSpeed,
+                            fitMode = effectiveFit,
+                            isDubbedAvailable = src.isDubbedAvailable,
+                            isEnglishDubAvailable = nextEnglishAvail,
+                            availableServers = src.availableServers,
+                            activeServerId = src.currentServer,
+                            hasHardsub = src.hasHardsub,
+                            currentAudioOption = resolvedAudio,
+                            currentServerOption = effectiveServer,
+                            transientNotice = fallbackNotice,
+                        )
+                    }
                     discordPresence.updatePresence(request.title, request.episode, player.currentPosition, request.coverUrl)
                     startTicker()
                 }
@@ -293,42 +319,183 @@ class PlayerViewModel @Inject constructor(
         }
     }
 
+    private fun buildMediaItem(request: PlaybackRequest, src: PlaybackSource): MediaItem =
+        MediaItem.Builder()
+            .setUri(src.uri)
+            .setMimeType(src.mimeType)
+            .setMediaId("${request.animeId}:${request.episode}")
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle("${request.title} · EP ${request.episode}")
+                    .setArtist(src.mediaTitle)
+                    .setArtworkUri(request.coverUrl?.let(Uri::parse))
+                    .build()
+            )
+            .setSubtitleConfigurations(src.subtitles.map { s ->
+                MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url)).setMimeType(s.mimeType).setLanguage(s.language).setLabel(s.label).build()
+            })
+            .build()
+
+    private fun applyTextPreferences(p: UserPrefs) {
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+            .clearOverridesOfType(C.TRACK_TYPE_TEXT)
+            .setPreferredTextLanguage(p.preferredSubtitleLanguage ?: "es")
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !p.subtitlesEnabled)
+            .build()
+    }
+
+    private fun resolveEffectiveAudio(
+        current: PlayerUi,
+        src: PlaybackSource,
+        requestedAudio: String,
+    ): Triple<String, Boolean?, String?> {
+        val fellBackToSub = requestedAudio != "sub" && src.audioLanguage.equals("ja", ignoreCase = true)
+        val effectiveAudio = if (fellBackToSub) "sub" else requestedAudio
+        val nextEnglishAvail = src.isEnglishDubAvailable
+            ?: if (requestedAudio == "ingles" && fellBackToSub) false else current.isEnglishDubAvailable
+        val notice = if (fellBackToSub) {
+            val langLabel = if (requestedAudio == "latino") "español" else "inglés"
+            "Sin doblaje en $langLabel para este episodio. Reproduciendo en japonés."
+        } else null
+        return Triple(effectiveAudio, nextEnglishAvail, notice)
+    }
+
+    fun clearTransientNotice() = _ui.update { it.copy(transientNotice = null) }
+
+    fun quickToggleSubtitles() {
+        val currentEnabled = if (_ui.value.textTracks.isEmpty()) {
+            prefs.value?.subtitlesEnabled ?: true
+        } else {
+            !_ui.value.subtitlesOff && _ui.value.textTracks.any { it.selected }
+        }
+        val nextEnabled = !currentEnabled
+        val builder = player.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, !nextEnabled)
+        if (nextEnabled) {
+            builder.setPreferredTextLanguage(prefs.value?.preferredSubtitleLanguage ?: "es")
+        }
+        player.trackSelectionParameters = builder.build()
+        viewModelScope.launch { prefsRepo.setSubtitlesEnabled(nextEnabled) }
+        val notice = when {
+            !nextEnabled && _ui.value.hasHardsub -> "Subtítulos externos desactivados (video con subs integrados)"
+            !nextEnabled -> "Subtítulos desactivados"
+            _ui.value.textTracks.isEmpty() && _ui.value.hasHardsub -> "Subtítulos activados · sin pistas extra"
+            else -> "Subtítulos activados"
+        }
+        _ui.update { it.copy(subtitlesOff = !nextEnabled, transientNotice = notice) }
+    }
+
     fun switchAudio(audio: String) {
         val previousAudio = _ui.value.currentAudioOption
         if (audio == previousAudio) return
         val r = _ui.value.request ?: return
+        val server = _ui.value.currentServerOption
+        val serverArg = server.takeIf { it == "fast" || it == "clean" }
         val generation = ++audioSwitchGeneration
         val currentPos = player.currentPosition
+        val currentSpeed = _ui.value.speed
+        val hasCurrentSource = _ui.value.source != null
         _ui.update { it.copy(currentAudioOption = audio, buffering = true) }
         audioJob?.cancel()
         audioJob = viewModelScope.launch {
-            when (val res = provider.resolve(r.animeId, r.episode, r.title, preferredAudio = audio)) {
+            when (val res = provider.resolve(r.animeId, r.episode, r.title, preferredAudio = audio, preferredServer = serverArg)) {
                 is Outcome.Failure -> {
                     if (generation != audioSwitchGeneration) return@launch
-                    _ui.update { it.copy(currentAudioOption = previousAudio, error = res.error.userMessage, buffering = false) }
+                    if (hasCurrentSource) {
+                        val label = when (audio) { "latino" -> "español latino"; "ingles" -> "inglés"; else -> "japonés" }
+                        _ui.update {
+                            it.copy(
+                                currentAudioOption = previousAudio,
+                                buffering = false,
+                                transientNotice = "No hay fuente disponible en $label. Manteniendo audio anterior.",
+                            )
+                        }
+                    } else {
+                        _ui.update { it.copy(currentAudioOption = previousAudio, error = res.error.userMessage, buffering = false) }
+                    }
                 }
                 is Outcome.Success -> {
                     if (generation != audioSwitchGeneration) return@launch
                     val src = res.value
-                    val item = MediaItem.Builder()
-                        .setUri(src.uri)
-                        .setMimeType(src.mimeType)
-                        .setMediaId("${r.animeId}:${r.episode}")
-                        .setMediaMetadata(
-                            MediaMetadata.Builder()
-                                .setTitle("${r.title} · EP ${r.episode}")
-                                .setArtist(src.mediaTitle)
-                                .setArtworkUri(r.coverUrl?.let(Uri::parse))
-                                .build()
-                        )
-                        .setSubtitleConfigurations(src.subtitles.map { s ->
-                            MediaItem.SubtitleConfiguration.Builder(Uri.parse(s.url)).setMimeType(s.mimeType).setLanguage(s.language).setLabel(s.label).build()
-                        })
-                        .build()
-                    player.setMediaItem(item, currentPos)
+                    val (resolvedAudio, nextEnglishAvail, fallbackNotice) = resolveEffectiveAudio(_ui.value, src, audio)
+                    if (resolvedAudio == audio) prefsRepo.setPreferredAudio(audio)
+                    val p = prefs.value ?: prefsRepo.prefs.filterNotNull().first()
+                    applyTextPreferences(p)
+                    player.setMediaItem(buildMediaItem(r, src), currentPos)
+                    player.setPlaybackSpeed(currentSpeed)
                     player.prepare()
                     player.playWhenReady = true
-                    _ui.update { it.copy(source = src, error = null, buffering = false, isDubbedAvailable = src.isDubbedAvailable, currentAudioOption = audio) }
+                    _ui.update {
+                        it.copy(
+                            source = src,
+                            error = null,
+                            buffering = false,
+                            isDubbedAvailable = src.isDubbedAvailable,
+                            isEnglishDubAvailable = nextEnglishAvail,
+                            availableServers = src.availableServers,
+                            activeServerId = src.currentServer,
+                            hasHardsub = src.hasHardsub,
+                            currentAudioOption = resolvedAudio,
+                            transientNotice = fallbackNotice,
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun switchServer(server: String) {
+        val previousServer = _ui.value.currentServerOption
+        if (server == previousServer) return
+        val r = _ui.value.request ?: return
+        val audio = _ui.value.currentAudioOption
+        val serverArg = server.takeIf { it == "fast" || it == "clean" }
+        val generation = ++audioSwitchGeneration
+        val currentPos = player.currentPosition
+        val currentSpeed = _ui.value.speed
+        val hasCurrentSource = _ui.value.source != null
+        _ui.update { it.copy(currentServerOption = server, buffering = true) }
+        audioJob?.cancel()
+        audioJob = viewModelScope.launch {
+            when (val res = provider.resolve(r.animeId, r.episode, r.title, preferredAudio = audio, preferredServer = serverArg)) {
+                is Outcome.Failure -> {
+                    if (generation != audioSwitchGeneration) return@launch
+                    if (hasCurrentSource) {
+                        _ui.update {
+                            it.copy(
+                                currentServerOption = previousServer,
+                                buffering = false,
+                                transientNotice = "Ese servidor no respondió. Manteniendo reproducción actual.",
+                            )
+                        }
+                    } else {
+                        _ui.update { it.copy(currentServerOption = previousServer, error = res.error.userMessage, buffering = false) }
+                    }
+                }
+                is Outcome.Success -> {
+                    if (generation != audioSwitchGeneration) return@launch
+                    val src = res.value
+                    prefsRepo.setPreferredServer(server)
+                    val p = prefs.value ?: prefsRepo.prefs.filterNotNull().first()
+                    applyTextPreferences(p)
+                    player.setMediaItem(buildMediaItem(r, src), currentPos)
+                    player.setPlaybackSpeed(currentSpeed)
+                    player.prepare()
+                    player.playWhenReady = true
+                    _ui.update {
+                        it.copy(
+                            source = src,
+                            error = null,
+                            buffering = false,
+                            isDubbedAvailable = src.isDubbedAvailable,
+                            isEnglishDubAvailable = src.isEnglishDubAvailable ?: it.isEnglishDubAvailable,
+                            availableServers = src.availableServers,
+                            activeServerId = src.currentServer,
+                            hasHardsub = src.hasHardsub,
+                            currentServerOption = server,
+                            transientNotice = "Cambiado a ${src.mediaTitle}",
+                        )
+                    }
                 }
             }
         }
@@ -434,7 +601,10 @@ class PlayerViewModel @Inject constructor(
     fun previous() { _ui.value.request?.takeIf { _ui.value.hasPrevious }?.let { load(it.copy(episode = it.episode - 1)) } }
     fun retry() { _ui.update { it.copy(error = null, buffering = true) }; player.prepare(); player.play() }
     fun skip(marker: SkipMarker) { skippedMarkers += marker; seekTo(marker.endMs) }
-    fun setFitMode(m: FitMode) = _ui.update { it.copy(fitMode = m) }
+    fun setFitMode(m: FitMode) {
+        _ui.update { it.copy(fitMode = m) }
+        viewModelScope.launch { prefsRepo.setPlayerFitMode(m.name) }
+    }
     fun cycleFitMode() = setFitMode(FitMode.entries[(_ui.value.fitMode.ordinal + 1) % FitMode.entries.size])
 
     fun setSpeed(s: Float) {
@@ -452,6 +622,7 @@ class PlayerViewModel @Inject constructor(
     fun setSubtitleScale(v: Float) = viewModelScope.launch { prefsRepo.setSubtitleScale(v) }
     fun setAmbient(v: Boolean) = viewModelScope.launch { prefsRepo.setAmbientMode(v) }
     fun setAutoNext(v: Boolean) = viewModelScope.launch { prefsRepo.setAutoNext(v) }
+    fun setSkipIntro(v: Boolean) = viewModelScope.launch { prefsRepo.setSkipIntroAutomatically(v) }
     fun setSubtitleBackground(v: Boolean) = viewModelScope.launch { prefsRepo.setSubtitleBackground(v) }
     fun setAmbientIntensity(v: Float) = viewModelScope.launch { prefsRepo.setAmbientIntensity(v) }
 
@@ -473,10 +644,14 @@ class PlayerViewModel @Inject constructor(
         val builder = player.trackSelectionParameters.buildUpon()
         if (option == null) {
             builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            viewModelScope.launch { prefsRepo.setSubtitlesEnabled(false) }
         } else {
             val g = player.currentTracks.groups.getOrNull(option.groupIndex) ?: return
             builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false).setOverrideForType(TrackSelectionOverride(g.mediaTrackGroup, option.trackIndex))
-            g.getTrackFormat(option.trackIndex).language?.let { lang -> viewModelScope.launch { prefsRepo.setSubtitleLanguage(lang) } }
+            viewModelScope.launch {
+                prefsRepo.setSubtitlesEnabled(true)
+                g.getTrackFormat(option.trackIndex).language?.let { lang -> prefsRepo.setSubtitleLanguage(lang) }
+            }
         }
         player.trackSelectionParameters = builder.build()
     }
@@ -493,7 +668,7 @@ class PlayerViewModel @Inject constructor(
                 when (group.type) {
                     C.TRACK_TYPE_VIDEO -> if (f.height > 0) videos += TrackOption("v$gi:$ti", "${f.height}p" + (f.bitrate.takeIf { it > 0 }?.let { " · ${it / 1000} kbps" } ?: ""), selected, gi, ti)
                     C.TRACK_TYPE_AUDIO -> audios += TrackOption("a$gi:$ti", listOfNotNull(f.label, f.language?.uppercase(), f.channelCount.takeIf { it > 0 }?.let { if (it > 2) "$it.1ch" else "${it}ch" }).joinToString(" · ").ifEmpty { "Audio ${audios.size + 1}" }, selected, gi, ti)
-                    C.TRACK_TYPE_TEXT -> texts += TrackOption("t$gi:$ti", f.label ?: f.language ?: "Subtitles ${texts.size + 1}", selected, gi, ti)
+                    C.TRACK_TYPE_TEXT -> texts += TrackOption("t$gi:$ti", f.label ?: f.language ?: "Subtítulos ${texts.size + 1}", selected, gi, ti)
                 }
             }
         }
@@ -510,10 +685,10 @@ class PlayerViewModel @Inject constructor(
     }
 
     private fun describe(e: PlaybackException): String = when (e.errorCode) {
-        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Network problem while streaming. Check your connection and retry."
-        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "The demo stream server refused the request. Try again or pick another episode."
-        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "This device can't decode this stream."
-        else -> "Playback error: ${e.errorCodeName}"
+        PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED, PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT -> "Problema de red al reproducir. Revisa tu conexión e inténtalo de nuevo."
+        PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS -> "El servidor de video rechazó la conexión. Prueba otro servidor o reintenta."
+        PlaybackException.ERROR_CODE_DECODER_INIT_FAILED, PlaybackException.ERROR_CODE_DECODING_FORMAT_UNSUPPORTED -> "Tu dispositivo no puede decodificar este formato de video."
+        else -> "Error de reproducción (${e.errorCodeName})"
     }
 
     fun onBackground() { saveProgress(force = true) }

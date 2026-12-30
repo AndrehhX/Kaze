@@ -12,6 +12,7 @@ import com.kaze.mobile.domain.playback.MediaAvailability
 import com.kaze.mobile.domain.playback.MediaProvider
 import com.kaze.mobile.domain.playback.PlaybackEntitlement
 import com.kaze.mobile.domain.playback.PlaybackSource
+import com.kaze.mobile.domain.playback.ServerOptionInfo
 import com.kaze.mobile.domain.playback.SideloadedSubtitle
 import com.kaze.mobile.domain.playback.SkipKind
 import com.kaze.mobile.domain.playback.SkipMarker
@@ -34,7 +35,7 @@ private data class SessionPayload(
     val seriesId: String,
     val episodeId: String,
     val preferredAudio: String = "sub",
-    val preferredServer: String = "fast",
+    val preferredServer: String? = null,
     /** "av1" pide el MP4 1080p; "h264" se queda en el MP4 720p compatible. */
     val codecPreference: String? = null,
 )
@@ -53,7 +54,8 @@ private fun supportsAv1(): Boolean = runCatching {
 private data class SubtitlePayload(
     val src: String? = null,
     val url: String? = null,
-    val language: String? = "es",
+    val lang: String? = null,
+    val language: String? = null,
     val label: String? = "Español",
 )
 
@@ -90,6 +92,15 @@ private data class EpisodePayload(
 )
 
 @Serializable
+private data class ServerOptionPayload(
+    val id: String = "",
+    val name: String = "",
+    val badge: String = "",
+    val description: String = "",
+    val verified: Boolean? = null,
+)
+
+@Serializable
 private data class GrantPayload(
     val sessionId: String? = null,
     val episode: EpisodePayload? = null,
@@ -97,6 +108,9 @@ private data class GrantPayload(
     val audioLanguage: String? = null,
     val serverName: String? = null,
     val isDubbedAvailable: Boolean? = null,
+    val isEnglishDubAvailable: Boolean? = null,
+    val availableServers: List<ServerOptionPayload> = emptyList(),
+    val currentServer: String? = null,
     val expiresAt: Long? = null,
 )
 
@@ -136,7 +150,19 @@ class OruneiMediaProvider @Inject constructor(
         episode: Int,
         animeTitle: String,
         preferredAudio: String,
+    ): Outcome<PlaybackSource> = resolve(animeId, episode, animeTitle, preferredAudio, preferredServer = null)
+
+    override suspend fun resolve(
+        animeId: Int,
+        episode: Int,
+        animeTitle: String,
+        preferredAudio: String,
+        preferredServer: String?,
     ): Outcome<PlaybackSource> = withContext(Dispatchers.IO) {
+        val serverParam = when (preferredServer?.lowercase()) {
+            "fast", "clean" -> preferredServer.lowercase()
+            else -> null
+        }
         // Las descargas se reproducen desde PlayerViewModel (DownloadRepository.offlineItem).
         // 2. Request live streaming session from Orunei
         try {
@@ -144,7 +170,7 @@ class OruneiMediaProvider @Inject constructor(
                 seriesId = animeId.toString(),
                 episodeId = episode.toString(),
                 preferredAudio = preferredAudio,
-                preferredServer = "clean",
+                preferredServer = serverParam,
                 codecPreference = if (av1CapabilityCheck()) "av1" else "h264",
             )
             val body = json.encodeToString(SessionPayload.serializer(), payload)
@@ -189,7 +215,7 @@ class OruneiMediaProvider @Inject constructor(
                     }
                     SideloadedSubtitle(
                         url = subUrl,
-                        language = s.language ?: "es",
+                        language = (s.lang ?: s.language)?.takeIf { it.isNotBlank() } ?: "es",
                         label = s.label ?: "Español",
                         mimeType = subMime,
                     )
@@ -205,8 +231,24 @@ class OruneiMediaProvider @Inject constructor(
                     )
                 }
 
-                val serverLabel = grant.serverName?.takeIf { it.isNotBlank() }
-                    ?: if (asset.kind.equals("mp4", ignoreCase = true)) "MP4 Directo" else "Streaming HLS"
+                val servers = grant.availableServers
+                    .filter { it.id.isNotBlank() && it.name.isNotBlank() }
+                    .map { ServerOptionInfo(it.id, it.name, it.badge, it.description, it.verified) }
+                val resolvedServer = grant.currentServer?.takeIf { it == "fast" || it == "clean" }
+                    ?: if (asset.kind.equals("mp4", ignoreCase = true)) "clean" else "fast"
+                val hasHardsub = grant.serverName?.contains("hardsub", ignoreCase = true) == true
+                val activeOption = servers.firstOrNull { it.id == resolvedServer }
+                val serverLabel = activeOption?.let {
+                    buildString {
+                        append(it.name)
+                        if (it.verified == false) append("†")
+                        if (it.badge.isNotBlank()) {
+                            append(" · ")
+                            append(it.badge)
+                        }
+                    }
+                } ?: grant.serverName?.takeIf { it.isNotBlank() }
+                    ?: if (asset.kind.equals("mp4", ignoreCase = true)) "MP4 Directo" else "HLS"
                 val expires = grant.expiresAt ?: (System.currentTimeMillis() + 6 * 3600_000)
 
                 Outcome.Success(
@@ -222,6 +264,10 @@ class OruneiMediaProvider @Inject constructor(
                         demoNotice = null,
                         audioLanguage = grant.audioLanguage,
                         isDubbedAvailable = grant.isDubbedAvailable ?: false,
+                        isEnglishDubAvailable = grant.isEnglishDubAvailable,
+                        availableServers = servers,
+                        currentServer = resolvedServer,
+                        hasHardsub = hasHardsub,
                     )
                 )
             }

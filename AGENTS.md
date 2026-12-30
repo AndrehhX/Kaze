@@ -29,10 +29,10 @@ Plataforma de anime y manga en español: catálogo (AniList), reproductor HLS, b
 | Pieza | Dónde | Tecnología |
 | --- | --- | --- |
 | Web | `src/` | Next.js 16.4 (App Router, Cache Components, `"use cache"`), React 19, TypeScript, Tailwind v4, Zustand, TanStack Query |
-| App Android | `mobile/` | Kotlin, Jetpack Compose, Hilt, Room, Media3 |
+| App Android | `mobile/` | Kotlin 2.1, Jetpack Compose, Hilt, Room, DataStore, Media3 (`OruneiMediaProvider`, descargas offline, actualización integrada) |
 | Base de datos | Supabase | Postgres + RLS + Realtime. **El esquema real NO coincide al 100 % con `supabase/migrations/`** (ver abajo) |
-| Video | `deploy/resolver/`, `deploy/cloudflare-worker/` | Resolver Node en la VPS + Worker de Cloudflare `orunei-stream` |
-| Despliegue | `deploy/`, `.github/workflows/` | GitHub Actions compila web/APK → VPS (systemd `orunei-web` + Caddy) detrás de Cloudflare; scripts locales de respaldo. Ver `docs/COMPILACION_EN_LA_NUBE.md` |
+| Video | `src/lib/media/`, `deploy/resolver/`, `deploy/cloudflare-worker/` | Resolver Node + Redis (`kaze-resolver` en la VM privada) + Worker de Cloudflare `orunei-stream` (`VPS_SEGMENT_WEIGHT=0`) + MP4 directo CDN |
+| Despliegue | `deploy/azure-unified/`, `deploy/`, `.github/workflows/` | GitHub Actions compila web/resolver/APK → VM privada de Azure (`kaze-unified-vm`, systemd + Caddy + Cloudflare Tunnel); scripts locales de respaldo. Ver `docs/COMPILACION_EN_LA_NUBE.md` |
 
 ## Mapa rápido del código web
 
@@ -42,7 +42,7 @@ Plataforma de anime y manga en español: catálogo (AniList), reproductor HLS, b
 | API propias | `src/app/api/` (`anilist/*` proxies con caché, `playback/session`, `stream/*`, `manga/*`, `cron/*`, `integrations/anilist/*`, `account/*`) |
 | Catálogo AniList | `src/lib/anilist/` (`client.ts` reintentos 429, `service.ts` funciones `"use cache"`, `queries.ts`, `browse-params.ts`) |
 | Reproductor | `src/components/player/` (`player.tsx`, `watch-client.tsx`), layout estable en `src/app/(site)/watch/[animeId]/layout.tsx` (`data-player-host` para la pantalla completa) |
-| Fuentes de video | `src/lib/media/` (`provider.ts` llama al resolver de la VPS, `stream-policy.ts`, `aniskip.ts` marcas de opening/ending) |
+| Fuentes de video | `src/lib/media/` (`provider.ts`, `providers/stream-resolver.ts`, `server-options.ts`, `direct-playback.ts`, `stream-policy.ts`, `aniskip.ts`) |
 | Estado del cliente | `src/stores/` (`progress.ts`, `library.ts`, `manga.ts`, `settings.ts`, `local.ts`, `auth.ts`) |
 | Sincronización con Supabase | `src/lib/data/remote.ts`, `src/lib/data/manga-remote.ts`, `src/lib/social.ts` |
 | Portada personalizada | `src/components/home/personal.tsx` (Continuar viendo, Recomendado para ti, Porque te gustó…) |
@@ -68,9 +68,10 @@ Comprobado el 24/11/2026 con el OpenAPI de PostgREST. **Antes de usar una tabla,
 npm run dev          # local en http://localhost:3000
 npm run typecheck
 npm run lint
-npm test             # Vitest (pruebas unitarias)
-gh workflow run build-web.yml -f deploy=true        # desplegar web (con permiso)
-gh workflow run build-apk.yml -f notes="…"          # publicar APK (con permiso)
+npm test             # Vitest (unitarias y DB con PGlite)
+gh workflow run build-web.yml -f deploy=true                                      # desplegar web (con permiso)
+gh workflow run build-apk.yml -f verify=true -f deploy=false -f notes="…"          # compilar + probar en emulador Android 15
+gh workflow run build-apk.yml -f reuse_run=<id> -f deploy=true -f notes="…"        # publicar APK verificada (con permiso)
 # Respaldo si Actions no está disponible (compilan en el PC):
 powershell -ExecutionPolicy Bypass -File deploy\deploy-vps.ps1
 powershell -ExecutionPolicy Bypass -File deploy\publish-apk.ps1 -Build -Notes "…"
@@ -83,11 +84,11 @@ powershell -ExecutionPolicy Bypass -File deploy\publish-apk.ps1 -Build -Notes "�
 - **Memoria de la VPS**: `partialPrefetching` está desactivado y `cacheMaxMemorySize: 0` a propósito (había fugas que tumbaban el proceso). No los reactives.
 - **Redirecciones**: usa `publicOrigin(req)`, nunca `req.nextUrl.origin` (en la VPS da `localhost:3000`).
 - **Git Bash + ssh**: antepón `MSYS_NO_PATHCONV=1` a `ssh vps '/opt/…'` o convierte las rutas.
-- **App Android**: nunca cambies la llave de firma; sube `versionCode` en cada publicación; compila con memoria limitada y sin el emulador abierto (el PC tiene 7 GB) — salvo la publicación, que compila en GitHub Actions con la misma llave. Detalles en `mobile/README.md` y `docs/COMPILACION_EN_LA_NUBE.md`.
+- **App Android**: nunca cambies la llave de firma; sube `versionCode` en cada publicación; compila con memoria limitada y sin el emulador abierto (el PC tiene 7 GB) — salvo la publicación, que compila en GitHub Actions con la misma llave y verifica en emulador Android 15 (`-gpu swangle_indirect`). El reproductor (`OruneiMediaProvider` + `PlayerScreen`) consume `availableServers`, `currentServer`, `isDubbedAvailable`, `isEnglishDubAvailable` y el campo `lang` de subtítulos desde `/api/playback/session`. Detalles en `mobile/README.md` y `docs/COMPILACION_EN_LA_NUBE.md`.
 - **Textos**: toda la interfaz está en español. No añadas textos en inglés; los géneros se muestran con `genreLabel()` (`src/lib/anilist/browse-params.ts`). Si cambias un texto, revisa `tests/unit/components.test.tsx` y `tests/e2e/`, que buscan botones por su nombre.
-- **Avisos push**: suscripciones en el Redis de la VPS (`src/lib/push/`), claves VAPID en `shared/.env`. `public/sw.js` se registra como `/sw.js?v=4`: si cambias el service worker, sube ese número y el `CACHE_NAME` (Cloudflare cachea `sw.js` 4 h; el registro usa `updateViaCache: "none"` para saltársela).
-- **PanBot (Discord)**: código en `deploy/panbot/`. Desde el 7/12/2026 corre en una VM de Azure (`deploy/panbot/azure/`, systemd `panbot`, `/opt/panbot`); en la VPS queda parado en PM2 como rollback. Secretos en el `.env` de la máquina donde corre, nunca en el código. Ver `deploy/panbot/README.md`.
-- **Vigilancia y copias**: `deploy/ops/` (copia diaria de Supabase y vigilante en la VPS) y `deploy/monitor-worker/` (monitor externo en Cloudflare). Detalle en `docs/DEPLOY_VPS.md` §4.
+- **Avisos push**: suscripciones en el Redis de la VM (`src/lib/push/`), claves VAPID en el `.env` del servidor. `public/sw.js` se registra como `/sw.js?v=5` (con `CACHE_NAME = 'kaze-pwa-v4'`): si cambias el service worker, sube ambos y recuerda que Cloudflare cachea `sw.js` 4 h (`updateViaCache: "none"` ayuda a saltársela).
+- **PanBot (Discord)**: código en `deploy/panbot/`. Corre en su VM de Azure (`deploy/panbot/azure/`, systemd `panbot`, `/opt/panbot`); existe unidad preparada en `deploy/azure-unified/` deshabilitada para no duplicar instancias. Secretos en el `.env` de la máquina donde corre, nunca en el código. Ver `deploy/panbot/README.md`.
+- **Vigilancia y copias**: `deploy/ops/` (copia diaria de Supabase y vigilante) y `deploy/monitor-worker/` (monitor externo en Cloudflare). Detalle en `deploy/azure-unified/README.md`, `docs/DEPLOY_VPS.md` §4 y `docs/VIGILANTES_Y_OPERACIONES.md`.
 - **Manga**: muchas obras con licencia no tienen capítulos en MangaDex. No es un bug; la ficha muestra los enlaces oficiales.
 
 ## Antes de dar algo por terminado
@@ -96,7 +97,7 @@ powershell -ExecutionPolicy Bypass -File deploy\publish-apk.ps1 -Build -Notes "�
 2. Si tocas la UI, pruébala en `npm run dev` (móvil y escritorio).
 3. Explica al dueño qué cambió, qué no pudiste comprobar y pide permiso para desplegar.
 
-Más documentación: `README.md`, `docs/ARCHITECTURE.md`, `docs/DEPLOY_VPS.md`, `docs/GUIA_MUDANZA_VPS.md`, `docs/MANGA.md`, `mobile/README.md`.
+Más documentación: `README.md`, `docs/ARCHITECTURE.md`, `docs/COMPILACION_EN_LA_NUBE.md`, `deploy/azure-unified/README.md`, `docs/DEPLOY_VPS.md`, `docs/MANGA.md`, `mobile/README.md`.
 
 ## Reportes de usuarios
 

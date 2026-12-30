@@ -5,7 +5,10 @@ import android.view.TextureView
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.EnterTransition
 import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -13,7 +16,9 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -60,6 +65,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.SubtitlesOff
 import androidx.compose.material.icons.filled.Theaters
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -119,6 +126,8 @@ import com.kaze.mobile.core.designsystem.components.KazeIconButton
 import com.kaze.mobile.core.designsystem.components.KazeSpinner
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
 import com.kaze.mobile.core.designsystem.motion.pressScale
 import com.kaze.mobile.core.designsystem.theme.Kaze
@@ -140,6 +149,11 @@ data class PlayerChrome(
     val adjustVolume: (Float) -> Float,
 )
 
+private enum class SettingsPage(val title: String) {
+    MAIN("Preferencias de reproducción"), SERVER("Servidor"), AUDIO("Audio"), SUBS("Subtítulos"), QUALITY("Calidad"),
+    SPEED("Velocidad de reproducción"), FIT("Ajuste de pantalla"), SUB_STYLE("Estilo de subtítulos"), AMBIENT("Modo cine"),
+}
+
 @Composable
 fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
     val ui by vm.ui.collectAsStateWithLifecycle()
@@ -147,6 +161,7 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
     val reduced = Kaze.reducedMotion
     var controlsVisible by rememberSaveable { mutableStateOf(true) }
     var showSettings by rememberSaveable { mutableStateOf(false) }
+    var settingsPage by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
     var showStats by rememberSaveable { mutableStateOf(false) }
     var theater by rememberSaveable { mutableStateOf(false) }
     var textureView by remember { mutableStateOf<TextureView?>(null) }
@@ -161,6 +176,7 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
     }
     LaunchedEffect(hud) { if (hud != null) { delay(900); hud = null } }
     LaunchedEffect(doubleTapFlash) { if (doubleTapFlash != null) { delay(500); doubleTapFlash = null } }
+    LaunchedEffect(ui.transientNotice) { if (ui.transientNotice != null) { delay(2_800); vm.clearTransientNotice() } }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
 
     val gestures = rememberGestureCallbacks(
@@ -215,21 +231,88 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
                 if (!showControls && ui.buffering && ui.error == null) {
                     KazeSpinner(Modifier.align(Alignment.Center).size(36.dp), color = Color.White)
                 }
-                doubleTapFlash?.let { side ->
-                    Box(Modifier.align(if (side == TapSide.LEFT) Alignment.CenterStart else Alignment.CenterEnd).padding(32.dp).size(76.dp).clip(CircleShape).background(Kaze.colors.primary.copy(alpha = 0.3f)), contentAlignment = Alignment.Center) {
-                        Text(if (side == TapSide.LEFT) "−10 s" else "+10 s", color = Color.White, style = Kaze.type.titleSmall)
+                AnimatedVisibility(
+                    visible = doubleTapFlash == TapSide.LEFT,
+                    modifier = Modifier.align(Alignment.CenterStart).padding(28.dp),
+                    enter = if (reduced) EnterTransition.None else fadeIn(tween(120)) + scaleIn(initialScale = 0.85f),
+                    exit = if (reduced) ExitTransition.None else fadeOut(tween(180)) + scaleOut(targetScale = 0.92f),
+                ) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF0C0E14).copy(alpha = 0.82f))
+                            .border(1.dp, Kaze.colors.primary.copy(alpha = 0.45f), RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(Icons.Filled.Replay10, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                        Text("−10 s", color = Color.White, style = Kaze.type.titleSmall)
                     }
                 }
-                (seekPreview?.let { "${formatTime(it)} / ${formatTime(ui.durationMs)}" } ?: hud ?: if (ui.speedBoost) "Velocidad 2× · suelta para volver" else null)?.let { msg ->
-                    Text(msg, color = Color.White, style = Kaze.type.titleSmall, modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp).clip(RoundedCornerShape(50)).background(Color.Black.copy(alpha = 0.6f)).padding(horizontal = 14.dp, vertical = 6.dp).semantics { liveRegion = LiveRegionMode.Polite })
+                AnimatedVisibility(
+                    visible = doubleTapFlash == TapSide.RIGHT,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(28.dp),
+                    enter = if (reduced) EnterTransition.None else fadeIn(tween(120)) + scaleIn(initialScale = 0.85f),
+                    exit = if (reduced) ExitTransition.None else fadeOut(tween(180)) + scaleOut(targetScale = 0.92f),
+                ) {
+                    Row(
+                        Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF0C0E14).copy(alpha = 0.82f))
+                            .border(1.dp, Kaze.colors.primary.copy(alpha = 0.45f), RoundedCornerShape(50))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text("+10 s", color = Color.White, style = Kaze.type.titleSmall)
+                        Icon(Icons.Filled.Forward10, null, tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
                 }
+                val topNotice = seekPreview?.let { "${formatTime(it)} / ${formatTime(ui.durationMs)}" }
+                    ?: hud
+                    ?: ui.transientNotice
+                    ?: if (ui.speedBoost) "Velocidad 2× · suelta para volver" else null
+                AnimatedVisibility(
+                    visible = topNotice != null,
+                    modifier = Modifier.align(Alignment.TopCenter).padding(top = 52.dp),
+                    enter = if (reduced) EnterTransition.None else fadeIn(tween(140)) + scaleIn(initialScale = 0.94f),
+                    exit = if (reduced) ExitTransition.None else fadeOut(tween(180)),
+                ) {
+                    Text(
+                        topNotice.orEmpty(),
+                        color = Color.White,
+                        style = Kaze.type.titleSmall,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0xFF0C0E14).copy(alpha = 0.82f))
+                            .border(1.dp, Color.White.copy(alpha = 0.18f), RoundedCornerShape(50))
+                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                            .semantics { liveRegion = LiveRegionMode.Polite },
+                    )
+                }
+                val subsActive = !ui.subtitlesOff && (
+                    ui.textTracks.any { it.selected } ||
+                    (ui.textTracks.isEmpty() && (prefs?.subtitlesEnabled ?: true))
+                )
                 AnimatedVisibility(
                     showControls,
                     Modifier.fillMaxSize(),
                     enter = if (reduced) EnterTransition.None else fadeIn(tween(KazeMotion.Micro)),
                     exit = if (reduced) ExitTransition.None else fadeOut(tween(KazeMotion.Controls)),
                 ) {
-                    Controls(ui, vm, chrome, immersive, onSettings = { showSettings = true }, theater = theater, onTheater = { theater = !theater })
+                    Controls(
+                        ui = ui,
+                        vm = vm,
+                        chrome = chrome,
+                        immersive = immersive,
+                        subsActive = subsActive,
+                        onToggleSubtitles = { vm.quickToggleSubtitles() },
+                        onOpenSubtitles = { settingsPage = SettingsPage.SUBS; showSettings = true },
+                        onSettings = { settingsPage = SettingsPage.MAIN; showSettings = true },
+                        theater = theater,
+                        onTheater = { theater = !theater },
+                    )
                 }
                 if (ui.nextCountdown == null) ui.activeSkip?.let { marker ->
                     SkipButton(
@@ -272,22 +355,26 @@ fun PlayerScreen(vm: PlayerViewModel, chrome: PlayerChrome) {
         }
     }
 
-    if (showSettings) PlayerSettingsSheet(ui, vm, showStats, { showStats = it }, onDismiss = { showSettings = false })
+    if (showSettings) PlayerSettingsSheet(ui, vm, settingsPage, showStats, { showStats = it }, onDismiss = { showSettings = false })
 }
 
 @Composable
 private fun ThemedControl(icon: ImageVector, label: String, onClick: () -> Unit, main: Boolean, size: Dp, buffering: Boolean = false) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
     val interaction = remember { MutableInteractionSource() }
     val background = if (main) lerp(c.primary, Color.White, 0.81f) else Color(0xFF11151C).copy(alpha = 0.74f)
     val foreground = if (main) Color(0xFF12111B) else Color.White
     Box(
         Modifier.size(size)
-            .pressScale(interaction, 0.96f)
+            .pressScale(interaction, 0.94f)
             .clip(CircleShape)
             .background(background)
             .then(if (main) Modifier else Modifier.border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape))
-            .clickable(interaction, ripple(color = foreground), role = Role.Button, onClickLabel = label, onClick = onClick)
+            .clickable(interaction, ripple(color = foreground), role = Role.Button, onClickLabel = label) {
+                haptics.play(if (main) KazeHapticCue.PLAY else KazeHapticCue.SKIP)
+                onClick()
+            }
             .semantics { if (buffering) stateDescription = "Cargando video" },
         contentAlignment = Alignment.Center,
     ) {
@@ -309,7 +396,64 @@ private fun PlayerIcon(icon: ImageVector, label: String, onClick: () -> Unit, ic
 }
 
 @Composable
-private fun Controls(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, immersive: Boolean, onSettings: () -> Unit, theater: Boolean, onTheater: () -> Unit) {
+private fun PlayerSubtitlesButton(
+    active: Boolean,
+    onToggle: () -> Unit,
+    onLongPress: () -> Unit,
+    touch: Dp = 48.dp,
+) {
+    val haptics = LocalKazeHaptics.current
+    val primary = Kaze.colors.primary
+    Box(
+        Modifier.size(touch).clip(CircleShape)
+            .combinedClickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = ripple(bounded = false, radius = touch / 2, color = primary),
+                role = Role.Button,
+                onClickLabel = if (active) "Desactivar subtítulos" else "Activar subtítulos",
+                onLongClickLabel = "Elegir subtítulos",
+                onClick = {
+                    haptics.play(if (active) KazeHapticCue.TOGGLE_OFF else KazeHapticCue.TOGGLE_ON)
+                    onToggle()
+                },
+                onLongClick = {
+                    haptics.play(KazeHapticCue.SHEET_OPEN)
+                    onLongPress()
+                },
+            ),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            if (active) Icons.Filled.Subtitles else Icons.Filled.SubtitlesOff,
+            contentDescription = if (active) "Subtítulos activados (mantén para elegir)" else "Subtítulos desactivados (mantén para elegir)",
+            tint = if (active) Color.White else Color.White.copy(alpha = 0.5f),
+            modifier = Modifier.size(23.dp),
+        )
+        if (active) {
+            Box(
+                Modifier.align(Alignment.BottomCenter)
+                    .padding(bottom = 9.dp)
+                    .size(width = 14.dp, height = 2.dp)
+                    .clip(RoundedCornerShape(50))
+                    .background(primary)
+            )
+        }
+    }
+}
+
+@Composable
+private fun Controls(
+    ui: PlayerUi,
+    vm: PlayerViewModel,
+    chrome: PlayerChrome,
+    immersive: Boolean,
+    subsActive: Boolean,
+    onToggleSubtitles: () -> Unit,
+    onOpenSubtitles: () -> Unit,
+    onSettings: () -> Unit,
+    theater: Boolean,
+    onTheater: () -> Unit,
+) {
     var scrub by remember { mutableStateOf<Float?>(null) }
     val dur = ui.durationMs.coerceAtLeast(1)
     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
@@ -332,6 +476,7 @@ private fun Controls(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, im
             } else Spacer(Modifier.weight(1f))
             if (ui.hasNext) PlayerIcon(Icons.Filled.SkipNext, "Siguiente episodio", vm::next)
             if (chrome.isWide) PlayerIcon(Icons.Filled.Theaters, if (theater) "Salir de modo cine" else "Modo cine", onTheater)
+            PlayerSubtitlesButton(subsActive, onToggle = onToggleSubtitles, onLongPress = onOpenSubtitles)
             PlayerIcon(Icons.Filled.PictureInPictureAlt, "Ventana flotante", chrome.onEnterPip, iconSize = 22.dp)
             PlayerIcon(Icons.Filled.Settings, "Preferencias de reproducción", onSettings)
             PlayerIcon(if (chrome.isFullscreen) Icons.Filled.FullscreenExit else Icons.Filled.Fullscreen, if (chrome.isFullscreen) "Salir de pantalla completa" else "Pantalla completa", chrome.onToggleFullscreen, iconSize = 26.dp)
@@ -363,6 +508,8 @@ private fun Controls(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, im
 @Composable
 private fun SeekBar(ui: PlayerUi, scrub: Float?, onScrub: (Float?) -> Unit, onSeek: (Long) -> Unit) {
     val primary = Kaze.colors.primary
+    val haptics = LocalKazeHaptics.current
+    var lastBucket by remember { mutableStateOf(-1L) }
     var widthPx by remember { mutableFloatStateOf(1f) }
     val dur = ui.durationMs.coerceAtLeast(1)
     val value = (scrub ?: (ui.positionMs.toFloat() / dur)).coerceIn(0f, 1f)
@@ -371,13 +518,29 @@ private fun SeekBar(ui: PlayerUi, scrub: Float?, onScrub: (Float?) -> Unit, onSe
     Box(
         Modifier.fillMaxWidth().height(36.dp)
             .onSizeChanged { widthPx = it.width.toFloat().coerceAtLeast(1f) }
-            .pointerInput(dur) { detectTapGestures { o -> onSeek(((o.x / widthPx).coerceIn(0f, 1f) * dur).toLong()) } }
+            .pointerInput(dur) { detectTapGestures { o -> haptics.play(KazeHapticCue.TAP); onSeek(((o.x / widthPx).coerceIn(0f, 1f) * dur).toLong()) } }
             .pointerInput(dur) {
                 detectHorizontalDragGestures(
-                    onDragStart = { o -> onScrub((o.x / widthPx).coerceIn(0f, 1f)) },
-                    onDragEnd = { scrub?.let { onSeek((it * dur).toLong()) }; onScrub(null) },
-                    onDragCancel = { onScrub(null) },
-                    onHorizontalDrag = { change, _ -> onScrub((change.position.x / widthPx).coerceIn(0f, 1f)) },
+                    onDragStart = { o ->
+                        haptics.play(KazeHapticCue.TICK)
+                        onScrub((o.x / widthPx).coerceIn(0f, 1f))
+                    },
+                    onDragEnd = {
+                        haptics.play(KazeHapticCue.TAP)
+                        scrub?.let { onSeek((it * dur).toLong()) }
+                        onScrub(null)
+                        lastBucket = -1L
+                    },
+                    onDragCancel = { onScrub(null); lastBucket = -1L },
+                    onHorizontalDrag = { change, _ ->
+                        val next = (change.position.x / widthPx).coerceIn(0f, 1f)
+                        val bucket = ((next * dur) / 10_000L).toLong()
+                        if (bucket != lastBucket) {
+                            lastBucket = bucket
+                            haptics.play(KazeHapticCue.TICK)
+                        }
+                        onScrub(next)
+                    },
                 )
             }
             .semantics {
@@ -401,17 +564,30 @@ private fun SeekBar(ui: PlayerUi, scrub: Float?, onScrub: (Float?) -> Unit, onSe
 
 @Composable
 private fun SkipButton(text: String, onClick: () -> Unit, modifier: Modifier) {
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
     Text(
         text, color = Color.White, style = Kaze.type.label,
-        modifier = modifier.clip(RoundedCornerShape(6.dp)).background(Color.Black.copy(alpha = 0.55f))
-            .border(1.dp, Kaze.colors.primary, RoundedCornerShape(6.dp))
-            .clickable(role = Role.Button, onClick = onClick).padding(horizontal = 14.dp, vertical = 8.dp),
+        modifier = modifier
+            .pressScale(interaction, 0.94f)
+            .kazeGlass(RoundedCornerShape(50), Kaze.colors.primary)
+            .border(1.dp, Kaze.colors.primary.copy(alpha = 0.80f), RoundedCornerShape(50))
+            .clickable(interaction, null, role = Role.Button) {
+                haptics.play(KazeHapticCue.SKIP)
+                onClick()
+            }
+            .padding(horizontal = 16.dp, vertical = 9.dp),
     )
 }
 
 @Composable
 private fun NextEpisodeCard(seconds: Int, episode: Int, coverUrl: String?, onPlay: () -> Unit, onCancel: () -> Unit, modifier: Modifier) {
     val c = Kaze.colors
+    val barFraction by animateFloatAsState(
+        targetValue = seconds.coerceIn(0, 8) / 8f,
+        animationSpec = tween(900),
+        label = "next-ep-bar",
+    )
     Column(
         modifier.width(220.dp).kazeGlass(RoundedCornerShape(16.dp)).padding(10.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -426,7 +602,7 @@ private fun NextEpisodeCard(seconds: Int, episode: Int, coverUrl: String?, onPla
             }
         }
         Box(Modifier.fillMaxWidth().height(4.dp).clip(RoundedCornerShape(50)).background(c.outline)) {
-            Box(Modifier.fillMaxWidth((seconds.coerceIn(0, 8)) / 8f).fillMaxHeight().background(Kaze.colors.primary))
+            Box(Modifier.fillMaxWidth(barFraction).fillMaxHeight().background(Kaze.colors.primary))
         }
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             KazeButton("Ver ahora", onPlay, modifier = Modifier.weight(1f), minHeight = 40.dp)
@@ -504,11 +680,48 @@ private fun InfoPanel(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, m
                 }
             }
         }
-        // Audio: una pastilla con las opciones disponibles (Japonés / Latino / Inglés), sin banderas gigantes.
-        if (ui.isDubbedAvailable || ui.source?.isDubbedAvailable == true) {
-            Segmented(
-                listOf("sub" to "Japonés", "latino" to "Español latino", "ingles" to "Inglés"), ui.currentAudioOption, vm::switchAudio,
-            )
+        // Audio y servidor alineados con la web (sólo botones disponibles).
+        val dubbed = ui.isDubbedAvailable || ui.source?.isDubbedAvailable == true
+        val showSpanish = dubbed || ui.currentAudioOption == "latino"
+        val showEnglish = ui.isEnglishDubAvailable != false || ui.currentAudioOption == "ingles"
+        val audioOptions = buildList {
+            add("sub" to "Japonés")
+            if (showSpanish) add("latino" to "Español")
+            if (showEnglish) add("ingles" to "Inglés")
+        }
+        if (ui.source != null && audioOptions.size > 1) {
+            Segmented(audioOptions, ui.currentAudioOption, vm::switchAudio)
+        }
+        if (ui.availableServers.isNotEmpty() || ui.hasHardsub) {
+            Row(
+                Modifier.horizontalScroll(rememberScrollState()),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (ui.availableServers.isNotEmpty()) {
+                    val activeServer = ui.activeServerId ?: ui.currentServerOption
+                    Segmented(
+                        ui.availableServers.map { opt ->
+                            val suffix = if (opt.verified == false) "†" else ""
+                            opt.id to "${opt.name}$suffix · ${opt.badge}"
+                        },
+                        activeServer,
+                        vm::switchServer,
+                    )
+                }
+                if (ui.hasHardsub) {
+                    Text(
+                        "Subs integrados",
+                        style = Kaze.type.label,
+                        color = Color(0xFFFFD180),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .background(Color(0x33FFAB40))
+                            .border(1.dp, Color(0x55FFAB40), RoundedCornerShape(50))
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                }
+            }
         }
         ui.resumedFromMs?.let { Text("Retomado desde ${formatTime(it)}", style = Kaze.type.bodySmall, color = c.textMuted) }
         ui.source?.demoNotice?.let { notice ->
@@ -525,11 +738,20 @@ private fun InfoPanel(ui: PlayerUi, vm: PlayerViewModel, chrome: PlayerChrome, m
             }
         }
         if (r != null && ui.hasNext) {
+            val haptics = LocalKazeHaptics.current
+            val nextInteraction = remember { MutableInteractionSource() }
             Spacer(Modifier.height(8.dp))
             Text("Próximo episodio", style = Kaze.type.title, color = c.text)
             Row(
-                Modifier.fillMaxWidth().clip(Kaze.style.cardShape).background(c.surface)
-                    .clickable(role = Role.Button, onClickLabel = "Ver el episodio ${r.episode + 1}", onClick = vm::next).padding(8.dp),
+                Modifier.fillMaxWidth()
+                    .pressScale(nextInteraction, 0.98f)
+                    .clip(Kaze.style.cardShape)
+                    .background(c.surface)
+                    .border(1.dp, c.outline, Kaze.style.cardShape)
+                    .clickable(nextInteraction, null, role = Role.Button, onClickLabel = "Ver el episodio ${r.episode + 1}") {
+                        haptics.play(KazeHapticCue.PLAY)
+                        vm.next()
+                    }.padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(Modifier.fillMaxWidth(0.43f).aspectRatio(16f / 9f).clip(RoundedCornerShape(10.dp)).background(c.surfaceHigh)) {
@@ -572,18 +794,28 @@ private fun Segmented(options: List<Pair<String, String>>, selected: String, onS
     }
 }
 
-private enum class SettingsPage(val title: String) {
-    MAIN("Preferencias de reproducción"), AUDIO("Audio"), SUBS("Subtítulos"), QUALITY("Calidad"),
-    SPEED("Velocidad de reproducción"), FIT("Ajuste de pantalla"), SUB_STYLE("Estilo de subtítulos"), AMBIENT("Modo cine"),
-}
-
 /** Ajustes como lista (igual que Crunchyroll): cada fila muestra su valor y abre su propia página. */
 @Composable
-private fun PlayerSettingsSheet(ui: PlayerUi, vm: PlayerViewModel, showStats: Boolean, onStats: (Boolean) -> Unit, onDismiss: () -> Unit) {
+private fun PlayerSettingsSheet(
+    ui: PlayerUi,
+    vm: PlayerViewModel,
+    initialPage: SettingsPage,
+    showStats: Boolean,
+    onStats: (Boolean) -> Unit,
+    onDismiss: () -> Unit,
+) {
     val c = Kaze.colors
     val prefs by vm.prefs.collectAsStateWithLifecycle()
-    var page by rememberSaveable { mutableStateOf(SettingsPage.MAIN) }
+    var page by rememberSaveable(initialPage) { mutableStateOf(initialPage) }
     val dubbed = ui.isDubbedAvailable || ui.source?.isDubbedAvailable == true
+    val activeServer = ui.availableServers.firstOrNull { it.id == (ui.activeServerId ?: ui.currentServerOption) }
+    val serverLabel = when {
+        activeServer != null && ui.currentServerOption == "auto" -> "Auto · ${activeServer.name} ${activeServer.badge}"
+        activeServer != null -> "${activeServer.name} · ${activeServer.badge}"
+        ui.currentServerOption == "fast" -> "HLS"
+        ui.currentServerOption == "clean" -> "MP4 Directo"
+        else -> "Automático"
+    }
     val audioLabel = when (ui.currentAudioOption) {
         "latino" -> "Español latino"
         "ingles" -> "Inglés"
@@ -607,6 +839,8 @@ private fun PlayerSettingsSheet(ui: PlayerUi, vm: PlayerViewModel, showStats: Bo
             when (page) {
                 SettingsPage.MAIN -> {
                     SwitchRow("Reproducción automática", prefs?.autoNext ?: true, vm::setAutoNext)
+                    SwitchRow("Saltar intro automáticamente", prefs?.skipIntroAutomatically == true, vm::setSkipIntro)
+                    NavRow("Servidor", serverLabel) { page = SettingsPage.SERVER }
                     NavRow("Audio", audioLabel) { page = SettingsPage.AUDIO }
                     NavRow("Subtítulos", subsLabel) { page = SettingsPage.SUBS }
                     NavRow("Calidad", qualityLabel) { page = SettingsPage.QUALITY }
@@ -616,10 +850,30 @@ private fun PlayerSettingsSheet(ui: PlayerUi, vm: PlayerViewModel, showStats: Bo
                     NavRow("Modo cine", if (prefs?.ambientMode == true) "Activado" else "Desactivado") { page = SettingsPage.AMBIENT }
                     SwitchRow("Estadísticas técnicas", showStats, onStats)
                 }
+                SettingsPage.SERVER -> {
+                    RadioRow("Automático (recomendado)", ui.currentServerOption == "auto") { vm.switchServer("auto"); page = SettingsPage.MAIN }
+                    if (ui.availableServers.isNotEmpty()) {
+                        ui.availableServers.forEach { opt ->
+                            val title = listOfNotNull(
+                                opt.name + if (opt.verified == false) "†" else "",
+                                opt.badge.takeIf { it.isNotBlank() },
+                                opt.description.takeIf { it.isNotBlank() },
+                            ).joinToString(" · ")
+                            RadioRow(title, ui.currentServerOption == opt.id) { vm.switchServer(opt.id); page = SettingsPage.MAIN }
+                        }
+                    } else {
+                        RadioRow("HLS (streaming por segmentos)", ui.currentServerOption == "fast") { vm.switchServer("fast"); page = SettingsPage.MAIN }
+                        RadioRow("MP4 Directo (desde el CDN)", ui.currentServerOption == "clean") { vm.switchServer("clean"); page = SettingsPage.MAIN }
+                    }
+                    if (ui.hasHardsub) SubHeader("Este video incluye subtítulos integrados.")
+                    if (ui.source?.mediaTitle?.isNotBlank() == true) SubHeader("Fuente actual: ${ui.source.mediaTitle}")
+                }
                 SettingsPage.AUDIO -> {
+                    val showSpanish = dubbed || ui.currentAudioOption == "latino"
+                    val showEnglish = ui.isEnglishDubAvailable != false || ui.currentAudioOption == "ingles"
                     RadioRow("Japonés (subtitulado)", ui.currentAudioOption == "sub") { vm.switchAudio("sub"); page = SettingsPage.MAIN }
-                    if (dubbed) RadioRow("Español latino (doblado)", ui.currentAudioOption == "latino") { vm.switchAudio("latino"); page = SettingsPage.MAIN }
-                    RadioRow("Inglés (doblado)", ui.currentAudioOption == "ingles") { vm.switchAudio("ingles"); page = SettingsPage.MAIN }
+                    if (showSpanish) RadioRow("Español latino (doblado)", ui.currentAudioOption == "latino") { vm.switchAudio("latino"); page = SettingsPage.MAIN }
+                    if (showEnglish) RadioRow("Inglés (doblado)", ui.currentAudioOption == "ingles") { vm.switchAudio("ingles"); page = SettingsPage.MAIN }
                     if (ui.audioTracks.size > 1) {
                         SubHeader("Pistas de este video")
                         ui.audioTracks.forEach { a -> RadioRow(a.label, a.selected) { vm.selectAudio(a) } }
@@ -674,8 +928,12 @@ private fun NavRow(label: String, value: String, onClick: () -> Unit) {
 @Composable
 private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Switch) { onChange(!checked) }.padding(horizontal = 20.dp, vertical = 8.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.Switch) {
+            haptics.play(if (!checked) KazeHapticCue.TOGGLE_ON else KazeHapticCue.TOGGLE_OFF)
+            onChange(!checked)
+        }.padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = Kaze.type.body, color = c.text, modifier = Modifier.weight(1f))
@@ -686,8 +944,12 @@ private fun SwitchRow(label: String, checked: Boolean, onChange: (Boolean) -> Un
 @Composable
 private fun RadioRow(label: String, selected: Boolean, onClick: () -> Unit) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
     Row(
-        Modifier.fillMaxWidth().clickable(role = Role.RadioButton, onClick = onClick).padding(horizontal = 20.dp, vertical = 15.dp),
+        Modifier.fillMaxWidth().clickable(role = Role.RadioButton) {
+            haptics.play(KazeHapticCue.TICK)
+            onClick()
+        }.padding(horizontal = 20.dp, vertical = 15.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(label, style = Kaze.type.body, color = if (selected) c.primary else c.text, modifier = Modifier.weight(1f))

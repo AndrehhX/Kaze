@@ -1,7 +1,12 @@
 package com.kaze.mobile
 
+import android.animation.Animator
+import android.animation.AnimatorListenerAdapter
+import android.animation.ObjectAnimator
 import android.content.Intent
 import android.os.Bundle
+import android.view.View
+import android.view.animation.PathInterpolator
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
@@ -32,7 +37,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import com.kaze.mobile.core.datastore.UserPreferencesRepository
 import com.kaze.mobile.core.datastore.UserPrefs
+import com.kaze.mobile.core.designsystem.components.KazeLaunchGateState
 import com.kaze.mobile.core.designsystem.components.KazeLaunchIntro
+import com.kaze.mobile.core.designsystem.components.LocalKazeLaunchGate
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.KazeBackdrop
 import com.kaze.mobile.core.designsystem.theme.KazePalettes
@@ -88,8 +95,17 @@ class MainActivity : ComponentActivity() {
         activityWasCreated = true
         var systemSplashExited by mutableStateOf(!fromLauncher)
         if (fromLauncher) splash.setOnExitAnimationListener { provider ->
-            provider.remove()
-            systemSplashExited = true
+            val fade = ObjectAnimator.ofFloat(provider.view, View.ALPHA, 1f, 0f).apply {
+                duration = 90L
+                interpolator = PathInterpolator(0.4f, 0f, 1f, 1f)
+                addListener(object : AnimatorListenerAdapter() {
+                    override fun onAnimationEnd(animation: Animator) {
+                        provider.remove()
+                        systemSplashExited = true
+                    }
+                })
+            }
+            fade.start()
         }
         if (savedInstanceState == null) deepLinks.handleAuthCallback(intent)
         observeNotifications()
@@ -122,6 +138,7 @@ class MainActivity : ComponentActivity() {
                 ambientEffects = p.ambientEffects,
                 wallpaperAccent = p.wallpaperAccent,
                 highContrast = p.highContrast,
+                hapticsEnabled = p.hapticsEnabled,
             ) {
                 val nav = rememberNavController()
                 val session by auth.state.collectAsStateWithLifecycle()
@@ -129,6 +146,7 @@ class MainActivity : ComponentActivity() {
                 val entry by nav.currentBackStackEntryAsState()
                 val reduce = Kaze.reducedMotion
                 var introPending by remember { mutableStateOf(fromLauncher && p.onboardingDone && !reduce) }
+                val launchGate = remember { KazeLaunchGateState(plays = fromLauncher && p.onboardingDone && !reduce) }
                 val atHome = entry?.destination?.hasRoute<HomeRoute>() ?: true
                 val introVisible = introPending && atHome && !reduce
                 var brandBounds by remember { mutableStateOf<Rect?>(null) }
@@ -140,26 +158,32 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 LaunchedEffect(atHome, reduce) {
-                    if (!atHome || reduce) introPending = false
+                    if (!atHome || reduce) {
+                        introPending = false
+                        launchGate.done = true
+                    }
                 }
-                Box(Modifier.fillMaxSize()) {
-                    KazeBackdrop(Modifier.fillMaxSize())
-                    KazeAppShell(
-                        nav = nav,
-                        widthClass = calculateWindowSizeClass(this@MainActivity).widthSizeClass,
-                        startOnboarding = !p.onboardingDone,
-                        signedIn = session is AuthState.SignedIn,
-                        social = social,
-                        analytics = analytics,
-                        hideHomeBrandMark = introVisible,
-                        onHomeBrandPositioned = if (introVisible) ({ brandBounds = it }) else null,
-                    )
-                    if (introVisible) KazeLaunchIntro(
-                        canStart = { systemSplashExited },
-                        brandPosition = { brandBounds },
-                        onFinished = { introPending = false },
-                    )
-                    com.kaze.mobile.feature.update.UpdatePrompt(ready = !introVisible)
+                androidx.compose.runtime.CompositionLocalProvider(LocalKazeLaunchGate provides launchGate) {
+                    Box(Modifier.fillMaxSize()) {
+                        KazeBackdrop(Modifier.fillMaxSize())
+                        KazeAppShell(
+                            nav = nav,
+                            widthClass = calculateWindowSizeClass(this@MainActivity).widthSizeClass,
+                            startOnboarding = !p.onboardingDone,
+                            signedIn = session is AuthState.SignedIn,
+                            social = social,
+                            analytics = analytics,
+                            hideHomeBrandMark = introVisible,
+                            onHomeBrandPositioned = if (introVisible) ({ brandBounds = it }) else null,
+                        )
+                        if (introVisible) KazeLaunchIntro(
+                            canStart = { systemSplashExited },
+                            brandPosition = { brandBounds },
+                            onFinished = { introPending = false },
+                            gateState = launchGate,
+                        )
+                        com.kaze.mobile.feature.update.UpdatePrompt(ready = !introVisible)
+                    }
                 }
             }
         }

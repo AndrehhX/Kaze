@@ -76,13 +76,18 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.kaze.mobile.core.common.KazeError
 import com.kaze.mobile.core.designsystem.components.AnimeImage
 import com.kaze.mobile.core.designsystem.components.ErrorState
+import com.kaze.mobile.core.designsystem.components.HomeTopGlow
 import com.kaze.mobile.core.designsystem.components.KazeButton
 import com.kaze.mobile.core.designsystem.components.KazeButtonKind
 import com.kaze.mobile.core.designsystem.components.KazeChip
 import com.kaze.mobile.core.designsystem.components.KazeIconButton
+import com.kaze.mobile.core.designsystem.components.KazeQuickAvatar
 import com.kaze.mobile.core.designsystem.components.KazeWindMark
 import com.kaze.mobile.core.designsystem.components.OfflineBanner
+import com.kaze.mobile.core.designsystem.components.ProgressiveTopBlur
 import com.kaze.mobile.core.designsystem.components.kazeGlass
+import com.kaze.mobile.core.designsystem.components.kazeLaunchRise
+import com.kaze.mobile.core.designsystem.components.rememberCollapseProgress
 import com.kaze.mobile.core.designsystem.components.ScoreBadge
 import com.kaze.mobile.core.designsystem.components.SectionHeader
 import com.kaze.mobile.core.designsystem.components.SkeletonBlock
@@ -90,6 +95,7 @@ import com.kaze.mobile.core.designsystem.components.parseHexColor
 import com.kaze.mobile.core.designsystem.components.kazeAmbientLight
 import com.kaze.mobile.core.designsystem.components.artworkLight
 import com.kaze.mobile.core.designsystem.motion.KazeMotion
+import com.kaze.mobile.core.designsystem.motion.rememberRevealSeenState
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalAmbientEffects
 import com.kaze.mobile.core.designsystem.theme.Ornament
@@ -115,6 +121,10 @@ fun HomeScreen(
     vm: HomeViewModel = hiltViewModel(),
     hideBrandMark: Boolean = false,
     onBrandPositioned: ((Rect) -> Unit)? = null,
+    avatarUrl: String? = null,
+    displayName: String = "Invitado",
+    pendingAlerts: Int = 0,
+    onOpenProfileMenu: (() -> Unit)? = null,
 ) {
     val catalog by vm.catalog.collectAsStateWithLifecycle()
     val auth by vm.authState.collectAsStateWithLifecycle()
@@ -130,103 +140,129 @@ fun HomeScreen(
     val error = catalog.error
     val showCatalog = data != null || error == null
     val listState = rememberLazyListState()
-    val heroHeight = (560f + (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1.4f) * 172f).dp
+    val seenState = rememberRevealSeenState()
+    val topBarCollapse by rememberCollapseProgress(listState, enterDp = 120.dp, exitDp = 64.dp)
+    val heroHeight = (504f + (LocalDensity.current.fontScale - 1f).coerceIn(0f, 1.4f) * 164f).dp
 
     val c = Kaze.colors
     PullToRefreshBox(isRefreshing = catalog.loading && data != null, onRefresh = vm::refresh, modifier = Modifier.fillMaxSize().background(c.background)) {
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(bottom = 120.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            item(key = "hero", contentType = "hero") {
-                if (data != null && data.trending.isNotEmpty()) {
-                    HeroCarousel(
-                        items = data.trending.take(6),
-                        inLibrary = { signedIn && library.containsKey(it) },
-                        onOpen = { onOpenAnime(it, "hero-${it.id}") },
-                        onToggleList = if (signedIn) vm::toggleInList else null,
-                        onTrailer = { a -> a.trailer?.url?.let(context::openExternalUrl) },
-                        scrollOffset = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 2000 },
-                        modifier = Modifier.fillMaxWidth().height(heroHeight),
+        Box(Modifier.fillMaxSize()) {
+            HomeTopGlow(
+                leftUrl = data?.trending?.getOrNull(0)?.bannerUrl ?: data?.trending?.getOrNull(0)?.coverUrl,
+                leftSeed = parseHexColor(data?.trending?.getOrNull(0)?.color),
+                rightUrl = data?.trending?.getOrNull(1)?.bannerUrl ?: data?.trending?.getOrNull(1)?.coverUrl,
+                rightSeed = parseHexColor(data?.trending?.getOrNull(1)?.color),
+                visibility = {
+                    if (listState.firstVisibleItemIndex > 0) 0f
+                    else (1f - listState.firstVisibleItemScrollOffset / 520f).coerceIn(0f, 1f)
+                },
+                modifier = Modifier.fillMaxWidth().height(340.dp),
+            )
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(bottom = 148.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                item(key = "hero", contentType = "hero") {
+                    if (data != null && data.trending.isNotEmpty()) {
+                        HeroCarousel(
+                            items = data.trending.take(6),
+                            inLibrary = { signedIn && library.containsKey(it) },
+                            onOpen = { onOpenAnime(it, "hero-${it.id}") },
+                            onToggleList = if (signedIn) vm::toggleInList else null,
+                            onTrailer = { a -> a.trailer?.url?.let(context::openExternalUrl) },
+                            scrollOffset = { if (listState.firstVisibleItemIndex == 0) listState.firstVisibleItemScrollOffset else 2000 },
+                            modifier = Modifier.fillMaxWidth().height(heroHeight).kazeLaunchRise(0),
+                        )
+                    } else if (catalog.loading) {
+                        SkeletonBlock(Modifier.fillMaxWidth().height(heroHeight), shape = androidx.compose.ui.graphics.RectangleShape)
+                    }
+                }
+                if (data != null && (!online || (data.fromCache && error != null))) item(key = "offline") { OfflineBanner() }
+                if (data == null && error != null) {
+                    item(key = "error") {
+                        Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 20.dp, top = 80.dp)) {
+                            val message = if (error is KazeError.Offline) "Conéctate a internet para cargar el catálogo de anime." else error.userMessage
+                            ErrorState(message, Modifier.kazeGlass(Kaze.style.cardShape), onRetry = vm::refresh, offline = error is KazeError.Offline)
+                        }
+                    }
+                }
+
+                if (signedIn && cont.isNotEmpty()) {
+                    item(key = "continue-h") { SectionHeader("Continuar viendo", subtitle = "Sigue donde lo dejaste", index = 1, modifier = Modifier.kazeLaunchRise(1)) }
+                    item(key = "continue") {
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 20.dp),
+                            horizontalArrangement = Arrangement.spacedBy(14.dp),
+                            modifier = Modifier.kazeLaunchRise(1),
+                        ) {
+                            items(cont, key = { "cw-${it.animeId}" }) { p ->
+                                val a = Anime(id = p.animeId, title = p.animeTitle, coverUrl = p.coverUrl, bannerUrl = p.bannerUrl)
+                                WideEpisodeCard(
+                                    a, "EP ${p.episode} · ${remaining(p.durationMs - p.positionMs)} restante",
+                                    onClick = { PlayerLauncher.launch(context, PlaybackRequest(p.animeId, p.episode, p.animeTitle, p.coverUrl, p.bannerUrl, null)) },
+                                    progress = p.fraction,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                animeRail("trending", "Tendencias del momento", data?.trending?.drop(6)?.ifEmpty { data.trending } ?: if (catalog.error == null) null else emptyList(),
+                    onOpenAnime, subtitle = "Lo más visto de la semana", index = 2, onSeeAll = { onSeeAll(null) }, seenState = seenState, launchOrder = 2)
+                if (showCatalog) animeRail("season", "Populares de la temporada", data?.popularSeason, onOpenAnime, index = 3, onSeeAll = onSeasonal, seenState = seenState)
+
+                recommended?.takeIf { signedIn }?.let { recs ->
+                    if (recs.isNotEmpty()) animeRail(
+                        "foryou", "Recomendado para ti", recs.map { it.anime }, onOpenAnime,
+                        subtitle = recs.first().reason, index = 4,
+                        captionFor = { a -> recs.firstOrNull { it.anime.id == a.id }?.reason?.removePrefix("Recommended because ") },
+                        seenState = seenState,
+                    ) else item(key = "foryou-empty") { PersonalizeHint() }
+                }
+
+                data?.recentlyReleased?.takeIf { it.isNotEmpty() }?.let { slots ->
+                    item(key = "recent-h") { SectionHeader("Estrenos recientes", subtitle = "Episodios emitidos en los últimos 7 días", index = 5) }
+                    item(key = "recent") {
+                        LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            items(slots, key = { "rr-${it.anime.id}" }) { s ->
+                                WideEpisodeCard(s.anime, "EP ${s.episode} · ${ago(s.airingAt)}", onClick = { onOpenAnime(s.anime, null) })
+                            }
+                        }
+                    }
+                }
+                if (showCatalog) {
+                    animeRail("top", "Mejor valorados", data?.highestRated?.take(10), onOpenAnime, index = 6, ranked = true, seenState = seenState)
+                    animeRail("gems", "Joyas ocultas", data?.hiddenGems, onOpenAnime, subtitle = "Amados por quienes los descubrieron", index = 7, seenState = seenState)
+                    animeRail("upcoming", "Próximos estrenos", data?.upcoming, onOpenAnime, subtitle = "Próxima temporada", index = 8,
+                        captionFor = { it.seasonLabel ?: "Próximamente" }, seenState = seenState)
+                }
+                favGenre?.takeIf { signedIn }?.let { rail ->
+                    animeRail("genre", rail.title, rail.items, onOpenAnime, subtitle = rail.subtitle, index = 9, onSeeAll = { onSeeAll(rail.rawGenre) }, seenState = seenState)
+                }
+                if (signedIn) item(key = "friends") { friendsSection() }
+                because?.takeIf { signedIn }?.let { animeRail("because", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 11, seenState = seenState) }
+                if (showCatalog) animeRail("favs", "Favoritos de la comunidad", data?.communityFavorites, onOpenAnime, subtitle = "Los más favoritos de todos los tiempos", index = 12, seenState = seenState)
+                if (data != null) item(key = "attribution") {
+                    Text(
+                        "Datos del catálogo de AniList · " + if (data.fromCache) "copia guardada" else "en vivo",
+                        style = Kaze.type.bodySmall, color = Kaze.colors.textMuted,
+                        modifier = Modifier.padding(20.dp).windowInsetsPadding(WindowInsets.navigationBars),
                     )
-                } else if (catalog.loading) {
-                    SkeletonBlock(Modifier.fillMaxWidth().height(heroHeight), shape = androidx.compose.ui.graphics.RectangleShape)
                 }
-            }
-            if (data != null && (!online || (data.fromCache && error != null))) item(key = "offline") { OfflineBanner() }
-            if (data == null && error != null) {
-                item(key = "error") {
-                    Column(Modifier.windowInsetsPadding(WindowInsets.statusBars).padding(start = 20.dp, end = 20.dp, top = 80.dp)) {
-                        val message = if (error is KazeError.Offline) "Conéctate a internet para cargar el catálogo de anime." else error.userMessage
-                        ErrorState(message, Modifier.kazeGlass(Kaze.style.cardShape), onRetry = vm::refresh, offline = error is KazeError.Offline)
-                    }
-                }
-            }
-
-            if (signedIn && cont.isNotEmpty()) {
-                item(key = "continue-h") { SectionHeader("Continuar viendo", subtitle = "Sigue donde lo dejaste", index = 1) }
-                item(key = "continue") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(cont, key = { "cw-${it.animeId}" }) { p ->
-                            val a = Anime(id = p.animeId, title = p.animeTitle, coverUrl = p.coverUrl, bannerUrl = p.bannerUrl)
-                            WideEpisodeCard(
-                                a, "EP ${p.episode} · ${remaining(p.durationMs - p.positionMs)} restante",
-                                onClick = { PlayerLauncher.launch(context, PlaybackRequest(p.animeId, p.episode, p.animeTitle, p.coverUrl, p.bannerUrl, null)) },
-                                progress = p.fraction,
-                            )
-                        }
-                    }
-                }
-            }
-
-            animeRail("trending", "Tendencias del momento", data?.trending?.drop(6)?.ifEmpty { data.trending } ?: if (catalog.error == null) null else emptyList(),
-                onOpenAnime, subtitle = "Lo más visto de la semana", index = 2, onSeeAll = { onSeeAll(null) })
-            if (showCatalog) animeRail("season", "Populares de la temporada", data?.popularSeason, onOpenAnime, index = 3, onSeeAll = onSeasonal)
-
-            recommended?.takeIf { signedIn }?.let { recs ->
-                if (recs.isNotEmpty()) animeRail(
-                    "foryou", "Recomendado para ti", recs.map { it.anime }, onOpenAnime,
-                    subtitle = recs.first().reason, index = 4,
-                    captionFor = { a -> recs.firstOrNull { it.anime.id == a.id }?.reason?.removePrefix("Recommended because ") },
-                ) else item(key = "foryou-empty") { PersonalizeHint() }
-            }
-
-            data?.recentlyReleased?.takeIf { it.isNotEmpty() }?.let { slots ->
-                item(key = "recent-h") { SectionHeader("Estrenos recientes", subtitle = "Episodios emitidos en los últimos 7 días", index = 5) }
-                item(key = "recent") {
-                    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                        items(slots, key = { "rr-${it.anime.id}" }) { s ->
-                            WideEpisodeCard(s.anime, "EP ${s.episode} · ${ago(s.airingAt)}", onClick = { onOpenAnime(s.anime, null) })
-                        }
-                    }
-                }
-            }
-            if (showCatalog) {
-                animeRail("top", "Mejor valorados", data?.highestRated?.take(10), onOpenAnime, index = 6, ranked = true)
-                animeRail("gems", "Joyas ocultas", data?.hiddenGems, onOpenAnime, subtitle = "Amados por quienes los descubrieron", index = 7)
-                animeRail("upcoming", "Próximos estrenos", data?.upcoming, onOpenAnime, subtitle = "Próxima temporada", index = 8,
-                    captionFor = { it.seasonLabel ?: "Próximamente" })
-            }
-            favGenre?.takeIf { signedIn }?.let { animeRail("genre", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 9, onSeeAll = { onSeeAll(it.title.removePrefix("Because you love ")) }) }
-            if (signedIn) item(key = "friends") { friendsSection() }
-            because?.takeIf { signedIn }?.let { animeRail("because", it.title, it.items, onOpenAnime, subtitle = it.subtitle, index = 11) }
-            if (showCatalog) animeRail("favs", "Favoritos de la comunidad", data?.communityFavorites, onOpenAnime, subtitle = "Los más favoritos de todos los tiempos", index = 12)
-            if (data != null) item(key = "attribution") {
-                Text(
-                    "Datos del catálogo de AniList · " + if (data.fromCache) "copia guardada" else "en vivo",
-                    style = Kaze.type.bodySmall, color = Kaze.colors.textMuted,
-                    modifier = Modifier.padding(20.dp).windowInsetsPadding(WindowInsets.navigationBars),
-                )
             }
         }
 
         HomeTopBar(
             onSearch, onNotifications,
-            solid = { listState.firstVisibleItemIndex > 0 || listState.firstVisibleItemScrollOffset > 600 },
+            collapseProgress = { topBarCollapse },
             hideBrandMark = hideBrandMark,
             onBrandPositioned = onBrandPositioned,
+            avatarUrl = avatarUrl,
+            displayName = displayName,
+            pendingAlerts = pendingAlerts,
+            onOpenProfileMenu = onOpenProfileMenu,
         )
     }
 }
@@ -246,38 +282,69 @@ private fun PersonalizeHint() {
 private fun HomeTopBar(
     onSearch: () -> Unit,
     onNotifications: () -> Unit,
-    solid: () -> Boolean,
+    collapseProgress: () -> Float,
     hideBrandMark: Boolean,
     onBrandPositioned: ((Rect) -> Unit)?,
+    avatarUrl: String?,
+    displayName: String,
+    pendingAlerts: Int,
+    onOpenProfileMenu: (() -> Unit)?,
 ) {
     val c = Kaze.colors
-    val isSolid by remember { derivedStateOf(solid) }
-    val actionSurface = if (c.isLight) c.surface.copy(alpha = 0.88f) else c.scrim.copy(alpha = 0.60f)
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(if (isSolid) c.background.copy(alpha = 0.94f) else Color.Transparent)
-            .windowInsetsPadding(WindowInsets.statusBars)
-            .padding(horizontal = 16.dp, vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        KazeWindMark(
-            Modifier.size(28.dp)
-                .graphicsLayer { alpha = if (hideBrandMark) 0f else 1f }
-                .then(if (onBrandPositioned == null) Modifier else Modifier.onGloballyPositioned { onBrandPositioned(it.boundsInRoot()) }),
+    val actionSurface = if (c.isLight) c.surface.copy(alpha = 0.88f) else c.scrim.copy(alpha = 0.62f)
+    Box(Modifier.fillMaxWidth()) {
+        ProgressiveTopBlur(
+            collapseProgress = collapseProgress,
+            height = 104.dp,
+            modifier = Modifier.matchParentSize(),
         )
-        Spacer(Modifier.width(6.dp))
-        Text(
-            "KAZE",
-            style = Kaze.type.headline.copy(fontWeight = FontWeight.Black),
-            color = if (Kaze.style.ornament == Ornament.EDITORIAL) c.text else c.primary,
-            modifier = Modifier.semantics { heading() },
-        )
-        Text(" 風", style = Kaze.type.title, color = c.accent)
-        Spacer(Modifier.weight(1f))
-        KazeIconButton(Icons.Filled.Search, "Buscar anime", onSearch, background = actionSurface)
-        Spacer(Modifier.width(6.dp))
-        KazeIconButton(Icons.Filled.Notifications, "Notificaciones", onNotifications, background = actionSurface)
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.statusBars)
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            KazeWindMark(
+                Modifier.size(28.dp)
+                    .graphicsLayer { alpha = if (hideBrandMark) 0f else 1f }
+                    .then(if (onBrandPositioned == null) Modifier else Modifier.onGloballyPositioned { onBrandPositioned(it.boundsInRoot()) }),
+            )
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "KAZE",
+                style = Kaze.type.headline.copy(fontWeight = FontWeight.Black),
+                color = if (Kaze.style.ornament == Ornament.EDITORIAL) c.text else c.primary,
+                modifier = Modifier.semantics { heading() },
+            )
+            Text(" 風", style = Kaze.type.title, color = c.accent)
+            Spacer(Modifier.weight(1f))
+            KazeIconButton(Icons.Filled.Search, "Buscar anime", onSearch, background = actionSurface)
+            Spacer(Modifier.width(4.dp))
+            Box {
+                KazeIconButton(Icons.Filled.Notifications, "Notificaciones", onNotifications, background = actionSurface)
+                if (pendingAlerts > 0) {
+                    Box(
+                        Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(top = 9.dp, end = 9.dp)
+                            .size(9.dp)
+                            .clip(CircleShape)
+                            .background(c.accent),
+                    )
+                }
+            }
+            if (onOpenProfileMenu != null) {
+                Spacer(Modifier.width(6.dp))
+                KazeQuickAvatar(
+                    avatarUrl = avatarUrl,
+                    displayName = displayName,
+                    hasBadge = pendingAlerts > 0,
+                    onClick = onOpenProfileMenu,
+                    size = 36.dp,
+                )
+            }
+        }
     }
 }
 
@@ -375,7 +442,7 @@ private fun HeroCarousel(
                         a.genres.take(3).forEach { KazeChip(com.kaze.mobile.domain.model.genreLabel(it)) }
                     }
                     val synopsis = remember(a.id) { SafeRichText.htmlToPlain(a.description) }
-                    if (synopsis.isNotEmpty()) Text(synopsis, style = Kaze.type.bodySmall, color = c.text.copy(alpha = 0.82f), maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    if (synopsis.isNotEmpty()) Text(synopsis, style = Kaze.type.bodySmall, color = c.text.copy(alpha = 0.80f), maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
             Spacer(Modifier.height(14.dp))

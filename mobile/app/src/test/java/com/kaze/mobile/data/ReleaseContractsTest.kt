@@ -10,6 +10,7 @@ import com.kaze.mobile.core.common.Outcome
 import com.kaze.mobile.domain.social.AppNotification
 import com.kaze.mobile.domain.playback.PlaybackEntitlement
 import com.kaze.mobile.domain.playback.PlaybackSource
+import com.kaze.mobile.domain.playback.ServerOptionInfo
 import com.kaze.mobile.feature.party.PartyAudio
 import com.kaze.mobile.feature.update.AppVersionInfo
 import kotlinx.coroutines.test.runTest
@@ -148,6 +149,31 @@ class ReleaseContractsTest {
         assertFalse(PartyAudio.SUB.matches(source.copy(audioLanguage = "es-419")))
         assertTrue(PartyAudio.ENGLISH.matches(source.copy(audioLanguage = "en")))
         assertFalse(PartyAudio.ENGLISH.matches(source))
+    }
+
+    @Test
+    fun playbackSourceCarriesWebServerOptionsEnglishAvailabilityAndHardsub() {
+        val source = PlaybackSource(
+            uri = "https://kaze.invalid/master.m3u8",
+            mimeType = "application/x-mpegURL",
+            mediaTitle = "1080p · HLS",
+            attribution = "Orunei Streaming",
+            entitlement = PlaybackEntitlement.Licensed("orunei", Long.MAX_VALUE),
+            audioLanguage = "en",
+            isDubbedAvailable = false,
+            isEnglishDubAvailable = true,
+            availableServers = listOf(
+                ServerOptionInfo("fast", "1080p", "HLS", "Streaming por segmentos", verified = true),
+                ServerOptionInfo("clean", "720p", "MP4 Directo", "Directo desde el CDN, sin proxy", verified = false),
+            ),
+            currentServer = "fast",
+            hasHardsub = true,
+        )
+        assertFalse(source.isDubbedAvailable)
+        assertEquals(true, source.isEnglishDubAvailable)
+        assertEquals("fast", source.currentServer)
+        assertTrue(source.hasHardsub)
+        assertEquals(2, source.availableServers.size)
     }
 
     private suspend fun signIn() {

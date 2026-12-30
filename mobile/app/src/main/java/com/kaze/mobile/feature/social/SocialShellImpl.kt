@@ -168,6 +168,12 @@ class SocialShellImpl @Inject constructor() : SocialShell {
     }
 
     @Composable
+    override fun pendingAlertsCount(): Int {
+        val incoming by session().incomingRequests.collectAsStateWithLifecycle()
+        return incoming
+    }
+
+    @Composable
     override fun profileIdentity(): ProfileIdentity? {
         val vm = session()
         val p by vm.profile.collectAsStateWithLifecycle()
@@ -219,7 +225,9 @@ class SocialShellImpl @Inject constructor() : SocialShell {
                 val (kind, id) = target.split(":", limit = 2).let { it[0] to it.getOrElse(1) { "" } }
                 when {
                     kind == "requests" -> nav.navigate(FriendRequestsRoute)
+                    kind == "lists" -> nav.navigate(com.kaze.mobile.navigation.LibraryRoute(id.ifBlank { null }))
                     id.isBlank() -> Unit
+                    kind == "anime" -> id.toIntOrNull()?.let { nav.navigate(AnimeRoute(it)) }
                     kind == "party" -> nav.navigate(PartyRoomRoute(id))
                     kind == "user" -> nav.navigate(UserProfileRoute(id))
                     kind == "discussion" -> nav.navigate(DiscussionRoute(id))

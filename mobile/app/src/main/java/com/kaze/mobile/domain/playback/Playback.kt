@@ -15,6 +15,13 @@ interface MediaProvider {
     suspend fun resolve(animeId: Int, episode: Int, animeTitle: String): Outcome<PlaybackSource> =
         resolve(animeId, episode, animeTitle, preferredAudio = "sub")
     suspend fun resolve(animeId: Int, episode: Int, animeTitle: String, preferredAudio: String = "sub"): Outcome<PlaybackSource>
+    suspend fun resolve(
+        animeId: Int,
+        episode: Int,
+        animeTitle: String,
+        preferredAudio: String = "sub",
+        preferredServer: String? = null,
+    ): Outcome<PlaybackSource> = resolve(animeId, episode, animeTitle, preferredAudio)
 }
 
 enum class MediaAvailability { AVAILABLE_DEMO, AVAILABLE_LICENSED, UNAVAILABLE }
@@ -32,6 +39,14 @@ enum class SkipKind { INTRO, CREDITS }
 
 data class SkipMarker(val kind: SkipKind, val startMs: Long, val endMs: Long, val source: String)
 
+data class ServerOptionInfo(
+    val id: String,
+    val name: String,
+    val badge: String,
+    val description: String,
+    val verified: Boolean? = null,
+)
+
 data class PlaybackSource(
     val uri: String,
     val mimeType: String,
@@ -44,6 +59,10 @@ data class PlaybackSource(
     val demoNotice: String? = null,
     val audioLanguage: String? = null,
     val isDubbedAvailable: Boolean = false,
+    val isEnglishDubAvailable: Boolean? = null,
+    val availableServers: List<ServerOptionInfo> = emptyList(),
+    val currentServer: String? = null,
+    val hasHardsub: Boolean = false,
     /** Alternate proxied source used only if a direct CDN URL fails. */
     val fallbackUri: String? = null,
 ) {

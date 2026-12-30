@@ -1,5 +1,7 @@
 # Deploying KAZE
 
+> **Note:** Generic self-hosting / Vercel baseline guide. For KAZE/Orunei's actual production deployment (GitHub Actions → `kaze-unified-vm` on Azure + Cloudflare Worker + Supabase), see [`COMPILACION_EN_LA_NUBE.md`](COMPILACION_EN_LA_NUBE.md) and [`deploy/azure-unified/README.md`](../deploy/azure-unified/README.md).
+
 KAZE is a standard Next.js 16 app. It runs on any Node 20.9+ host (Vercel, a container, a VM). Supabase is optional but required for accounts and social features.
 
 ## 1. Supabase

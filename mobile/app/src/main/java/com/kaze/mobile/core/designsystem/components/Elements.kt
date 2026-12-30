@@ -10,9 +10,11 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.defaultMinSize
@@ -24,21 +26,25 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +55,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.kaze.mobile.core.designsystem.haptics.KazeHapticCue
+import com.kaze.mobile.core.designsystem.haptics.LocalKazeHaptics
+import com.kaze.mobile.core.designsystem.motion.pressScale
 import com.kaze.mobile.core.designsystem.theme.Kaze
 import com.kaze.mobile.core.designsystem.theme.LocalReducedMotion
 import com.kaze.mobile.core.designsystem.theme.Ornament
@@ -87,13 +96,21 @@ fun SectionHeader(
             if (subtitle != null) Text(subtitle, style = Kaze.type.bodySmall, color = c.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         if (onSeeAll != null) {
+            val haptics = LocalKazeHaptics.current
+            val interaction = remember { MutableInteractionSource() }
             Row(
-                Modifier.clip(style.chipShape).clickable(role = Role.Button, onClickLabel = "Ver todo $title", onClick = onSeeAll)
+                Modifier
+                    .pressScale(interaction, 0.94f)
+                    .clip(style.chipShape)
+                    .clickable(interaction, null, role = Role.Button, onClickLabel = "Ver todo $title") {
+                        haptics.play(KazeHapticCue.TICK)
+                        onSeeAll()
+                    }
                     .defaultMinSize(minHeight = 40.dp).padding(horizontal = 10.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(if (style.uppercaseLabels) "TODO" else "Ver todo", style = Kaze.type.label, color = c.primary)
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, null, tint = c.primary, modifier = Modifier.size(16.dp))
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = c.primary, modifier = Modifier.size(18.dp))
             }
         }
     }
@@ -110,15 +127,23 @@ fun KazeChip(
     onClick: (() -> Unit)? = null,
 ) {
     val c = Kaze.colors
+    val haptics = LocalKazeHaptics.current
+    val interaction = remember { MutableInteractionSource() }
     val shape = Kaze.style.chipShape
     val bg = if (selected) c.primary else c.surfaceHigh.copy(alpha = 0.85f)
     val fg = if (selected) c.onPrimary else c.text
     Row(
         modifier
+            .then(if (onClick != null) Modifier.pressScale(interaction, 0.95f) else Modifier)
             .clip(shape)
             .background(bg)
             .border(1.dp, if (selected) Color.Transparent else c.outline, shape)
-            .then(if (onClick != null) Modifier.clickable(role = Role.Checkbox, onClick = onClick) else Modifier)
+            .then(
+                if (onClick != null) Modifier.clickable(interaction, null, role = Role.Checkbox) {
+                    haptics.play(KazeHapticCue.TICK)
+                    onClick()
+                } else Modifier
+            )
             .semantics { this.selected = selected }
             .defaultMinSize(minHeight = 36.dp)
             .padding(horizontal = 14.dp, vertical = 8.dp),
@@ -169,6 +194,50 @@ fun KazeSpinner(modifier: Modifier = Modifier.size(32.dp), color: Color = Kaze.c
     }
 }
 
+/** Contenedor de esqueletos que comparte una sola onda de opacidad aislada en damageBoundary. */
+@Composable
+fun BonesHost(
+    modifier: Modifier = Modifier,
+    verticalArrangement: Arrangement.Vertical = Arrangement.Top,
+    content: @Composable ColumnScope.() -> Unit,
+) {
+    val reduced = LocalReducedMotion.current
+    if (reduced) {
+        Column(modifier = modifier, verticalArrangement = verticalArrangement, content = content)
+        return
+    }
+    val wave = rememberInfiniteTransition(label = "bones-wave")
+    val phase = wave.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Restart),
+        label = "bones-phase",
+    )
+    Column(
+        modifier = modifier
+            .graphicsLayer { compositingStrategy = CompositingStrategy.Offscreen }
+            .damageBoundary()
+            .drawWithContent {
+                drawContent()
+                val h = size.height.coerceAtLeast(1f)
+                val band = h * 0.72f
+                val center = -band + phase.value * (h + band * 2f)
+                drawRect(
+                    brush = Brush.verticalGradient(
+                        0f to Color.Black.copy(alpha = 0.45f),
+                        0.5f to Color.Black,
+                        1f to Color.Black.copy(alpha = 0.45f),
+                        startY = center - band,
+                        endY = center + band,
+                    ),
+                    blendMode = BlendMode.DstIn,
+                )
+            },
+        verticalArrangement = verticalArrangement,
+        content = content,
+    )
+}
+
 /** Shimmering placeholder block; the shimmer is a draw-phase animation only. */
 @Composable
 fun SkeletonBlock(modifier: Modifier = Modifier, shape: androidx.compose.ui.graphics.Shape = Kaze.style.posterShape) {
@@ -179,6 +248,7 @@ fun SkeletonBlock(modifier: Modifier = Modifier, shape: androidx.compose.ui.grap
     Box(
         modifier
             .clip(shape)
+            .damageBoundary()
             .drawWithContent {
                 val base = c.surfaceHigh
                 drawRect(base)
