@@ -213,8 +213,15 @@ def start_guest():
     print("start_guest: Inicio visible", flush=True)
 
 
+def enable_gesture_navigation():
+    adb("shell", "cmd", "overlay", "enable", "com.android.internal.systemui.navbar.gestural")
+    adb("shell", "cmd", "overlay", "disable", "com.android.internal.systemui.navbar.threebutton")
+    time.sleep(2)
+
+
 def verify_live_paths():
     set_animations(0)
+    enable_gesture_navigation()
     start_guest()
     tap("Perfil")
     tap("Ajustes")
@@ -246,7 +253,14 @@ def verify_live_paths():
     find(("Atrás",))
     tap("Atrás")
     find(("Inicio",))
-    print("Volver atrás desde la ficha regresa a Inicio con botón y gesto del sistema.", flush=True)
+    tap("Ver ficha")
+    find(("Atrás",))
+    adb("shell", "input", "swipe", "2", "1200", "760", "1200", "300")
+    find(("Inicio",))
+    activities = adb("shell", "dumpsys", "activity", "activities", capture=True).decode()
+    resumed = next((line for line in activities.splitlines() if "topResumedActivity" in line), "")
+    assert "MainActivity" in resumed, "El gesto de atrás desde la ficha cerró la app"
+    print("Volver atrás desde la ficha regresa a Inicio con botón, tecla y gesto predictivo.", flush=True)
     tap("Ver ficha")
     find(("Atrás",))
     adb("shell", "input", "keyevent", "KEYCODE_HOME")
