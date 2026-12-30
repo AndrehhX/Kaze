@@ -239,23 +239,29 @@ def verify_live_paths():
     tap("Inicio")
     # Diagnóstico: repetir la vuelta desde la ficha con animaciones activas
     # (reduce=false, ambient=true y blur real sobre RenderNode) en lugar de
-    # animaciones desactivadas, que desactivan el cristal en vivo.
+    # animaciones desactivadas, que desactivan el cristal en vivo. Con animaciones
+    # uiautomator no ve la jerarquía, así que se pulsa por coordenadas medidas antes.
+    ver_ficha = find(("Ver ficha",))
+    left, top, right, bottom = bounds(ver_ficha)
+    fabx, faby = (left + right) // 2, (top + bottom) // 2
     set_animations(1)
     adb("shell", "am", "force-stop", PACKAGE)
     launch()
-    time.sleep(4)
-    find(("Ver ficha",), timeout=35)
-    tap("Ver ficha")
-    find(("Episodios",), timeout=35)
-    time.sleep(2)
+    time.sleep(6)
+    adb("shell", "input", "tap", str(fabx), str(faby))
+    time.sleep(5)
     screenshot("12c-ficha-animada")
     adb("shell", "input", "keyevent", "KEYCODE_BACK")
-    time.sleep(3)
+    time.sleep(4)
     activities = adb("shell", "dumpsys", "activity", "activities", capture=True).decode()
     resumed = next((line for line in activities.splitlines() if "topResumedActivity" in line), "")
     print(f"Diagnóstico tras Atrás animado: {resumed}", flush=True)
     assert "MainActivity" in resumed, "Atrás animado desde la ficha cerró la app"
-    find(("Inicio",))
+    screenshot("12d-vuelta-a-inicio-animada")
+    set_animations(0)
+    adb("shell", "am", "force-stop", PACKAGE)
+    launch()
+    find(("Inicio",), timeout=35)
     tap("Ver ficha")
     find(("Atrás",))
     activities = adb("shell", "dumpsys", "activity", "activities", capture=True).decode()
