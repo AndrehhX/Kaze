@@ -1,6 +1,6 @@
 # Deploy en VPS: estado y guía de uso
 
-> Actualizado: 8 de diciembre de 2026 (compilación en GitHub Actions). Plan y mediciones históricas en `informes/PLAN_MIGRACION_VPS.md`.
+> **Nota (30/12/2026):** Guía histórica de la fase VPS 2 (`ssh vps`, 8/12/2026). Actualmente la compilación y el despliegue automatizado de web, resolver y APK apuntan a la VM privada de Azure `kaze-unified-vm` mediante GitHub Actions y Azure Run Command; consulta [`COMPILACION_EN_LA_NUBE.md`](COMPILACION_EN_LA_NUBE.md) y [`deploy/azure-unified/README.md`](../deploy/azure-unified/README.md). La sección §4 (vigilancia y copias de Supabase) y `informes/PLAN_MIGRACION_VPS.md` siguen vigentes como referencia operativa.
 
 ## Estado
 

@@ -1,11 +1,9 @@
-# KAZE — Your Anime Universe. Everywhere.
+# KAZE — Tu universo anime en Android
 
-Native Android anime app in Kotlin + Jetpack Compose: a live AniList catalogue, an offline-first
-personal library, a Media3 player, four complete visual themes, and (with a Supabase backend)
-accounts, friends, community and synchronized watch parties.
+Native Android anime app in Kotlin + Jetpack Compose (`7.0.2`, `versionCode 23`): live AniList catalogue, offline-first personal library, cloud sync, real playback (`OruneiMediaProvider` via `/api/playback/session`), offline downloads, Google Credential Manager + AniList OAuth, visual themes (including `MidnightNeon` & glass/haptics), notifications, in-app update checker, and synchronized watch parties.
 
-**Honest status of every feature:** [docs/STATUS.md](docs/STATUS.md) ·
-**Backend setup:** [docs/BACKEND.md](docs/BACKEND.md)
+**Historical initial snapshot (nov 2026):** [docs/STATUS.md](docs/STATUS.md) ·
+**Initial schema notes:** [docs/BACKEND.md](docs/BACKEND.md) · **Live schema & cloud CI:** [`AGENTS.md`](../AGENTS.md) / [`docs/COMPILACION_EN_LA_NUBE.md`](../docs/COMPILACION_EN_LA_NUBE.md)
 
 ## Build
 
@@ -41,29 +39,24 @@ progress, themes and a local watch-party demo all work.
 Single Gradle module, feature-oriented packages, MVVM with unidirectional data flow, Hilt DI.
 
 ```
-core/        designsystem (themes, tokens, motion, components), database (Room), datastore,
-             network, security (Keystore token store), text (safe rich text), di
-domain/      models, recommendation engine, Anime DNA, sync planner, party sync, playback contracts, social models
-data/        anilist (GraphQL client + cached repository), library (Room repos), playback (demo provider),
+core/        designsystem (themes, glass/haptics, motion, components), database (Room), datastore,
+             network, security (Keystore token store), text (safe rich text), analytics, di
+domain/      models, recommendation engine, Anime DNA, sync planner, party sync, playback contracts, achievements, social models
+data/        anilist (GraphQL client + cached repository), library (Room repos), playback (OruneiMediaProvider + DownloadRepository),
              backend (Supabase REST/auth, Realtime, social, parties, AniList OAuth, cloud sync)
-feature/     home, discover, detail, player, library, profile, community, social, party, auth, settings, onboarding
-navigation/  type-safe routes, adaptive shell (animated bottom bar / tablet rail), deep links
+feature/     home, discover, detail, player, library, profile, community, social, party, auth, settings, onboarding, update
+navigation/  type-safe routes, adaptive shell (floating nav pill / tablet rail / mini player), deep links
 notifications/ channels + WorkManager refresh
 ```
 
 Key decisions
 - **AniList over plain OkHttp + kotlinx.serialization** with hand-written typed queries (no schema
-  download step). The home screen is one batched GraphQL request using aliases. Unset variables are
-  omitted (AniList treats explicit `null` as a filter).
+  download step). The home screen batches sections cleanly and omits unset variables.
 - **Room is the library's source of truth.** Sync (AniList or KAZE cloud) goes through a three-way
   planner; when both sides changed, the user picks — progress is never silently overwritten.
-- **Playback is separated from metadata.** `MediaProvider` → `PlaybackEntitlement` → `PlaybackSource`.
-  Only an authorized demo provider ships. No scraping, no DRM circumvention.
-- **Watch parties are server-authoritative.** The database stamps state time; clients estimate clock
-  offset (NTP-style) and correct drift by seeking or nudging playback rate ±8 %. Each member streams
-  independently; nothing is relayed between devices.
-- **Supabase without the SDK**: GoTrue (PKCE), PostgREST and the Realtime Phoenix protocol over
-  OkHttp, always with the user's JWT so Row Level Security applies.
+- **Playback is separated from metadata.** `MediaProvider` (`OruneiMediaProvider`) calls `https://www.orunei.sbs/api/playback/session`, receives `PlaybackSource` (direct/CDN MP4 or HLS worker streams, `availableServers`, `currentServer`, `isDubbedAvailable`, `isEnglishDubAvailable`, `hardsub` detection, AniSkip markers, subtitles), and supports offline episode downloads (`DownloadRepository`) plus quick subtitle toggling in `PlayerScreen`.
+- **Watch parties are server-authoritative.** `watch_party_control` stamps `state_updated_at` with the **database clock**; clients estimate offset (`server_time()`) and correct drift smoothly.
+- **Supabase without the SDK**: GoTrue (PKCE / Google Credential Manager), PostgREST and Realtime over OkHttp with the user's JWT so Row Level Security applies.
 
 ## Themes
 | Midnight Neon | Sakura Dream | Cyber Pulse | Zen Studio |
@@ -83,13 +76,9 @@ Debug builds use the SDK debug key. For release, create a keystore outside the r
 via environment variables / CI secrets in a `signingConfigs` block — never commit `*.jks` (already
 in `.gitignore`). Release builds enable R8 minification and resource shrinking.
 
-Production releases are built in GitHub Actions (workflow `Build APK (KAZE)`, manual dispatch):
-bump `versionCode`/`versionName` in `app/build.gradle.kts` first, then run it with release notes.
-It signs with the same keystore (CI secrets), uploads the artifact, and — with deploy on — publishes
-the APK and `app-version.json` to the private Azure VMs and syncs the manifest with PanBot. Local
-release builds still work via `local.properties`. See `docs/COMPILACION_EN_LA_NUBE.md`.
+Production releases are built and verified in GitHub Actions (workflow `Build APK (KAZE)`):
+bump `versionCode`/`versionName` in `app/build.gradle.kts`, verify with `-f verify=true -f deploy=false` (runs `*ReleaseContractsTest`, `assembleRelease`, and Android 15 emulator E2E via `-gpu swangle_indirect`), and then publish with `-f reuse_run=<id> -f deploy=true`.
+It signs with the same keystore (CI secrets), uploads the artifact, activates `kaze.apk?v=<versionCode>` + `app-version.json` in Azure (`kaze-unified-vm`), and syncs the manifest with PanBot. Local release builds still work via `local.properties` / `deploy\publish-apk.ps1`. See `docs/COMPILACION_EN_LA_NUBE.md`.
 
 ## Content & licences
-Metadata, artwork and reviews come from the AniList API and belong to their owners. Demo video:
-*Tears of Steel* and *Big Buck Bunny* © Blender Foundation (CC BY 3.0) and Apple's HLS example
-stream. KAZE does not host or stream anime.
+Metadata, artwork and reviews come from the AniList API and belong to their owners. KAZE does not host media files.

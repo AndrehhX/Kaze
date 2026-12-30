@@ -4,12 +4,12 @@
 
 <p align="center">
   <a href="https://www.orunei.sbs"><img src="docs/readme/btn-web.svg" alt="Abrir la web — www.orunei.sbs" width="32%"></a>
-  <a href="https://www.orunei.sbs/kaze.apk"><img src="docs/readme/btn-apk.svg" alt="Descargar la app — Android APK 0.3.0" width="32%"></a>
+  <a href="https://www.orunei.sbs/kaze.apk"><img src="docs/readme/btn-apk.svg" alt="Descargar la app — Android APK 7.0.2" width="32%"></a>
   <a href="docs/ARCHITECTURE.md"><img src="docs/readme/btn-docs.svg" alt="Documentación — arquitectura y despliegue" width="32%"></a>
 </p>
 
 <p align="center">
-  <img src="docs/readme/stats.svg" alt="2 plataformas, 4 temas visuales, 36 tablas con RLS y 113 pruebas automáticas" width="100%">
+  <img src="docs/readme/stats.svg" alt="2 plataformas, 4 temas visuales, Supabase con RLS y 300 pruebas automáticas en Vitest + PGlite" width="100%">
 </p>
 
 ## Descripción <sub>概要</sub>
@@ -35,7 +35,7 @@ El catálogo y los metadatos provienen de la API pública de **AniList**, y la l
 #### Anime
 - **Catálogo** con búsqueda, filtros combinables (género, temporada, año, formato, estado), temporadas y calendario semanal de emisión con hora local.
 - **Fichas** con personajes, staff, relaciones, tráiler, reseñas y discusiones.
-- **Reproductor HLS** (hls.js) con varios servidores, audio original o doblaje latino cuando existe, subtítulos estilizables, salto de opening y ending (AniSkip) y pantalla completa estable entre episodios.
+- **Reproductor HLS y MP4 directo** (hls.js en web y Media3 en Android) con modos `HLS` / `MP4 Directo`, audio original, doblaje español o inglés cuando existe, subtítulos estilizables (con activación rápida), salto de opening y ending (AniSkip) y pantalla completa estable entre episodios.
 - **Continuar viendo** agrupado por anime: reanuda el episodio a medias o propone el siguiente.
 - **Recomendaciones explicables**: combinan los géneros de la biblioteca y del historial real, las recomendaciones de la comunidad de AniList y las secuelas pendientes; cada sugerencia indica su motivo.
 - **Avisos de nuevos episodios** de las series que sigue el usuario, con publicación opcional en Discord.
@@ -65,9 +65,9 @@ El catálogo y los metadatos provienen de la API pública de **AniList**, y la l
   <img src="docs/readme/architecture.svg" alt="Arquitectura de KAZE: clientes, Cloudflare, VPS, servicios externos y Supabase" width="100%">
 </p>
 
-- **Cloudflare** es la única puerta de entrada: DNS, caché de páginas, firewall y el Worker `orunei-stream`, que actúa como proxy de los flujos HLS.
-- **VPS propia** (Ubuntu): Caddy acepta tráfico únicamente desde los rangos de Cloudflare; la web corre como build *standalone* de Next.js bajo systemd, con despliegue por versiones y vuelta atrás automática si la nueva versión no arranca.
-- **Resolución de vídeo**: el servicio `kaze-resolver` (PM2 + Redis) localiza las fuentes; el Worker reparte los segmentos con la VPS, que sirve uno de cada dos mediante enlaces firmados con HMAC, y asume todo el tráfico si la VPS no responde.
+- **Cloudflare** es la única puerta de entrada: DNS, caché de páginas, firewall y el Worker `orunei-stream`, que actúa como proxy de los flujos HLS (`VPS_SEGMENT_WEIGHT=0`), mientras los MP4 elegibles se entregan directo desde el CDN de origen.
+- **VM unificada en Azure** (`kaze-unified-vm`, privada sin IP pública): Caddy recibe tráfico local por puerto 80; la web corre como build *standalone* de Next.js bajo systemd, con despliegue por versiones desde Blob Storage mediante Azure Run Command y vuelta atrás automática si no arranca.
+- **Resolución de vídeo**: el servicio `kaze-resolver` (systemd + Redis) localiza las fuentes para web y Android (`/api/playback/session`); `orunei-console` y Umami conviven en la misma VM.
 - **Supabase** concentra cuentas y datos de usuario con **Row Level Security** en todas las tablas: cada cliente solo accede a lo que sus permisos y la privacidad del perfil permiten.
 - **AniList** se consulta desde el servidor con caché de Next.js (`"use cache"`), de modo que el número de peticiones no crece con las visitas.
 
@@ -82,8 +82,8 @@ Más detalle en [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md).
 | **Estado y datos** | Zustand, TanStack Query, Zod |
 | **Vídeo** | hls.js en la web · Media3 / ExoPlayer en Android |
 | **Backend** | Supabase: PostgreSQL con RLS, Auth, Realtime y Storage |
-| **Android** | Kotlin 2.1, Jetpack Compose, Hilt, Room, DataStore, Media3 |
-| **Infraestructura** | VPS Ubuntu, Caddy, systemd, PM2, Redis, Cloudflare (Workers, caché, WAF) |
+| **Android** | Kotlin 2.1, Jetpack Compose, Hilt, Room, DataStore, Media3, descargas offline |
+| **Infraestructura** | VM privada en Azure (`kaze-unified-vm`), systemd, Caddy, Redis, Umami, Cloudflare (Workers, Tunnel, caché, WAF) |
 | **Calidad** | Vitest, Testing Library, PGlite, Playwright, axe, ESLint |
 | **Analítica** | Umami (sin cookies de seguimiento) |
 
@@ -149,7 +149,7 @@ Guías: [`docs/DEPLOY_VPS.md`](docs/DEPLOY_VPS.md) y [`docs/GUIA_MUDANZA_VPS.md`
 
 ## Calidad y seguridad <sub>品質</sub>
 
-- **113 pruebas automáticas**: lógica (recomendaciones, sincronización, filtros, subtítulos, watch parties, manga) y políticas RLS ejecutadas sobre la migración real en PostgreSQL embebido (PGlite); pruebas de extremo a extremo y de accesibilidad con Playwright y axe.
+- **300 pruebas automáticas en Vitest** (lógica de recomendaciones, sincronización, filtros, subtítulos, watch parties, manga, proveedores) y políticas RLS ejecutadas sobre la migración real en PostgreSQL embebido (PGlite); además de pruebas de extremo a extremo y accesibilidad con Playwright/axe, contratos Kotlin (`ReleaseContractsTest`) y verificación en emulador Android 15 en Actions.
 - **Row Level Security** en todas las tablas y funciones `SECURITY DEFINER` para las operaciones sensibles (control de salas, privacidad, bloqueos).
 - **Secretos fuera del cliente**: los tokens de AniList se cifran con AES-256-GCM; la clave de servicio solo existe en el servidor.
 - **Servidor endurecido**: firewall que solo admite a Cloudflare, SSH exclusivamente con llave, límites de memoria y reinicio automático si la web deja de responder.

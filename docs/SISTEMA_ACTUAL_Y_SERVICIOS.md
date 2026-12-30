@@ -1,6 +1,6 @@
 # Sistema Actual y Servicios en Producción
 
-> Mapa actualizado de lo que corre hoy en **Orunei / KAZE**, cómo se conectan la web, el resolver de video, AniList, PanBot y Ko-fi, y cómo desplegar cada pieza.
+> **Actualizado (30/12/2026):** Desde mediados de diciembre de 2026, la producción principal (web Next.js, `kaze-resolver` en systemd, Redis, `orunei-console`, Umami y descargas APK) opera en la VM privada de Azure `kaze-unified-vm` (ver [`deploy/azure-unified/README.md`](../deploy/azure-unified/README.md) y [`COMPILACION_EN_LA_NUBE.md`](COMPILACION_EN_LA_NUBE.md)) detrás de Cloudflare + Cloudflare Worker `orunei-stream` (`VPS_SEGMENT_WEIGHT=0`). PanBot corre en su VM de Azure (`deploy/panbot/README.md`). Las notas inferiores de VPS 2 (`ssh vps`) y del 4/12/2026 se conservan como referencia histórica.
 
 ---
 

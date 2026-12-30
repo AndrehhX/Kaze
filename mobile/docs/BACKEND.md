@@ -4,12 +4,7 @@ KAZE Mobile works fully in **guest mode** with no backend. Accounts, friends, co
 cloud library sync and online watch parties need a Supabase project. AniList account
 linking needs an AniList API client.
 
-> When this mobile app was built, the KAZE Web repository was **not available**, so this migration
-> was authored as a proposed shared-schema contract. The current workspace now contains the web app
-> and its own Supabase migrations, but this mobile schema has **not been verified against the live
-> production database**. Do not apply `supabase/migrations/20261101000000_kaze_core.sql` to the
-> production project without first comparing its tables, RPCs, and policies with the web schema and
-> the actual database. Use the compatibility checklist below as a review, not as proof of compatibility.
+> **Nota (30/12/2026):** Este documento recoge el borrador inicial de esquema cuando aún no existía acceso al repositorio web. Hoy **KAZE Web y Android comparten el mismo proyecto Supabase**: el esquema real y vigente de tablas/RPCs (`anime_library_entries`, `watch_progress`, `watch_party_rooms`, `watch_party_control`, `profiles`, etc.) está documentado en [`AGENTS.md`](../../AGENTS.md) y en `supabase/migrations/`. No apliques ni uses los nombres de tablas del borrador de abajo (`library_entries`, `watch_parties`) como contrato de producción.
 
 ## 1. Supabase
 
