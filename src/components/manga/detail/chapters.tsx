@@ -1,25 +1,57 @@
+"use client";
+
 import Link from "next/link";
+import { useMemo, useState } from "react";
 import { BookOpen, Info } from "lucide-react";
 import { chapterLabel, sortChapters, type MangaChapter, type MangaVolume } from "@/lib/manga/catalog";
 import { ChapterStatus } from "./interactive";
+
+type LangFilter = "all" | "es" | "en";
 
 /**
  * Chapter & volume catalog. Only providers with real catalogs (KAZE Originals today, licensed sources later) list chapters.
  * For AniList titles we never fabricate a chapter list from the total count.
  */
 export function ChapterCatalog({ mangaId, slug, chapters, volumes, tab }: { mangaId: number; slug: string; chapters: MangaChapter[]; volumes: MangaVolume[]; tab: "chapters" | "volumes" }) {
-  const sorted = sortChapters(chapters);
+  const sorted = useMemo(() => sortChapters(chapters), [chapters]);
+  const [langFilter, setLangFilter] = useState<LangFilter>("all");
+
+  const esCount = useMemo(() => sorted.filter((c) => c.language.toLowerCase().startsWith("es")).length, [sorted]);
+  const enCount = useMemo(() => sorted.filter((c) => c.language.toLowerCase().startsWith("en")).length, [sorted]);
+  const hasMultiLang = esCount > 0 && enCount > 0;
+
+  const visible = useMemo(() => {
+    if (langFilter === "es") return sorted.filter((c) => c.language.toLowerCase().startsWith("es"));
+    if (langFilter === "en") return sorted.filter((c) => c.language.toLowerCase().startsWith("en"));
+    return sorted;
+  }, [sorted, langFilter]);
+
   const firstNumbered = sorted.find((c) => c.kind === "regular" && c.sortKey > 0);
   const missingEarlyChapters = Boolean(firstNumbered && firstNumbered.sortKey > 2);
   return (
     <div>
-      <div role="tablist" aria-label="Catálogo" className="mb-5 flex gap-1.5">
-        <Link role="tab" aria-selected={tab === "chapters"} href={`/manga/${slug}/chapters`} className="k-chip" data-active={tab === "chapters"}>
-          Capítulos ({sorted.length})
-        </Link>
-        <Link role="tab" aria-selected={tab === "volumes"} href={`/manga/${slug}/volumes`} className="k-chip" data-active={tab === "volumes"}>
-          Volúmenes ({volumes.length})
-        </Link>
+      <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
+        <div role="tablist" aria-label="Catálogo" className="flex gap-1.5">
+          <Link role="tab" aria-selected={tab === "chapters"} href={`/manga/${slug}/chapters`} className="k-chip" data-active={tab === "chapters"}>
+            Capítulos ({sorted.length})
+          </Link>
+          <Link role="tab" aria-selected={tab === "volumes"} href={`/manga/${slug}/volumes`} className="k-chip" data-active={tab === "volumes"}>
+            Volúmenes ({volumes.length})
+          </Link>
+        </div>
+        {tab === "chapters" && hasMultiLang && (
+          <div role="group" aria-label="Idioma de los capítulos" className="flex gap-1.5">
+            <button type="button" className="k-chip" data-active={langFilter === "all"} onClick={() => setLangFilter("all")}>
+              Todos ({sorted.length})
+            </button>
+            <button type="button" className="k-chip" data-active={langFilter === "es"} onClick={() => setLangFilter("es")}>
+              Español ({esCount})
+            </button>
+            <button type="button" className="k-chip" data-active={langFilter === "en"} onClick={() => setLangFilter("en")}>
+              Inglés ({enCount})
+            </button>
+          </div>
+        )}
       </div>
       {tab === "chapters" ? (
         <>
@@ -32,7 +64,7 @@ export function ChapterCatalog({ mangaId, slug, chapters, volumes, tab }: { mang
             </div>
           )}
           <ol className="divide-y divide-line border-y border-line">
-            {sorted.map((c) => (
+            {visible.map((c) => (
               <li key={c.id}>
                 <Link href={`/manga/read/${slug}/${c.id}`} className="group flex items-center gap-4 px-2 py-3 hover:bg-[var(--k-btn-ghost)]">
                   <span className="km-number w-14 shrink-0 text-2xl text-muted">{c.number ?? "—"}</span>

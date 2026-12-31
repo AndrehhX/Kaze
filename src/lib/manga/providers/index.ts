@@ -2,36 +2,64 @@ import type { MangaChapter, ReadingAvailability } from "../catalog";
 import { demoMangaProvider } from "./demo";
 import { mangaDexProvider } from "./mangadex";
 import { isMangaPillChapterId, mangaPillProvider } from "./mangapill";
+import { isManhwaWebChapterId, manhwaWebProvider } from "./manhwaweb";
+import { isWeebCentralChapterId, weebCentralProvider } from "./weebcentral";
 import { officialLinksProvider } from "./official-links";
 import type { AvailabilityInput, ChapterCatalogProvider, ChapterContentProvider } from "./types";
 
+function langRank(lang?: string): number {
+  return lang?.toLowerCase().startsWith("es") ? 2 : 1;
+}
+
 /**
- * Fusiona capítulos de MangaDex (prioridad español) con respaldo de MangaPill
- * (inglés completo) cuando MangaDex no tiene la obra o faltan capítulos
- * iniciales por DMCA / enlaces externos.
+ * Fusiona capítulos priorizando Español (`es` / `es-la`) sobre Inglés (`en`) para
+ * el mismo número de capítulo y rellenando huecos (p. ej. falta Cap. 1 o capítulos
+ * intermedios por DMCA/licencia) con fuentes secundarias.
  */
 export function mergeChapterCatalogs(primary: MangaChapter[], fallback: MangaChapter[]): MangaChapter[] {
   if (!fallback.length) return primary;
   if (!primary.length) return fallback;
-  const coveredNumbers = new Set(
-    primary
-      .map((c) => (c.number ? Number.parseFloat(c.number) : NaN))
-      .filter((n) => !Number.isNaN(n)),
-  );
-  const extras = fallback.filter((c) => {
-    if (!c.number) return false;
+
+  const byKey = new Map<string, MangaChapter>();
+  const extras: MangaChapter[] = [];
+  const keyFor = (c: MangaChapter) => {
+    if (!c.number) return null;
     const n = Number.parseFloat(c.number);
-    return !Number.isNaN(n) && !coveredNumbers.has(n);
-  });
-  return [...primary, ...extras].sort((a, b) => a.sortKey - b.sortKey);
+    return Number.isNaN(n) ? null : `n:${n}`;
+  };
+
+  for (const c of primary) {
+    const k = keyFor(c);
+    if (!k) {
+      extras.push(c);
+      continue;
+    }
+    const cur = byKey.get(k);
+    if (!cur || langRank(c.language) > langRank(cur.language)) byKey.set(k, c);
+  }
+
+  for (const c of fallback) {
+    const k = keyFor(c);
+    if (!k) continue;
+    const cur = byKey.get(k);
+    if (!cur || langRank(c.language) > langRank(cur.language)) byKey.set(k, c);
+  }
+
+  return [...Array.from(byKey.values()), ...extras].sort((a, b) => a.sortKey - b.sortKey);
 }
 
-function needsEarlyChapterFallback(chapters: MangaChapter[]): boolean {
-  if (chapters.length === 0) return true;
-  const numbered = chapters.filter((c) => c.kind === "regular" && c.sortKey > 0);
-  if (!numbered.length) return true;
-  const minChapter = Math.min(...numbered.map((c) => c.sortKey));
-  return minChapter > 1.5;
+/** Detecta catálogo vacío, sin capítulo 1 o con huecos importantes entre capítulos. */
+export function hasChapterGaps(chapters: MangaChapter[]): boolean {
+  const regularInts = new Set(
+    chapters
+      .filter((c) => c.kind === "regular" && c.sortKey >= 1)
+      .map((c) => Math.floor(c.sortKey)),
+  );
+  if (regularInts.size === 0) return true;
+  const min = Math.min(...regularInts);
+  if (min > 1) return true;
+  const max = Math.max(...regularInts);
+  return max >= 5 && regularInts.size < max * 0.75;
 }
 
 export const anilistMangaProvider: ChapterCatalogProvider & ChapterContentProvider = {
@@ -40,16 +68,41 @@ export const anilistMangaProvider: ChapterCatalogProvider & ChapterContentProvid
   listEditions: (key) => mangaDexProvider.listEditions(key),
   async listChapters(key, opts) {
     const mdx = await mangaDexProvider.listChapters(key, opts);
-    if (opts?.language && opts.language !== "en") return mdx;
-    if (!needsEarlyChapterFallback(mdx)) return mdx;
-    const mp = await mangaPillProvider.listChapters(key, opts).catch(() => []);
-    return mergeChapterCatalogs(mdx, mp);
+    if (opts?.language && opts.language !== "en" && !opts.language.startsWith("es")) return mdx;
+
+    let merged = mdx;
+    const esChapters = merged.filter((c) => c.language.startsWith("es"));
+
+    // 1. Prioridad español: si no hay capítulos en español o tienen huecos (como Kaoru Hana o Pick Me Up),
+    // consultar ManhwaWeb en español antes de caer a fuentes en inglés.
+    if (opts?.language !== "en" && hasChapterGaps(esChapters)) {
+      const mw = await manhwaWebProvider.listChapters(key, opts).catch(() => []);
+      merged = mergeChapterCatalogs(merged, mw);
+    }
+
+    // 2. Respaldo en inglés (MangaPill + WeebCentral) solo si aún faltan capítulos iniciales o hay huecos.
+    if (opts?.language !== "es" && opts?.language !== "es-la" && hasChapterGaps(merged)) {
+      const [mpRes, wcRes] = await Promise.allSettled([
+        mangaPillProvider.listChapters(key, opts),
+        weebCentralProvider.listChapters(key, opts),
+      ]);
+      if (mpRes.status === "fulfilled") merged = mergeChapterCatalogs(merged, mpRes.value);
+      if (wcRes.status === "fulfilled") merged = mergeChapterCatalogs(merged, wcRes.value);
+    }
+
+    return opts?.language?.startsWith("es")
+      ? merged.filter((c) => c.language.startsWith("es"))
+      : opts?.language === "en"
+        ? merged.filter((c) => c.language === "en")
+        : merged;
   },
   listVolumes: (key) => mangaDexProvider.listVolumes(key),
-  getPages: (chapterId) =>
-    isMangaPillChapterId(chapterId)
-      ? mangaPillProvider.getPages(chapterId)
-      : mangaDexProvider.getPages(chapterId),
+  getPages(chapterId) {
+    if (isManhwaWebChapterId(chapterId)) return manhwaWebProvider.getPages(chapterId);
+    if (isWeebCentralChapterId(chapterId)) return weebCentralProvider.getPages(chapterId);
+    if (isMangaPillChapterId(chapterId)) return mangaPillProvider.getPages(chapterId);
+    return mangaDexProvider.getPages(chapterId);
+  },
 };
 
 /**
@@ -71,5 +124,5 @@ export function availabilityFor(input: AvailabilityInput): ReadingAvailability[]
   return [...demoMangaProvider.availabilityFor(input), ...officialLinksProvider.availabilityFor(input)];
 }
 
-export { demoMangaProvider, officialLinksProvider, mangaDexProvider, mangaPillProvider };
+export { demoMangaProvider, officialLinksProvider, mangaDexProvider, manhwaWebProvider, mangaPillProvider, weebCentralProvider };
 export * from "./types";

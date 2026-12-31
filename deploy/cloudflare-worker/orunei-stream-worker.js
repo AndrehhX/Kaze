@@ -109,6 +109,15 @@ const ALLOWED_CDN_DOMAINS = [
   'gogoanime.by',
   'mangapill.com',
   'readdetectiveconan.com',
+  'manhwaweb.com',
+  'uploads.manhwaweb.com',
+  'img1mw.xyz',
+  'img2mw.xyz',
+  'weebcentral.com',
+  'lastation.us',
+  'lowee.us',
+  'planeptune.us',
+  'compsci88.com',
   '123movieshd.se',
   'analytics.anixo.buzz',
   'mysubsplay.com',
@@ -655,6 +664,10 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
       effectiveReferer = 'https://vidtube.site/';
     } else if (url.includes('readdetectiveconan.com') || url.includes('mangapill.com')) {
       effectiveReferer = 'https://mangapill.com/';
+    } else if (url.includes('img1mw.xyz') || url.includes('img2mw.xyz') || url.includes('manhwaweb.com')) {
+      effectiveReferer = 'https://manhwaweb.com/';
+    } else if (url.includes('lastation.us') || url.includes('lowee.us') || url.includes('planeptune.us') || url.includes('compsci88.com') || url.includes('weebcentral.com')) {
+      effectiveReferer = 'https://weebcentral.com/';
     } else if (url.includes('broforgotsave.online') || url.includes('nexabloom.top') || url.includes('shiora.top') || url.includes('wintergrove.space') || url.includes('megaplay.buzz')) {
       effectiveReferer = 'https://megaplay.buzz/';
     } else if (url.includes('uwucdn.top') || url.includes('kwik.cx')) {

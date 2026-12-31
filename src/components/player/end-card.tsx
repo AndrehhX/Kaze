@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import Link from "next/link";
-import { BellRing, Check, PartyPopper, X } from "lucide-react";
+import { BellRing, BookOpen, Check, PartyPopper, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 
@@ -152,6 +152,9 @@ export function EndCard({ seriesId, seriesTitle }: { seriesId: string; seriesTit
               </Link>
             ))}
           </div>
+          <Link href={`/manga/continue/${seriesId}`} className="k-btn k-btn-ghost k-btn-sm mt-2.5 w-full justify-center text-xs text-white/90 hover:text-white">
+            <BookOpen className="size-3.5" aria-hidden /> Continuar historia en el manga
+          </Link>
         </>
       )}
     </div>

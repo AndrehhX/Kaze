@@ -48,8 +48,8 @@ function needsSeparateSpanishSubs(stream: ResolvedStream): boolean {
 /**
  * ¿`candidate` es mejor que `current` para el audio reproducido?
  * - Siempre gana la resolución real más alta (1080p > 720p > sin verificar).
- * - En japonés (`sub`), una fuente de subs aparte (AniFlow/AniDap) sin pistas en
- *   español no debe desplazar por defecto a una fuente en español (p. ej. AnimeAV1 MP4).
+ * - En japonés (`sub`) y doblaje inglés (`ingles`), una fuente de subs aparte
+ *   sin pistas en español no debe desplazar a una que sí traiga subtítulos en español.
  * - A igual resolución y cobertura de español: en doblaje español prefiere MP4 directo
  *   (0 peticiones al Worker); en japonés (`sub`) e inglés (`ingles`) prefiere HLS
  *   (subtítulos aparte sin quemar), manteniendo siempre el MP4 en el otro botón.
@@ -61,7 +61,7 @@ function isBetterStream(
 ): boolean {
   if (!candidate?.asset?.src) return false;
   if (!current?.asset?.src) return true;
-  if (audio === "sub") {
+  if (audio === "sub" || audio === "ingles") {
     const candidateReadableEs = !needsSeparateSpanishSubs(candidate) || hasSpanishSubtitles(candidate);
     const currentReadableEs = !needsSeparateSpanishSubs(current) || hasSpanishSubtitles(current);
     if (candidateReadableEs !== currentReadableEs) return candidateReadableEs;

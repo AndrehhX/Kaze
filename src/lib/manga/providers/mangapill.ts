@@ -2,6 +2,7 @@ import { getMangaDetail } from "@/lib/anilist/manga-service";
 import { BoundedTtlCache } from "@/lib/bounded-cache";
 import { toClientProxyUrl, USER_AGENT } from "@/lib/media/providers/stream/http";
 import { parseChapterNumber, type MangaChapter, type MangaEdition, type MangaVolume, type ReadingAsset } from "../catalog";
+import { extractMangaMatchData, pickBestMangaMatch } from "./title-match";
 import type { ChapterCatalogProvider, ChapterContentProvider, MangaProviderInfo } from "./types";
 
 /**
@@ -44,15 +45,6 @@ export function decodeMangaPillChapterId(chapterId: string): string | null {
   const parts = chapterId.slice(3).split("~").filter(Boolean);
   if (parts.length < 2) return null;
   return `/chapters/${parts[0]}/${parts.slice(1).join("-")}`;
-}
-
-function normalizeTitle(value: string): string {
-  return String(value || "")
-    .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, " ")
-    .trim();
 }
 
 export function parseMangaPillSearchResults(html: string): Array<{ path: string; title: string }> {
@@ -141,31 +133,23 @@ async function findMangaPillPath(anilistId: number): Promise<string | null> {
     return null;
   }
 
-  const wantedTitles = [
-    detail.title.english,
-    detail.title.romaji,
-    detail.title.userPreferred,
-    ...(detail.synonyms ?? []),
-  ].filter((t): t is string => Boolean(t && t.trim().length > 0));
-  const wantedNorms = [...new Set(wantedTitles.map(normalizeTitle).filter(Boolean))];
-  const queries = [...new Set([detail.title.english, detail.title.romaji].filter((q): q is string => Boolean(q?.trim())))];
+  const { wantedNorms, queries } = extractMangaMatchData(detail);
 
   let matchedPath: string | null = null;
   for (const q of queries) {
     const html = await mpFetchText(`${MANGAPILL_ORIGIN}/search?q=${encodeURIComponent(q)}`, 5500);
     if (!html) continue;
     const candidates = parseMangaPillSearchResults(html);
-    const exact = candidates.find((c) => wantedNorms.includes(normalizeTitle(c.title)));
-    if (exact) {
-      matchedPath = exact.path;
-      break;
-    }
-    const slugMatch = candidates.find((c) => {
-      const slugNorm = normalizeTitle(c.path.replace(/^\/manga\/\d+\//, ""));
-      return wantedNorms.some((w) => slugNorm === w);
-    });
-    if (slugMatch) {
-      matchedPath = slugMatch.path;
+    const match = pickBestMangaMatch(
+      candidates.map((c) => ({
+        path: c.path,
+        slug: c.path.replace(/^\/manga\/\d+\//, ""),
+        titles: [c.title],
+      })),
+      wantedNorms,
+    );
+    if (match) {
+      matchedPath = match.path;
       break;
     }
   }
