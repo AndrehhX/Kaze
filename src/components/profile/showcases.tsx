@@ -66,18 +66,30 @@ function Favorites({ d }: { d: ShowcaseData }) {
   return (
     <Card id="sc-fav" title={`Animes favoritos (${favorites.length})`}>
       {favorites.length ? (
-        <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
-          {favorites.slice(0, 12).map((e, i) => (
-            <li key={e.mediaId} style={{ rotate: `${((i % 3) - 1) * 1.5}deg` }} className="transition-transform hover:scale-105">
-              <Link href={`/anime/${e.mediaId}`} className="k-poster relative block aspect-[2/3] overflow-hidden rounded-lg shadow-md" title={e.media.title}>
-                <SafeImage src={e.media.cover ?? ""} alt={e.media.title} fill sizes="140px" className="object-cover" />
-              </Link>
-              <p className="mt-1 truncate text-center text-xs font-medium">{e.media.title}</p>
-            </li>
-          ))}
-        </ul>
+        <>
+          <ul className="grid grid-cols-3 gap-3 sm:grid-cols-4 md:grid-cols-6">
+            {favorites.slice(0, 12).map((e, i) => (
+              <li key={e.mediaId} style={{ rotate: `${((i % 3) - 1) * 1.5}deg` }} className="transition-transform hover:scale-105">
+                <Link href={`/anime/${e.mediaId}`} className="k-poster relative block aspect-[2/3] overflow-hidden rounded-lg shadow-md" title={e.media.title}>
+                  <SafeImage src={e.media.cover ?? ""} alt={e.media.title} fill sizes="140px" className="object-cover" />
+                  {e.score != null && (
+                    <span className="absolute bottom-1 right-1 rounded bg-black/75 px-1.5 py-0.5 text-[10px] font-bold text-white backdrop-blur-sm">
+                      ★ {e.score}
+                    </span>
+                  )}
+                </Link>
+                <p className="mt-1 truncate text-center text-xs font-medium">{e.media.title}</p>
+              </li>
+            ))}
+          </ul>
+          <div className="mt-4 flex justify-end">
+            <Link href="/library?tab=FAVORITES" className="text-xs font-semibold text-primary-ink hover:underline">
+              Ver todos los favoritos en Mi Biblioteca →
+            </Link>
+          </div>
+        </>
       ) : (
-        <p className="text-center text-sm text-muted">Aún no hay animes en favoritos. Márcalos con el corazón en el catálogo.</p>
+        <p className="text-center text-sm text-muted">Aún no hay animes en favoritos. Márcalos con el corazón en el catálogo o en tu biblioteca.</p>
       )}
     </Card>
   );

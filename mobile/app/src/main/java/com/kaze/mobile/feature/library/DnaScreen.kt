@@ -63,11 +63,11 @@ fun DnaScreen(onBack: () -> Unit, onBrowse: () -> Unit, vm: DnaViewModel = hiltV
     val dna by vm.dna.collectAsStateWithLifecycle()
     val demoMs by vm.demoWatchMs.collectAsStateWithLifecycle()
     Column(Modifier.fillMaxSize()) {
-        KazeTopBar("Anime DNA", onBack, subtitle = "Computed from your library on this device")
+        KazeTopBar("ADN Anime", onBack, subtitle = "Calculado con tu biblioteca en este dispositivo")
         val d = dna
         when {
             d == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { KazeSpinner() }
-            d.totalTitles == 0 -> EmptyState("No DNA yet", "Your DNA is built only from titles you add, rate and complete. Add a few to see it.", icon = Icons.Filled.Biotech, action = "Find anime", onAction = onBrowse)
+            d.totalTitles == 0 -> EmptyState("Aún sin ADN", "Tu ADN se arma solo con los títulos que añades, puntuas y completas.", icon = Icons.Filled.Biotech, action = "Buscar anime", onAction = onBrowse)
             else -> DnaContent(d, demoMs)
         }
     }
@@ -81,7 +81,7 @@ fun DnaContent(d: AnimeDna, demoWatchMs: Long, modifier: Modifier = Modifier) {
         item {
             KazeCard(Modifier.fillMaxWidth(), highlighted = true) {
                 Column {
-                    Text("YOUR ARCHETYPE", style = Kaze.type.overline, color = c.accentText)
+                    Text("TU ARQUETIPO", style = Kaze.type.overline, color = c.accentText)
                     Text(d.archetype, style = Kaze.type.display, color = c.text)
                     Text("Basado en los géneros que más ves y mejor calificas.", style = Kaze.type.bodySmall, color = c.textMuted)
                 }
@@ -89,23 +89,23 @@ fun DnaContent(d: AnimeDna, demoWatchMs: Long, modifier: Modifier = Modifier) {
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Stat("Titles", "${d.totalTitles}", Modifier.weight(1f))
-                Stat("Completed", "${d.completed}", Modifier.weight(1f))
-                Stat("Episodes", "${d.episodesWatched}", Modifier.weight(1f))
+                Stat("Títulos", "${d.totalTitles}", Modifier.weight(1f))
+                Stat("Completados", "${d.completed}", Modifier.weight(1f))
+                Stat("Episodios", "${d.episodesWatched}", Modifier.weight(1f))
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 Stat("Calif. promedio", d.averageScore?.let { "%.0f".format(it) } ?: "—", Modifier.weight(1f))
-                Stat("Est. hours", "~${d.estimatedHours}", Modifier.weight(1f))
-                Stat("Favourites", "${d.favoriteCount}", Modifier.weight(1f))
+                Stat("Horas est.", "~${d.estimatedHours}", Modifier.weight(1f))
+                Stat("Favoritos", "${d.favoriteCount}", Modifier.weight(1f))
             }
         }
-        item { Text("Est. hours assume 24 min per episode. In-app demo playback: ${demoWatchMs / 60_000} min.", style = Kaze.type.bodySmall, color = c.textMuted) }
+        item { Text("Las horas estimadas suponen 24 min por episodio. Demo local: ${demoWatchMs / 60_000} min.", style = Kaze.type.bodySmall, color = c.textMuted) }
         if (d.genreShare.isNotEmpty()) item {
             KazeCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text("Favourite genres", style = Kaze.type.title, color = c.text)
+                    Text("Géneros favoritos", style = Kaze.type.title, color = c.text)
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         GenreDonut(d.genreShare, palette, Modifier.size(140.dp))
                         Spacer(Modifier.width(16.dp))
@@ -125,7 +125,7 @@ fun DnaContent(d: AnimeDna, demoWatchMs: Long, modifier: Modifier = Modifier) {
         if (d.studios.isNotEmpty()) item {
             KazeCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Favourite studios", style = Kaze.type.title, color = c.text)
+                    Text("Estudios favoritos", style = Kaze.type.title, color = c.text)
                     val max = d.studios.maxOf { it.second }.toFloat()
                     d.studios.forEach { (s, n) ->
                         Text("$s · $n", style = Kaze.type.bodySmall, color = c.text)
@@ -157,9 +157,9 @@ fun DnaContent(d: AnimeDna, demoWatchMs: Long, modifier: Modifier = Modifier) {
         if (d.eras.isNotEmpty()) item {
             KazeCard(Modifier.fillMaxWidth()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Favourite eras", style = Kaze.type.title, color = c.text)
+                    Text("Épocas favoritas", style = Kaze.type.title, color = c.text)
                     val max = d.eras.maxOf { it.second }.toFloat()
-                    Row(Modifier.fillMaxWidth().height(100.dp).semantics { contentDescription = "Titles per decade: " + d.eras.joinToString { "${it.first} ${it.second}" } }, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.fillMaxWidth().height(100.dp).semantics { contentDescription = "Títulos por década: " + d.eras.joinToString { "${it.first} ${it.second}" } }, verticalAlignment = Alignment.Bottom, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         d.eras.forEach { (era, n) ->
                             Column(Modifier.weight(1f), horizontalAlignment = Alignment.CenterHorizontally) {
                                 Box(Modifier.fillMaxWidth().height((70 * n / max).dp.coerceAtLeast(4.dp)).clip(Kaze.style.chipShape).background(c.primary))
@@ -205,11 +205,11 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Int) -> Unit, vm: HistoryViewMode
     val history by vm.history.collectAsStateWithLifecycle()
     val c = Kaze.colors
     Column(Modifier.fillMaxSize()) {
-        KazeTopBar("Historial de visualización", onBack, subtitle = "In-app demo playback on this device")
+        KazeTopBar("Historial de visualización", onBack, subtitle = "Reproducción en este dispositivo")
         val h = history
         when {
             h == null -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) { KazeSpinner() }
-            h.isEmpty() -> EmptyState("Aún no has visto nada", "Episodes you play in KAZE appear here.", icon = Icons.Filled.History)
+            h.isEmpty() -> EmptyState("Aún no has visto nada", "Los episodios que reproduzcas en KAZE aparecerán aquí.", icon = Icons.Filled.History)
             else -> LazyColumn(contentPadding = PaddingValues(bottom = 120.dp)) {
                 items(h, key = { "${it.animeId}:${it.episode}" }) { p ->
                     Row(Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(p.animeId) }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -220,7 +220,7 @@ fun HistoryScreen(onBack: () -> Unit, onOpen: (Int) -> Unit, vm: HistoryViewMode
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(p.animeTitle, style = Kaze.type.titleSmall, color = c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            Text("Episode ${p.episode} · ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(p.updatedAt))}", style = Kaze.type.bodySmall, color = c.textMuted)
+                            Text("Episodio ${p.episode} · ${DateFormat.getDateTimeInstance(DateFormat.MEDIUM, DateFormat.SHORT).format(Date(p.updatedAt))}", style = Kaze.type.bodySmall, color = c.textMuted)
                         }
                         KazeIconButton(Icons.Filled.Delete, "Borrar historial de ${p.animeTitle}", { vm.clear(p.animeId) }, tint = c.textMuted)
                     }

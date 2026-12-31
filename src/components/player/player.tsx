@@ -41,7 +41,7 @@ import type { MediaSnapshot } from "@/lib/library/types";
 import { clamp, cn, formatDuration } from "@/lib/utils";
 import { useKazeMotion } from "@/lib/motion";
 import { useHls } from "./use-hls";
-import { activeCues, CAPTION_COLORS, CAPTION_SIZES, cueText, type Cue } from "./captions";
+import { activeCues, CAPTION_COLORS, CAPTION_SIZES, cueText, parseVttCues, type Cue } from "./captions";
 import { enhanceSupported, useEnhance, webgpuAvailable } from "./enhance";
 import { DEFAULT_PICTURE, PICTURE_PRESETS, pictureFilter, pictureValues, type EnhanceMode, type PicturePrefs } from "@/lib/player/picture";
 
@@ -158,6 +158,9 @@ export function Player({
   const [subId, setSubId] = useState<string | null>(null);
   const [subDelay, setSubDelay] = useState(0);
   const [cues, setCues] = useState<Cue[]>([]);
+  const [nativeFullscreen, setNativeFullscreen] = useState(false);
+  const [sidecarBlobs, setSidecarBlobs] = useState<Record<string, string>>({});
+  const sidecarCacheRef = useRef<Map<string, { blobUrl: string; cues: Cue[] }>>(new Map());
   const [showEpisodes, setShowEpisodes] = useState(false);
   const [nextCountdown, setNextCountdown] = useState<number | null>(null);
   // Último episodio disponible terminado: tarjeta discreta (cuándo sale el siguiente o recomendaciones).
@@ -474,6 +477,29 @@ export function Player({
     return () => document.removeEventListener("fullscreenchange", onFs);
   }, []);
 
+  // En iPhone / iPad, webkitEnterFullscreen abre QuickTime/AVPlayer y oculta nuestra capa HTML:
+  // activamos el TextTrack nativo mientras dura la pantalla completa nativa.
+  useEffect(() => {
+    if (!video) return;
+    const onBegin = () => setNativeFullscreen(true);
+    const onEnd = () => setNativeFullscreen(false);
+    video.addEventListener("webkitbeginfullscreen", onBegin);
+    video.addEventListener("webkitendfullscreen", onEnd);
+    return () => {
+      video.removeEventListener("webkitbeginfullscreen", onBegin);
+      video.removeEventListener("webkitendfullscreen", onEnd);
+    };
+  }, [video]);
+
+  // Limpiar object URLs creados para subtítulos al cambiar de episodio/desmontar.
+  useEffect(() => {
+    const cache = sidecarCacheRef.current;
+    return () => {
+      for (const entry of cache.values()) URL.revokeObjectURL(entry.blobUrl);
+      cache.clear();
+    };
+  }, [asset.src]);
+
   const toggleFullscreen = useCallback(async () => {
     const el = fullscreenTarget();
     if (!el) return;
@@ -670,18 +696,52 @@ export function Player({
 
   useEffect(() => {
     if (!video) return;
+    let cancelled = false;
     const sel = hs.subtitleTracks.find((t) => t.id === subId);
     if (sel?.source === "hls") setHlsSubtitle(sel.hlsIndex!);
     else setHlsSubtitle(-1);
+
     let track: TextTrack | null = null;
     const resolve = () => {
-      for (const t of Array.from(video.textTracks)) t.mode = "hidden";
+      for (const t of Array.from(video.textTracks)) {
+        const isMatch =
+          sel &&
+          ((sel.source === "sidecar" && t === subTrackEls.current[sel.id]?.track) ||
+            (sel.source !== "sidecar" && t.label === sel.label && (t.kind === "subtitles" || t.kind === "captions")));
+        t.mode = nativeFullscreen && isMatch ? "showing" : "hidden";
+      }
       if (!sel) return null;
       if (sel.source === "sidecar") return subTrackEls.current[sel.id]?.track ?? null;
       return Array.from(video.textTracks).find((t) => t.label === sel.label && (t.kind === "subtitles" || t.kind === "captions")) ?? null;
     };
     track = resolve();
+
+    // Si es un sidecar (.vtt), lo descargamos y parseamos en JS + lo convertimos a blob:
+    // same-origin para que iPhone Safari / PWA nunca lo bloquee ni en línea ni en fullscreen.
+    const sideAsset = sel?.source === "sidecar" ? asset.subtitles[Number(sel.id.replace("side-", ""))] : null;
+    if (sideAsset?.src) {
+      const cached = sidecarCacheRef.current.get(sideAsset.src);
+      if (cached) {
+        setCues(cached.cues);
+      } else {
+        void fetch(sideAsset.src)
+          .then((r) => (r.ok ? r.text() : ""))
+          .then((text) => {
+            if (cancelled || !text) return;
+            const parsed = parseVttCues(text);
+            const blobUrl = URL.createObjectURL(new Blob([text], { type: "text/vtt;charset=utf-8" }));
+            sidecarCacheRef.current.set(sideAsset.src, { blobUrl, cues: parsed });
+            setSidecarBlobs((prev) => (prev[sideAsset.src] === blobUrl ? prev : { ...prev, [sideAsset.src]: blobUrl }));
+            if (parsed.length) setCues(parsed);
+          })
+          .catch(() => {});
+      }
+    }
+
     const read = () => {
+      if (sideAsset?.src && sidecarCacheRef.current.get(sideAsset.src)?.cues.length) {
+        return;
+      }
       // Keep the same array when there is nothing to show so React can bail out.
       if (!track?.cues) return setCues((c) => (c.length ? [] : c));
       setCues(Array.from(track.cues).map((c) => ({ start: c.startTime, end: c.endTime, text: cueText((c as VTTCue).text ?? "") })));
@@ -697,12 +757,13 @@ export function Player({
     const poll = setInterval(read, 2000); // segmented subtitle playlists append cues over time
     track?.addEventListener("cuechange", read);
     return () => {
+      cancelled = true;
       video.textTracks.removeEventListener("addtrack", onAdd);
       trackEl?.removeEventListener("load", read);
       track?.removeEventListener("cuechange", read);
       clearInterval(poll);
     };
-  }, [subId, hs.subtitleTracks, video, setHlsSubtitle]);
+  }, [subId, hs.subtitleTracks, video, setHlsSubtitle, nativeFullscreen, asset.subtitles]);
 
   const visibleCues = subId ? activeCues(cues, time, subDelay) : [];
 
@@ -854,7 +915,7 @@ export function Player({
       >
         <video ref={refVideo} className="absolute inset-0 size-full" style={videoFilter ? { filter: videoFilter } : undefined} playsInline crossOrigin={frameAccessible ? "anonymous" : undefined} preload="metadata" {...({ "x-webkit-airplay": "allow" } as Record<string, string>)} onClick={() => (menu ? setMenu(null) : togglePlay())} onDoubleClick={toggleFullscreen}>
           {asset.subtitles.map((s, i) => (
-            <track key={s.src} ref={(el) => void (subTrackEls.current[`side-${i}`] = el)} kind="subtitles" src={s.src} srcLang={s.lang} label={s.label} />
+            <track key={s.src} ref={(el) => void (subTrackEls.current[`side-${i}`] = el)} kind="subtitles" src={sidecarBlobs[s.src] ?? s.src} srcLang={s.lang} label={s.label} />
           ))}
         </video>
         {/* Mejorar imagen (Anime4K): tapa el video con la versión reescalada; los clics siguen yendo al video. */}

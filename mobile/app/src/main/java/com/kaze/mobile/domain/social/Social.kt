@@ -228,14 +228,14 @@ data class PartyMember(@SerialName("user_id") val userId: String, @SerialName("j
 object UsernameRules {
     private val pattern = Regex("^[A-Za-z0-9_]{3,24}$")
     fun isValid(u: String) = pattern.matches(u)
-    const val HINT = "3–24 letters, numbers or underscores"
+    const val HINT = "Entre 3 y 24 caracteres: letras, números o guion bajo (_)"
 }
 
 object PasswordRules {
     fun problems(p: String): List<String> = buildList {
-        if (p.length < 10) add("at least 10 characters")
-        if (p.none { it.isDigit() }) add("a number")
-        if (p.none { it.isLetter() }) add("a letter")
+        if (p.length < 10) add("al menos 10 caracteres")
+        if (p.none { it.isDigit() }) add("un número")
+        if (p.none { it.isLetter() }) add("una letra")
     }
 }
 

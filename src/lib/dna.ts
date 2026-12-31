@@ -19,7 +19,23 @@ export type Dna = {
   completionRate: number | null;
 };
 
-const DAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAYS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
+
+const FORMAT_LABELS: Record<string, string> = {
+  TV: "Serie TV",
+  MOVIE: "Película",
+  OVA: "OVA",
+  ONA: "ONA",
+  SPECIAL: "Especial",
+  TV_SHORT: "Corto TV",
+  MUSIC: "Música",
+  UNKNOWN: "Otro",
+};
+
+export function formatLabel(format: string | null | undefined): string {
+  const key = (format ?? "UNKNOWN").toUpperCase();
+  return FORMAT_LABELS[key] ?? format ?? "Otro";
+}
 
 export function computeDna(entries: LibraryEntry[]): Dna {
   const tally = <K extends string>(keys: K[]) => {
@@ -45,7 +61,7 @@ export function computeDna(entries: LibraryEntry[]): Dna {
 
   const studios = [...tally(watched.map((e) => e.media.studio).filter(Boolean) as string[]).entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count).slice(0, 8);
   const eras = [...tally(watched.filter((e) => e.media.year).map((e) => `${Math.floor(e.media.year! / 10) * 10}s`)).entries()].map(([decade, count]) => ({ decade, count })).sort((a, b) => a.decade.localeCompare(b.decade));
-  const formats = [...tally(entries.map((e) => e.media.format ?? "Unknown")).entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
+  const formats = [...tally(entries.map((e) => e.media.format ?? "UNKNOWN")).entries()].map(([name, count]) => ({ name, count })).sort((a, b) => b.count - a.count);
   const statuses = [...tally(entries.map((e) => e.status)).entries()].map(([status, count]) => ({ status, count }));
   const buckets = ["1–49", "50–59", "60–69", "70–79", "80–89", "90–100"];
   const scoreBuckets = buckets.map((bucket) => ({

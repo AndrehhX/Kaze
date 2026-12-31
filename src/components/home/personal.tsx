@@ -203,10 +203,10 @@ function AiringLine({ status }: { status?: Airing }) {
     return (
       <p className="mt-1 inline-flex items-center gap-1.5 text-xs font-semibold text-fg">
         <span className="size-1.5 rounded-full bg-accent" aria-hidden />
-        {status.unwatched} new episode{status.unwatched > 1 ? "s" : ""} aired
+        {status.unwatched} {status.unwatched === 1 ? "episodio nuevo emitido" : "episodios nuevos emitidos"}
       </p>
     );
-  if (status.nextEpisode) return <p className="mt-1 text-xs text-muted">Episode {status.nextEpisode} airs {status.inDays === 0 ? "today" : `in ${status.inDays}d`}</p>;
+  if (status.nextEpisode) return <p className="mt-1 text-xs text-muted">El episodio {status.nextEpisode} sale {status.inDays === 0 ? "hoy" : `en ${status.inDays}d`}</p>;
   return <p className="mt-1 text-xs text-muted">Al día con todos los episodios emitidos</p>;
 }
 

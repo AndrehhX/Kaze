@@ -1,8 +1,9 @@
 "use client";
 
+import Link from "next/link";
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useState } from "react";
-import { ArrowRight, X } from "lucide-react";
+import { ArrowRight, Heart, ShieldCheck, X } from "lucide-react";
 import { useKazeMotion } from "@/lib/motion";
 import { DISCORD_INVITE_URL } from "./nav-config";
 
@@ -141,14 +142,43 @@ export function DiscordAnnouncementModal() {
         <div className="fixed inset-0 z-[125] flex items-center justify-center p-4 sm:p-6" role="dialog" aria-modal="true" aria-labelledby="discord-announcement-title">
           <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0.05 : 0.2 }} onClick={handleDismiss} className="fixed inset-0 bg-black/65 backdrop-blur-[4px]" aria-hidden="true" />
           <motion.div {...motionProps} className="k-panel relative w-full max-w-[480px] overflow-hidden !bg-surface !p-0 shadow-2xl border border-line/60">
-            <div className={`relative h-36 w-full overflow-hidden ${isDiscord ? "bg-[url('/announcements/discord-banner.jpg')] bg-cover bg-center" : "bg-gradient-to-br from-accent/40 via-surface-elevated to-surface"}`}><div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/15 to-transparent" /><button type="button" onClick={handleDismiss} className="k-btn k-btn-ghost k-btn-icon k-btn-sm absolute right-3 top-3 z-10 !bg-surface/80 !backdrop-blur-md text-fg" aria-label="Cerrar anuncio"><X className="size-4" /></button></div>
+            <div className={`relative h-40 w-full overflow-hidden ${isDiscord ? "bg-[url('/announcements/discord-banner.jpg')] bg-cover bg-center" : "bg-gradient-to-br from-accent/40 via-surface-elevated to-surface"}`}>
+              <div className="absolute inset-0 bg-gradient-to-t from-surface via-surface/30 to-black/25" />
+              {isDiscord && (
+                <div className="absolute bottom-3 left-5 z-10 inline-flex items-center gap-2 rounded-full border border-[#5865F2]/40 bg-[#5865F2]/90 px-3 py-1 text-[11px] font-semibold text-white shadow-lg backdrop-blur-md">
+                  <DiscordIcon className="size-3.5 fill-white" />
+                  <span>Comunidad Oficial · Pan con mantequilla × Orunei</span>
+                </div>
+              )}
+              <button type="button" onClick={handleDismiss} className="k-btn k-btn-ghost k-btn-icon k-btn-sm absolute right-3 top-3 z-10 !bg-surface/80 !backdrop-blur-md text-fg" aria-label="Cerrar anuncio">
+                <X className="size-4" />
+              </button>
+            </div>
             <div className="p-5 sm:p-6">
-              <div className="flex items-center gap-2"><span className="k-label font-semibold flex items-center gap-1.5 text-accent">{isDiscord && <DiscordIcon className="size-3.5" />}{isDiscord ? "Comunidad Oficial · 公式コミュニティ" : "Aviso de KAZE"}</span></div>
+              {!isDiscord && <span className="k-label font-semibold text-accent">Aviso de KAZE</span>}
               <h2 id="discord-announcement-title" className="font-display mt-1 text-2xl font-bold leading-tight text-fg tracking-tight">{announcement.title}</h2>
               <p className="mt-2 whitespace-pre-line text-sm leading-relaxed text-muted">{announcement.message}</p>
-              {isDiscord && <div className="mt-4 flex flex-wrap gap-1.5"><span className="k-chip border-[#5865F2]/20 text-xs">🍿 Watch Parties en vivo</span><span className="k-chip text-xs">💬 Anime & Manga chat</span><span className="k-chip text-xs">🌟 Beta Testers KAZE APK</span><span className="k-chip text-xs">🧈 Pan con mantequilla</span></div>}
-              <div className="mt-6 flex flex-col gap-2">
-                {announcement.url && <a href={announcement.url} target="_blank" rel="noopener noreferrer" onClick={handleDismiss} className="k-btn w-full justify-center py-2.5 text-sm bg-[#5865F2] hover:bg-[#4752C4] text-white font-medium shadow-[0_0_20px_rgba(88,101,242,0.35)] transition-all flex items-center gap-2 rounded-[var(--k-radius-btn)]">{isDiscord && <DiscordIcon className="size-4 fill-white" />}<span>{announcement.buttonText || "Ver más"}</span><ArrowRight className="size-4 ml-auto" /></a>}
+              {isDiscord && (
+                <>
+                  <div className="mt-4 flex flex-wrap gap-1.5">
+                    <span className="k-chip border-[#5865F2]/25 bg-[#5865F2]/10 text-xs">🍿 Watch Parties en vivo</span>
+                    <span className="k-chip text-xs">💬 Anime &amp; Manga</span>
+                    <span className="k-chip text-xs">📱 Novedades Web y APK</span>
+                    <span className="k-chip text-xs">🛡️ Reportes directos</span>
+                  </div>
+                  <div className="mt-4 flex items-center justify-between gap-3 rounded-xl border border-line/70 bg-elevated/50 px-3.5 py-2.5 text-xs text-muted">
+                    <span className="flex items-center gap-1.5">
+                      <ShieldCheck className="size-3.5 shrink-0 text-primary-ink" aria-hidden />
+                      100 % gratis, sin anuncios ni venta de datos.
+                    </span>
+                    <Link href="/apoyar" onClick={handleDismiss} className="inline-flex shrink-0 items-center gap-1 font-semibold text-primary-ink hover:underline">
+                      <Heart className="size-3" aria-hidden /> Apoyar
+                    </Link>
+                  </div>
+                </>
+              )}
+              <div className="mt-5 flex flex-col gap-2">
+                {announcement.url && <a href={announcement.url} target="_blank" rel="noopener noreferrer" onClick={handleDismiss} className="k-btn w-full justify-center py-2.5 text-sm bg-[#5865F2] hover:bg-[#4752C4] text-white font-medium shadow-[0_0_24px_rgba(88,101,242,0.4)] transition-all flex items-center gap-2 rounded-[var(--k-radius-btn)]">{isDiscord && <DiscordIcon className="size-4 fill-white" />}<span>{announcement.buttonText || "Ver más"}</span><ArrowRight className="size-4 ml-auto" /></a>}
                 <button type="button" onClick={handleDismiss} className="k-btn k-btn-ghost w-full justify-center text-xs text-muted hover:text-fg">No volver a mostrar</button>
               </div>
             </div>

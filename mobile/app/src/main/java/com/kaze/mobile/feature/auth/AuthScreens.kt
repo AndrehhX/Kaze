@@ -160,14 +160,14 @@ class AuthViewModel @Inject constructor(
     }
     fun register(email: String, password: String, username: String) = run({ auth.register(email, password, username) }) { signedIn ->
         if (signedIn == true) FormState(done = true)
-        else FormState(info = "Check $email for a confirmation link. Open it on this phone to finish signing in.")
+        else FormState(info = "Revisa $email para confirmar tu correo. Abre el enlace en este teléfono para terminar.")
     }
-    fun reset(email: String) = run({ auth.sendReset(email) }) { FormState(info = "If an account exists for $email, a reset link is on its way. Open it on this phone.") }
-    fun resend(email: String) = run({ auth.resendVerification(email) }) { FormState(info = "Verification email sent again.") }
-    fun newPassword(p: String) = run({ auth.setNewPassword(p) }) { FormState(done = true, info = "Password updated.") }
+    fun reset(email: String) = run({ auth.sendReset(email) }) { FormState(info = "Si existe una cuenta con $email, enviamos un enlace para restablecerla.") }
+    fun resend(email: String) = run({ auth.resendVerification(email) }) { FormState(info = "Correo de verificación reenviado.") }
+    fun newPassword(p: String) = run({ auth.setNewPassword(p) }) { FormState(done = true, info = "Contraseña actualizada.") }
     fun refresh() = run({ auth.refresh() }) { FormState() }
     fun signOut() = viewModelScope.launch { auth.signOut() }
-    fun deleteAccount() = run({ social.deleteAccount() }) { FormState(done = true, info = "Your account and all its data were deleted.") }
+    fun deleteAccount() = run({ social.deleteAccount() }) { FormState(done = true, info = "Tu cuenta y todos sus datos fueron eliminados.") }
     fun clear() { _form.value = FormState() }
 }
 
@@ -176,9 +176,9 @@ fun BackendNotConfiguredCard(modifier: Modifier = Modifier) {
     val c = Kaze.colors
     KazeCard(modifier.fillMaxWidth()) {
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text("KAZE accounts aren't configured in this build", style = Kaze.type.title, color = c.text)
+            Text("Las cuentas de KAZE no están configuradas en esta compilación", style = Kaze.type.title, color = c.text)
             Text(
-                "Accounts, friends, community posts and online watch parties need a Supabase project. Add SUPABASE_URL and SUPABASE_ANON_KEY to local.properties and rebuild (see docs/BACKEND.md). Everything else works in guest mode.",
+                "Las cuentas, amigos, comunidad y salas necesitan Supabase configurado en local.properties. Todo lo demás funciona en modo invitado.",
                 style = Kaze.type.bodySmall, color = c.textMuted,
             )
         }
@@ -301,6 +301,8 @@ private fun GoogleAccessButton(enabled: Boolean, onClick: () -> Unit) {
 @Composable
 fun RegisterScreen(onBack: () -> Unit, onDone: () -> Unit, vm: AuthViewModel = hiltViewModel()) {
     val form by vm.form.collectAsStateWithLifecycle()
+    val context = LocalContext.current
+    val c = Kaze.colors
     var email by rememberSaveable { mutableStateOf("") }
     var username by rememberSaveable { mutableStateOf("") }
     var password by rememberSaveable { mutableStateOf("") }
@@ -310,13 +312,34 @@ fun RegisterScreen(onBack: () -> Unit, onDone: () -> Unit, vm: AuthViewModel = h
         KazeTopBar("Crear cuenta", onBack)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (!vm.isConfigured) BackendNotConfiguredCard()
-            AuthField("Username", username, { username = it.take(24) }, hint = UsernameRules.HINT)
+            AuthField("Nombre de usuario", username, { username = it.take(24) }, hint = UsernameRules.HINT)
             AuthField("Correo electrónico", email, { email = it.take(254) }, keyboard = KeyboardType.Email)
-            AuthField("Contraseña", password, { password = it.take(128) }, password = true, hint = if (password.isEmpty()) "At least 10 characters with letters and numbers" else if (pwProblems.isEmpty()) "Strong enough ✓" else "Needs " + pwProblems.joinToString(", "))
+            AuthField("Contraseña", password, { password = it.take(128) }, password = true, hint = if (password.isEmpty()) "Al menos 10 caracteres con letras y números" else if (pwProblems.isEmpty()) "Segura ✓" else "Falta " + pwProblems.joinToString(", "))
             FormMessages(form)
             KazeButton("Crear cuenta", { vm.register(email, password, username) }, loading = form.busy, enabled = vm.isConfigured && form.info == null, modifier = Modifier.fillMaxWidth())
-            if (form.info != null) KazeButton("Resend email", { vm.resend(email) }, kind = KazeButtonKind.Ghost)
-            Text("We'll email you a confirmation link. Your local library stays on this device until you choose to sync it.", style = Kaze.type.bodySmall, color = Kaze.colors.textMuted)
+            if (form.info != null) KazeButton("Reenviar correo", { vm.resend(email) }, kind = KazeButtonKind.Ghost)
+            Text("Te enviaremos un enlace de confirmación. Tu biblioteca local se queda en tu dispositivo hasta que elijas sincronizarla.", style = Kaze.type.bodySmall, color = c.textMuted)
+            KazeCard(Modifier.fillMaxWidth()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("Tus datos no se venden ni se roban", style = Kaze.type.titleSmall, color = c.text)
+                    Text(
+                        "Tu correo solo sirve para confirmar la cuenta y guardar tus listas, favoritos y progreso. Cero anuncios ni rastreadores.",
+                        style = Kaze.type.bodySmall, color = c.textMuted,
+                    )
+                    Text(
+                        "KAZE se mantiene gratis gracias a la comunidad. Si disfrutas la app, puedes apoyar con una pequeña donación o saludar en Discord.",
+                        style = Kaze.type.bodySmall, color = c.textMuted,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        TextButton({ runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://www.orunei.sbs/apoyar"))) } }) {
+                            Text("Apoyar KAZE")
+                        }
+                        TextButton({ runCatching { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse("https://discord.gg/eYpw7aVUdp"))) } }) {
+                            Text("Discord")
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -326,13 +349,13 @@ fun PasswordRecoveryScreen(onBack: () -> Unit, vm: AuthViewModel = hiltViewModel
     val form by vm.form.collectAsStateWithLifecycle()
     var email by rememberSaveable { mutableStateOf("") }
     Column(Modifier.fillMaxSize().imePadding()) {
-        KazeTopBar("Reset password", onBack)
+        KazeTopBar("Restablecer contraseña", onBack)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             if (!vm.isConfigured) BackendNotConfiguredCard()
-            Text("Enter your account email. We'll send a secure, single-use link that opens KAZE to choose a new password.", style = Kaze.type.body, color = Kaze.colors.textMuted)
+            Text("Escribe el correo de tu cuenta. Te enviaremos un enlace seguro de un solo uso para elegir una nueva contraseña.", style = Kaze.type.body, color = Kaze.colors.textMuted)
             AuthField("Correo electrónico", email, { email = it.take(254) }, keyboard = KeyboardType.Email)
             FormMessages(form)
-            KazeButton("Send reset link", { vm.reset(email) }, loading = form.busy, enabled = vm.isConfigured, modifier = Modifier.fillMaxWidth())
+            KazeButton("Enviar enlace", { vm.reset(email) }, loading = form.busy, enabled = vm.isConfigured, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -343,11 +366,11 @@ fun NewPasswordScreen(onDone: () -> Unit, vm: AuthViewModel = hiltViewModel()) {
     var password by rememberSaveable { mutableStateOf("") }
     if (form.done) { vm.clear(); onDone() }
     Column(Modifier.fillMaxSize().imePadding()) {
-        KazeTopBar("Choose a new password", onDone)
+        KazeTopBar("Elige una nueva contraseña", onDone)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-            AuthField("New password", password, { password = it.take(128) }, password = true, hint = PasswordRules.problems(password).let { if (it.isEmpty()) "Strong enough ✓" else "Needs " + it.joinToString(", ") })
+            AuthField("Nueva contraseña", password, { password = it.take(128) }, password = true, hint = PasswordRules.problems(password).let { if (it.isEmpty()) "Segura ✓" else "Falta " + it.joinToString(", ") })
             FormMessages(form)
-            KazeButton("Update password", { vm.newPassword(password) }, loading = form.busy, modifier = Modifier.fillMaxWidth())
+            KazeButton("Actualizar contraseña", { vm.newPassword(password) }, loading = form.busy, modifier = Modifier.fillMaxWidth())
         }
     }
 }
@@ -361,30 +384,30 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
     val c = Kaze.colors
     if (form.done) { vm.clear(); onSignedOut() }
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        KazeTopBar("Account", onBack)
+        KazeTopBar("Cuenta", onBack)
         Column(Modifier.padding(20.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
             when (val s = state) {
                 AuthState.NotConfigured -> BackendNotConfiguredCard()
                 AuthState.SignedOut -> {
-                    Text("You're using KAZE as a guest.", style = Kaze.type.title, color = c.text)
+                    Text("Estás usando KAZE como invitado.", style = Kaze.type.title, color = c.text)
                     KazeButton("Iniciar sesión o crear cuenta", onLogin, modifier = Modifier.fillMaxWidth())
                 }
                 is AuthState.SignedIn -> {
                     KazeCard(Modifier.fillMaxWidth()) {
                         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Text(s.user.email ?: "Signed in", style = Kaze.type.title, color = c.text)
-                            Text(if (s.emailVerified) "Email verified ✓" else "Email not verified yet", style = Kaze.type.bodySmall, color = if (s.emailVerified) c.success else c.warning)
-                            Text("Session stored encrypted with the Android Keystore.", style = Kaze.type.bodySmall, color = c.textMuted)
+                            Text(s.user.email ?: "Sesión activa", style = Kaze.type.title, color = c.text)
+                            Text(if (s.emailVerified) "Correo verificado ✓" else "Correo aún sin verificar", style = Kaze.type.bodySmall, color = if (s.emailVerified) c.success else c.warning)
+                            Text("Sesión cifrada en el almacén seguro de Android.", style = Kaze.type.bodySmall, color = c.textMuted)
                         }
                     }
                     if (!s.emailVerified) {
-                        KazeButton("Resend verification email", { s.user.email?.let(vm::resend) }, kind = KazeButtonKind.Secondary)
-                        KazeButton("I've verified — refresh", vm::refresh, kind = KazeButtonKind.Ghost)
+                        KazeButton("Reenviar correo de verificación", { s.user.email?.let(vm::resend) }, kind = KazeButtonKind.Secondary)
+                        KazeButton("Ya verifiqué — actualizar", vm::refresh, kind = KazeButtonKind.Ghost)
                     }
                     FormMessages(form)
-                    KazeButton("Sign out", { vm.signOut(); onSignedOut() }, kind = KazeButtonKind.Secondary, modifier = Modifier.fillMaxWidth())
+                    KazeButton("Cerrar sesión", { vm.signOut(); onSignedOut() }, kind = KazeButtonKind.Secondary, modifier = Modifier.fillMaxWidth())
                     Spacer(Modifier.height(24.dp))
-                    Text("Danger zone", style = Kaze.type.title, color = c.error)
+                    Text("Zona de peligro", style = Kaze.type.title, color = c.error)
                     Text("Eliminar tu cuenta borrará permanentemente tu perfil, amigos, reseñas, debates, biblioteca en la nube y salas compartidas del servidor. Tu biblioteca en este dispositivo se mantendrá salvo que decidas limpiarla.", style = Kaze.type.bodySmall, color = c.textMuted)
                     KazeButton("Eliminar cuenta", { confirmDelete = true }, kind = KazeButtonKind.Ghost)
                 }
@@ -397,11 +420,11 @@ fun AccountScreen(onBack: () -> Unit, onLogin: () -> Unit, onSignedOut: () -> Un
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text("Esta acción no se puede deshacer. Escribe ELIMINAR para confirmar.")
-                AuthField("Confirmation", typed, { typed = it.take(10) })
+                AuthField("Confirmación", typed, { typed = it.take(10) })
             }
         },
-        confirmButton = { TextButton({ vm.deleteAccount(); confirmDelete = false }, enabled = typed == "ELIMINAR") { Text("Delete forever", color = c.error) } },
-        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancel") } },
+        confirmButton = { TextButton({ vm.deleteAccount(); confirmDelete = false }, enabled = typed == "ELIMINAR") { Text("Eliminar para siempre", color = c.error) } },
+        dismissButton = { TextButton({ confirmDelete = false }) { Text("Cancelar") } },
         containerColor = c.surface,
     )
 }

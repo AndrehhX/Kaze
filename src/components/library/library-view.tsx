@@ -264,9 +264,11 @@ export function LibraryView() {
         ))}
         <Link href="/library/collections" className="k-card flex min-w-36 shrink-0 flex-col items-start gap-0.5 px-4 py-3">
           <span className="flex w-full items-center justify-between gap-3 text-sm font-semibold">
-            Colecciones <FolderOpen className="size-4 text-primary-ink" aria-hidden />
+            Listas <FolderOpen className="size-4 text-primary-ink" aria-hidden />
           </span>
-          <span className="text-[0.6875rem] text-muted">{Object.keys(collections).length} custom</span>
+          <span className="text-[0.6875rem] text-muted">
+            {Object.keys(collections).length} {Object.keys(collections).length === 1 ? "personalizada" : "personalizadas"}
+          </span>
         </Link>
       </nav>
 
@@ -295,7 +297,7 @@ export function LibraryView() {
         <button className="k-btn k-btn-ghost k-btn-sm" aria-pressed={selecting} onClick={() => (setSelecting((s) => !s), setSelected(new Set()))}>
           <CheckSquare className="size-4" aria-hidden /> Seleccionar
         </button>
-        <div className="flex rounded-[var(--k-radius-btn)] bg-[var(--k-btn-ghost)] p-1" role="group" aria-label="Layout">
+        <div className="flex rounded-[var(--k-radius-btn)] bg-[var(--k-btn-ghost)] p-1" role="group" aria-label="Vista">
           <button className={cn("k-btn k-btn-icon k-btn-sm", view === "grid" && "bg-surface shadow")} aria-pressed={view === "grid"} aria-label="Cuadrícula" onClick={() => setView("grid")}>
             <LayoutGrid className="size-4" />
           </button>

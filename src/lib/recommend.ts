@@ -118,7 +118,11 @@ export function scoreCandidate(m: MediaCard, ctx: RecContext): Recommendation | 
     factors.push({ label: "Popularidad", value: Math.min(6, Math.log10(m.popularity) * 1.2), reason: "Muy visto" });
   }
 
-  if (m.status === "RELEASING") factors.push({ label: "En emisión", value: 3, reason: "En emisión ahora" });
+    if (m.format === "OVA" || m.format === "ONA") {
+      // Pequeño ajuste para que cortos sin nota no desplacen a series principales.
+      factors.push({ label: "Formato corto", value: -2, reason: "Episodios especiales" });
+    }
+    if (m.status === "RELEASING") factors.push({ label: "En emisión", value: 3, reason: "En emisión ahora" });
 
   const score = factors.reduce((s, f) => s + f.value, 0);
   if (score <= 0) return null;
@@ -170,8 +174,8 @@ export function pickSeed(entries: LibraryEntry[]): LibraryEntry | null {
 export function rankSeeds(entries: LibraryEntry[]): LibraryEntry[] {
   return entries
     .filter((e) => e.status === "COMPLETED" || e.status === "REPEATING" || e.status === "CURRENT" || e.favorite)
-    .filter((e) => e.score == null || e.score >= 60)
-    .map((e) => ({ e, s: (e.score ?? 65) + (e.favorite ? 25 : 0) + (e.status === "COMPLETED" ? 5 : 0) + e.updatedAt / 1e13 }))
+    .filter((e) => e.favorite || e.score == null || e.score >= 60)
+    .map((e) => ({ e, s: (e.score ?? 65) + (e.favorite ? 32 : 0) + (e.status === "COMPLETED" ? 5 : 0) + e.updatedAt / 1e13 }))
     .sort((a, b) => b.s - a.s)
     .map(({ e }) => e);
 }

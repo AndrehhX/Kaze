@@ -2,7 +2,8 @@
 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { CircleCheck, Eye, EyeOff, Loader2, MailCheck, MailWarning } from "lucide-react";
+import { CircleCheck, Eye, EyeOff, Heart, Loader2, MailCheck, MailWarning, ShieldCheck } from "lucide-react";
+import { DISCORD_INVITE_URL } from "@/components/shell/nav-config";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { z } from "zod";
@@ -505,6 +506,30 @@ export function RegisterForm() {
         </Link>
       </p>
       <p className="text-center text-xs text-muted">Tu cuenta de Orunei es independiente de AniList. Puedes vincularla después en Ajustes.</p>
+
+      <div className="space-y-1.5 rounded-xl border border-line/70 bg-elevated/45 p-3.5 text-xs leading-relaxed text-muted">
+        <p className="flex items-start gap-2">
+          <ShieldCheck className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden />
+          <span>
+            <strong className="text-fg">Tus datos no se venden ni se roban:</strong> tu correo solo sirve para confirmar la cuenta y guardar tus listas, favoritos y progreso. Sin rastreadores invasivos ni anuncios.
+          </span>
+        </p>
+        <p className="flex items-start gap-2">
+          <Heart className="mt-0.5 size-4 shrink-0 text-accent" aria-hidden />
+          <span>
+            KAZE se mantiene gratis entre todos. Si disfrutas la web, puedes echarnos una mano con una pequeña donación en{" "}
+            <Link href="/apoyar" className="font-semibold text-primary-ink hover:underline">
+              Apoya KAZE
+            </Link>{" "}
+            o saludar en{" "}
+            <a href={DISCORD_INVITE_URL} target="_blank" rel="noopener noreferrer" className="font-semibold text-primary-ink hover:underline">
+              nuestro Discord
+            </a>
+            .
+          </span>
+        </p>
+      </div>
+
       <p className="text-center text-xs text-muted">
         Al crear tu cuenta aceptas las{" "}
         <Link href="/terminos" className="underline hover:text-fg">
