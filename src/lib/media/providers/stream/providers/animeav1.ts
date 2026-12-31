@@ -7,8 +7,18 @@ import { cleanSearchTitle, matchBestSlug, parseSeasonInfo } from '../title';
 import type { ResolvedStream } from '../types';
 
 const av1SlugCache = new BoundedTtlCache<string, string>(300, SLUG_CACHE_TTL_MS);
+const ANIMEAV1_TOTAL_BUDGET_MS = 10000;
 
-async function resolveAnimeAV1Slug(animeTitle: string, romajiTitle = '', format?: string | null): Promise<string | null> {
+function av1Remaining(deadline: number, cap = 5000): number {
+  return Math.max(0, Math.min(cap, deadline - Date.now()));
+}
+
+async function resolveAnimeAV1Slug(
+  animeTitle: string,
+  romajiTitle = '',
+  format?: string | null,
+  deadline = Date.now() + ANIMEAV1_TOTAL_BUDGET_MS,
+): Promise<string | null> {
   const cacheKey = `${animeTitle}:${romajiTitle || ''}:${format || ''}`;
   const cached = av1SlugCache.get(cacheKey);
   if (cached !== undefined) return cached;
@@ -32,10 +42,12 @@ async function resolveAnimeAV1Slug(animeTitle: string, romajiTitle = '', format?
   ])).filter(Boolean) as string[];
 
   for (const q of queries) {
+    const left = av1Remaining(deadline, 4000);
+    if (left <= 0) break;
     try {
       const res = await fetch(`https://animeav1.com/catalogo?search=${encodeURIComponent(q)}`, {
         headers: { 'User-Agent': USER_AGENT },
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(left),
       });
       if (res.ok) {
         const html = await res.text();
@@ -74,17 +86,20 @@ export async function resolveFromAnimeAV1(
   // AnimeAV1 solo tiene español latino en el bloque DUB, nunca castellano de España.
   if (preferredAudio === 'castellano' || preferredAudio === 'ingles') return null;
 
-  const slug = await resolveAnimeAV1Slug(animeTitle, romajiTitle, format);
-  if (!slug) return null;
+  const deadline = Date.now() + ANIMEAV1_TOTAL_BUDGET_MS;
+  const slug = await resolveAnimeAV1Slug(animeTitle, romajiTitle, format, deadline);
+  if (!slug || av1Remaining(deadline) <= 0) return null;
 
   const sourceEpisode = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, slug);
   if (sourceEpisode == null) return null;
 
   const epUrl = `https://animeav1.com/media/${slug}/${sourceEpisode}`;
   try {
+    const fetchTimeout = av1Remaining(deadline, 5000);
+    if (fetchTimeout <= 0) return null;
     const res = await fetch(epUrl, {
       headers: { 'User-Agent': USER_AGENT },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(fetchTimeout),
     });
     if (!res.ok) return null;
 
@@ -109,8 +124,8 @@ export async function resolveFromAnimeAV1(
       // Si el usuario seleccionó "Servidor Limpio" (máxima pureza Full HD sin marcas):
       if (preferredServer === 'clean') {
         // 1. MP4Upload 1080p AV1/H.264 directo sin marcas
-        if (mp4Match?.[1]) {
-          const direct = await extractMP4Upload(`https://www.mp4upload.com/embed-${mp4Match[1]}.html`);
+        if (mp4Match?.[1] && av1Remaining(deadline) > 0) {
+          const direct = await extractMP4Upload(`https://www.mp4upload.com/embed-${mp4Match[1]}.html`, av1Remaining(deadline, 5000));
           if (direct) {
             return {
               serverName: `HD (1080p)`,
@@ -130,8 +145,8 @@ export async function resolveFromAnimeAV1(
         }
 
         // 2. YourUpload directo
-        if (yourUploadMatch?.[1]) {
-          const direct = await extractYourUpload(`https://www.yourupload.com/embed/${yourUploadMatch[1]}`);
+        if (yourUploadMatch?.[1] && av1Remaining(deadline) > 0) {
+          const direct = await extractYourUpload(`https://www.yourupload.com/embed/${yourUploadMatch[1]}`, av1Remaining(deadline, 4000));
           if (direct) {
             return {
               serverName: `HD (1080p)`,
@@ -196,8 +211,8 @@ export async function resolveFromAnimeAV1(
         }
 
         // 2. Fallback a MP4Upload directo
-        if (mp4Match?.[1]) {
-          const direct = await extractMP4Upload(`https://www.mp4upload.com/embed-${mp4Match[1]}.html`);
+        if (mp4Match?.[1] && av1Remaining(deadline) > 0) {
+          const direct = await extractMP4Upload(`https://www.mp4upload.com/embed-${mp4Match[1]}.html`, av1Remaining(deadline, 5000));
           if (direct) {
             return {
               serverName: `HD (1080p)`,
@@ -217,8 +232,8 @@ export async function resolveFromAnimeAV1(
         }
 
         // 3. Fallback a YourUpload directo
-        if (yourUploadMatch?.[1]) {
-          const direct = await extractYourUpload(`https://www.yourupload.com/embed/${yourUploadMatch[1]}`);
+        if (yourUploadMatch?.[1] && av1Remaining(deadline) > 0) {
+          const direct = await extractYourUpload(`https://www.yourupload.com/embed/${yourUploadMatch[1]}`, av1Remaining(deadline, 4000));
           if (direct) {
             return {
               serverName: `HD (1080p)`,

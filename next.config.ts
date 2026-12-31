@@ -142,7 +142,19 @@ const nextConfig: NextConfig = {
     return [
       // Blindaje de Rutas Privadas / Autenticadas (Cero Fugas de Sesión en CDN)
       {
+        source: "/(library|profile|settings)",
+        headers: [
+          { key: "Cache-Control", value: "private, no-cache, no-store, must-revalidate" },
+        ],
+      },
+      {
         source: "/(library|profile|settings)/:path*",
+        headers: [
+          { key: "Cache-Control", value: "private, no-cache, no-store, must-revalidate" },
+        ],
+      },
+      {
+        source: "/api/(account|playback|auth)",
         headers: [
           { key: "Cache-Control", value: "private, no-cache, no-store, must-revalidate" },
         ],
@@ -156,6 +168,12 @@ const nextConfig: NextConfig = {
       // Blindaje de Rutas Públicas (Caché Perimetral Edge $0 en Cloudflare)
       {
         source: "/anime/:path*",
+        headers: [
+          { key: "Cache-Control", value: "public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400" },
+        ],
+      },
+      {
+        source: "/(discover|seasonal)",
         headers: [
           { key: "Cache-Control", value: "public, max-age=1800, s-maxage=3600, stale-while-revalidate=86400" },
         ],

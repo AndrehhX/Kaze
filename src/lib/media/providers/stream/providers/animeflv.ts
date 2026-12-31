@@ -22,6 +22,7 @@ export async function resolveFromAnimeFLV(
 
   const slugsToTry = generateProviderSlugs(malId ?? null, animeTitle, romajiTitle, format);
   const deadline = Date.now() + ANIMEFLV_TOTAL_BUDGET_MS;
+  let transientFailures = 0;
 
   for (const slug of slugsToTry) {
     const remaining = deadline - Date.now();
@@ -35,7 +36,10 @@ export async function resolveFromAnimeFLV(
         headers: { 'User-Agent': USER_AGENT, Referer: 'https://www3.animeflv.net/' },
         signal: AbortSignal.timeout(Math.min(5000, remaining)),
       });
-      if (!res.ok) continue;
+      if (!res.ok) {
+        if (res.status === 403 || res.status === 429 || res.status >= 500) transientFailures++;
+        continue;
+      }
 
       const html = await res.text();
       const videoMatch = html.match(/var\s+videos\s*=\s*(\{[\s\S]*?\});/);
@@ -88,9 +92,9 @@ export async function resolveFromAnimeFLV(
         }
       }
     } catch {
-      // continue next slug
+      transientFailures++;
     }
   }
-  recordProviderOutcome('animeflv', 'empty');
+  recordProviderOutcome('animeflv', transientFailures > 0 ? 'failed' : 'empty');
   return null;
 }

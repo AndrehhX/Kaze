@@ -13,7 +13,7 @@ import type { MediaAsset } from "./types";
  * - No manda `Access-Control-Allow-Origin`, pero un `<video src>` no necesita CORS
  *   (solo `fetch`/hls.js lo necesitan). Por eso aquí solo admitimos `mp4`, nunca `m3u8`.
  */
-export const DIRECT_MEDIA_HOSTS = ["mp4upload.com", "yourupload.com"] as const;
+export const DIRECT_MEDIA_HOSTS = ["mp4upload.com", "yourupload.com", "cdn.anihoshi.tv"] as const;
 
 /** Extrae el destino real de una URL de proxy y decide si se puede pedir directo. */
 export function directPlaybackTarget(src: string): string | null {

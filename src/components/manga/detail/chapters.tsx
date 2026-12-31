@@ -9,6 +9,8 @@ import { ChapterStatus } from "./interactive";
  */
 export function ChapterCatalog({ mangaId, slug, chapters, volumes, tab }: { mangaId: number; slug: string; chapters: MangaChapter[]; volumes: MangaVolume[]; tab: "chapters" | "volumes" }) {
   const sorted = sortChapters(chapters);
+  const firstNumbered = sorted.find((c) => c.kind === "regular" && c.sortKey > 0);
+  const missingEarlyChapters = Boolean(firstNumbered && firstNumbered.sortKey > 2);
   return (
     <div>
       <div role="tablist" aria-label="Catálogo" className="mb-5 flex gap-1.5">
@@ -20,24 +22,35 @@ export function ChapterCatalog({ mangaId, slug, chapters, volumes, tab }: { mang
         </Link>
       </div>
       {tab === "chapters" ? (
-        <ol className="divide-y divide-line border-y border-line">
-          {sorted.map((c) => (
-            <li key={c.id}>
-              <Link href={`/manga/read/${slug}/${c.id}`} className="group flex items-center gap-4 px-2 py-3 hover:bg-[var(--k-btn-ghost)]">
-                <span className="km-number w-14 shrink-0 text-2xl text-muted">{c.number ?? "—"}</span>
-                <span className="min-w-0 flex-1">
-                  <span className="block font-semibold group-hover:text-primary-ink">{chapterLabel(c)}{c.title ? ` · ${c.title}` : ""}</span>
-                  <span className="text-xs text-muted">
-                    {c.pageCount} páginas{c.kind !== "regular" ? " · capítulo extra" : ""}
-                    {c.releasedAt ? ` · ${c.releasedAt}` : ""} · {c.language.toUpperCase()}
+        <>
+          {missingEarlyChapters && (
+            <div className="mb-4 flex gap-3 rounded-lg border border-line bg-[var(--k-surface-elevated)] px-4 py-3 text-sm">
+              <Info className="mt-0.5 size-4 shrink-0 text-primary-ink" aria-hidden />
+              <p className="text-muted">
+                Los primeros capítulos (empieza en el <span className="font-semibold text-fg">Cap. {firstNumbered?.number}</span>) fueron retirados del catálogo abierto por licencia oficial. Aquí abajo puedes leer los capítulos disponibles.
+              </p>
+            </div>
+          )}
+          <ol className="divide-y divide-line border-y border-line">
+            {sorted.map((c) => (
+              <li key={c.id}>
+                <Link href={`/manga/read/${slug}/${c.id}`} className="group flex items-center gap-4 px-2 py-3 hover:bg-[var(--k-btn-ghost)]">
+                  <span className="km-number w-14 shrink-0 text-2xl text-muted">{c.number ?? "—"}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block font-semibold group-hover:text-primary-ink">{chapterLabel(c)}{c.title ? ` · ${c.title}` : ""}</span>
+                    <span className="text-xs text-muted">
+                      {c.pageCount > 0 ? `${c.pageCount} páginas` : "Lectura en línea"}
+                      {c.kind !== "regular" ? " · capítulo extra" : ""}
+                      {c.releasedAt ? ` · ${c.releasedAt}` : ""} · {c.language.toUpperCase()}
+                    </span>
                   </span>
-                </span>
-                <ChapterStatus mangaId={mangaId} chapterId={c.id} />
-                <BookOpen className="size-4 text-muted group-hover:text-primary-ink" aria-hidden />
-              </Link>
-            </li>
-          ))}
-        </ol>
+                  <ChapterStatus mangaId={mangaId} chapterId={c.id} />
+                  <BookOpen className="size-4 text-muted group-hover:text-primary-ink" aria-hidden />
+                </Link>
+              </li>
+            ))}
+          </ol>
+        </>
       ) : volumes.length ? (
         <ul className="grid grid-cols-2 gap-6 sm:grid-cols-3 lg:grid-cols-5">
           {volumes.map((v) => (

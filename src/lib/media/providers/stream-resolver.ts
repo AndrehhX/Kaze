@@ -13,8 +13,10 @@ import { resolveFromAnikoto } from './stream/providers/anikoto';
 import { resolveFromAniDap } from './stream/providers/anidap';
 import { resolveFromAniFlow } from './stream/providers/aniflow';
 import { resolveFromAnimeHeaven } from './stream/providers/animeheaven';
+import { resolveFromGogoAnime } from './stream/providers/gogoanime';
 import { resolveFromJKanime } from './stream/providers/jkanime';
 import { resolveFromLatanime } from './stream/providers/latanime';
+import { resolveFromMegaVid } from './stream/providers/megavid';
 import { resolveFromMonosChinos } from './stream/providers/monoschinos';
 
 // API pública histórica: se mantiene re-exportada desde aquí para no tocar a los consumidores.
@@ -231,6 +233,11 @@ async function resolvePlayableStreamUncached(
   // AniDap (Kite → Yuki → Zuna → Beep) es el respaldo HLS de AniFlow en sub japonés y dub inglés.
   const tryAdp = (aud: string) =>
     onlyRequestedKind(resolveFromAniDap(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
+  // MegaVid (por MAL ID) y GogoAnime (MegaPlay + AniHoshi) refuerzan japonés e inglés con HLS y MP4 R2 con softsubs.
+  const tryMegaVid = (aud: string, srv: 'fast' | 'clean') =>
+    onlyRequestedKind(resolveFromMegaVid(malId, opts.episodeNumber, aud, srv, opts.codecPreference), srv);
+  const tryGogo = (aud: string, srv: 'fast' | 'clean') =>
+    onlyRequestedKind(resolveFromGogoAnime(opts.title, opts.episodeNumber, aud, opts.titleRomaji, srv, opts.format, opts.sourceEpisodeOffset, opts.codecPreference), srv);
   // AnimeHeaven solo tiene MP4 en japonés subtitulado en inglés.
   const tryHeaven = () =>
     onlyRequestedKind(resolveFromAnimeHeaven(opts.title, opts.episodeNumber, opts.titleRomaji, opts.format, opts.sourceEpisodeOffset), 'clean');
@@ -238,11 +245,18 @@ async function resolvePlayableStreamUncached(
   // --- A. SOLICITUD EXPLÍCITA DE DOBLAJE (Latino, Castellano o Inglés) ---
   if (isDubRequested) {
     if (opts.preferredAudio === 'ingles') {
-      // AniFlow ofrece doblaje inglés real; AniDap y anikoto quedan de respaldo. Los
+      // AniFlow ofrece doblaje inglés real; AniDap, MegaVid, GogoAnime y anikoto quedan de respaldo. Los
       // proveedores en español no deben interpretar "ingles" como su doblaje latino.
-      if (!wantClean) streamResult = await tryFlow('ingles');
-      if (!streamResult && !wantClean) streamResult = await tryAdp('ingles');
-      if (!streamResult && !wantClean) streamResult = await tryAni('ingles');
+      if (!wantClean) {
+        streamResult = await tryFlow('ingles');
+        if (!streamResult) streamResult = await tryAdp('ingles');
+        if (!streamResult) streamResult = await tryMegaVid('ingles', 'fast');
+        if (!streamResult) streamResult = await tryGogo('ingles', 'fast');
+        if (!streamResult) streamResult = await tryAni('ingles');
+      } else {
+        streamResult = await tryMegaVid('ingles', 'clean');
+        if (!streamResult) streamResult = await tryGogo('ingles', 'clean');
+      }
     } else if (opts.preferredAudio === 'castellano') {
       // Solo Latanime tiene catálogo específico de castellano; AnimeAV1 y Anikoto nunca deben suplantarlo.
       streamResult = await tryLat('castellano', serverPref);
@@ -286,11 +300,15 @@ async function resolvePlayableStreamUncached(
     if (forceH264) {
       if (wantClean) {
         streamResult = await tryMc('clean');
+        if (!streamResult) streamResult = await tryMegaVid('sub', 'clean');
+        if (!streamResult) streamResult = await tryGogo('sub', 'clean');
         if (!streamResult) streamResult = await tryFlv('clean');
         if (!streamResult) streamResult = await tryHeaven();
       } else {
         streamResult = await tryFlow('sub');
         if (!streamResult) streamResult = await tryAdp('sub');
+        if (!streamResult) streamResult = await tryMegaVid('sub', 'fast');
+        if (!streamResult) streamResult = await tryGogo('sub', 'fast');
         if (!streamResult) streamResult = await tryJk();
         if (!streamResult) streamResult = await tryMc('fast');
       }
@@ -301,11 +319,15 @@ async function resolvePlayableStreamUncached(
         // al Worker), así que no hay motivo para no quedarse con el de más resolución.
         streamResult = await tryAv1('sub', 'clean');
         if (!streamResult) streamResult = await tryMc('clean');
+        if (!streamResult) streamResult = await tryMegaVid('sub', 'clean');
+        if (!streamResult) streamResult = await tryGogo('sub', 'clean');
         if (!streamResult) streamResult = await tryFlv('clean');
         if (!streamResult) streamResult = await tryHeaven();
       } else {
         streamResult = await tryFlow('sub');
         if (!streamResult) streamResult = await tryAdp('sub');
+        if (!streamResult) streamResult = await tryMegaVid('sub', 'fast');
+        if (!streamResult) streamResult = await tryGogo('sub', 'fast');
         if (!streamResult) streamResult = await tryJk();
         if (!streamResult) streamResult = await tryAv1('sub', 'fast');
         if (!streamResult) streamResult = await tryMc('fast');
@@ -335,8 +357,12 @@ async function resolvePlayableStreamUncached(
   }
   if (!streamResult && serverPref === 'fast') streamResult = await tryFlow('sub');
   if (!streamResult && serverPref === 'fast') streamResult = await tryAdp('sub');
+  if (!streamResult && serverPref === 'fast') streamResult = await tryMegaVid('sub', 'fast');
+  if (!streamResult && serverPref === 'fast') streamResult = await tryGogo('sub', 'fast');
   if (!streamResult && serverPref === 'fast') streamResult = await tryJk('fast');
   if (!streamResult) streamResult = await tryMc(serverPref);
+  if (!streamResult && serverPref === 'clean') streamResult = await tryMegaVid('sub', 'clean');
+  if (!streamResult && serverPref === 'clean') streamResult = await tryGogo('sub', 'clean');
   if (!streamResult && serverPref === 'clean') streamResult = await tryFlv('clean');
   if (!streamResult && serverPref === 'clean') streamResult = await tryHeaven();
   if (!streamResult && serverPref === 'fast') streamResult = await tryAni(isDubbed ? 'latino' : 'sub');

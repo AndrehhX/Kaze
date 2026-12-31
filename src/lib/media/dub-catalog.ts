@@ -121,14 +121,14 @@ export const ANILIST_TO_MAL_MAP: Record<string, string> = {
   '21087': '30276',
 };
 
-export function resolveMalId(idOrMalId: number | string): string {
+export function resolveMalId(idOrMalId: number | string): string | null {
   const str = String(idOrMalId);
-  return ANILIST_TO_MAL_MAP[str] || str;
+  return ANILIST_TO_MAL_MAP[str] ?? null;
 }
 
 export function isMalIdDubbedInSpanish(malId: number | string): boolean {
   if (!malId) return false;
-  const resolved = resolveMalId(malId);
+  const resolved = ANILIST_TO_MAL_MAP[String(malId)] ?? String(malId);
   if (EXCLUDED_DUB_MAL_IDS.has(resolved)) return false;
   if (VERIFIED_LATINO_DUB_MAP[resolved]) return true;
   if (VERIFIED_CASTELLANO_DUB_MAP[resolved]) return true;
@@ -137,7 +137,7 @@ export function isMalIdDubbedInSpanish(malId: number | string): boolean {
 
 export function isEpisodeInDubRange(malId: number | string, episodeNumber = 1): boolean {
   if (!malId) return true;
-  const resolved = resolveMalId(malId);
+  const resolved = ANILIST_TO_MAL_MAP[String(malId)] ?? String(malId);
   const batch = DUB_BATCH_RANGES[resolved];
   if (!batch) return true;
   return Number(episodeNumber) <= batch.maxEpisode;

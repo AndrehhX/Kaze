@@ -184,50 +184,62 @@ export const mangaDexProvider: ChapterCatalogProvider & ChapterContentProvider &
     if (!mangadexId) return [];
 
     try {
-      const url = `https://api.mangadex.org/manga/${mangadexId}/feed?translatedLanguage[]=es-la&translatedLanguage[]=es&translatedLanguage[]=en&order[chapter]=asc&limit=500&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`;
-      const res = await mdxFetch(url, 8000, 3600);
+      const baseFeed = `https://api.mangadex.org/manga/${mangadexId}/feed?translatedLanguage[]=es-la&translatedLanguage[]=es&translatedLanguage[]=en&order[chapter]=asc&limit=500&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`;
+      const res = await mdxFetch(`${baseFeed}&offset=0`, 8000, 3600);
       if (!res || !res.ok) return [];
 
       const json = (await res.json()) as { data?: MangaDexChapterItem[]; total?: number };
       let rawChapters = json.data ?? [];
 
-      // If manga has more than 500 chapters across languages, fetch page 2 to avoid missing scans
-      if (json.total && json.total > 500) {
-        const p2Url = `https://api.mangadex.org/manga/${mangadexId}/feed?translatedLanguage[]=es-la&translatedLanguage[]=es&translatedLanguage[]=en&order[chapter]=asc&limit=500&offset=500&contentRating[]=safe&contentRating[]=suggestive&contentRating[]=erotica`;
-        const p2Res = await mdxFetch(p2Url, 8000, 3600);
-        if (p2Res && p2Res.ok) {
-          const p2Json = (await p2Res.json()) as { data?: MangaDexChapterItem[] };
-          rawChapters = rawChapters.concat(p2Json.data ?? []);
+      // Paginar toda la obra (p. ej. One Piece > 1800 filas entre idiomas) en bloques de 500 hasta 5000.
+      const total = Math.min(Number(json.total ?? 0), 5000);
+      if (total > 500) {
+        const offsets: number[] = [];
+        for (let offset = 500; offset < total; offset += 500) offsets.push(offset);
+        for (let i = 0; i < offsets.length; i += 3) {
+          const batch = await Promise.all(
+            offsets.slice(i, i + 3).map(async (offset) => {
+              const pageRes = await mdxFetch(`${baseFeed}&offset=${offset}`, 8000, 3600);
+              if (!pageRes || !pageRes.ok) return [] as MangaDexChapterItem[];
+              const pageJson = (await pageRes.json().catch(() => null)) as { data?: MangaDexChapterItem[] } | null;
+              return pageJson?.data ?? [];
+            }),
+          );
+          for (const items of batch) rawChapters = rawChapters.concat(items);
         }
       }
 
       // Filter only readable chapters that have pages and no external redirect
       const readable = rawChapters.filter((c) => c.attributes.pages > 0 && !c.attributes.externalUrl);
 
-      // Deduplicate chapters per chapter number:
-      // Priority: es-la (3) > es (2) > en (1). If same priority, pick the scan with highest page count
+      // Deduplicate chapters:
+      // Priority: es-la (3) > es (2) > en (1). Unnumbered chapters keep their own bucket instead of collapsing onto "0".
       const langPriority: Record<string, number> = { "es-la": 3, es: 2, en: 1 };
       const deduped = new Map<string, MangaDexChapterItem>();
       for (const c of readable) {
-        const chNum = c.attributes.chapter ?? "0";
+        const rawCh = c.attributes.chapter?.trim() ?? "";
+        const dedupeKey = rawCh
+          ? `num:${rawCh}`
+          : `unnumbered:${(c.attributes.title ?? "").trim().toLowerCase() || c.id}`;
         const lang = c.attributes.translatedLanguage || "es";
-        const existing = deduped.get(chNum);
+        const existing = deduped.get(dedupeKey);
         if (!existing) {
-          deduped.set(chNum, c);
+          deduped.set(dedupeKey, c);
         } else {
           const pExisting = langPriority[existing.attributes.translatedLanguage] || 0;
           const pNew = langPriority[lang] || 0;
           if (pNew > pExisting || (pNew === pExisting && c.attributes.pages > existing.attributes.pages)) {
-            deduped.set(chNum, c);
+            deduped.set(dedupeKey, c);
           }
         }
       }
 
       const mapped: MangaChapter[] = Array.from(deduped.values()).map((c) => {
-        const num = c.attributes.chapter;
-        const parsed = num ? Number.parseFloat(num) : 0;
-        const sortKey = Number.isNaN(parsed) ? 0 : parsed;
+        const num = c.attributes.chapter?.trim() || null;
+        const parsed = num ? Number.parseFloat(num) : null;
+        const sortKey = parsed != null && !Number.isNaN(parsed) ? parsed : 0;
         const lang = c.attributes.translatedLanguage;
+        const kind = !num && c.attributes.title ? "extra" : "regular";
 
         return {
           id: c.id,
@@ -235,7 +247,7 @@ export const mangaDexProvider: ChapterCatalogProvider & ChapterContentProvider &
           editionId: `mdx-${lang}`,
           number: num,
           sortKey,
-          kind: "regular",
+          kind,
           title: c.attributes.title || null,
           volumeId: c.attributes.volume ? `vol-${c.attributes.volume}` : null,
           language: lang === "es-la" || lang === "es" ? "es" : lang,

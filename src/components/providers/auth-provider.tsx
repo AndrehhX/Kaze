@@ -51,7 +51,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const remote = new RemoteStore(db, userId);
       const lib = useLibrary.getState();
 
-      // Keep a copy of guest data so the user can import it into their account.
+      // Si había datos de otra cuenta en el mismo navegador, limpiarlos antes de cargar la nueva cuenta.
+      if (lib.scope !== "guest" && lib.scope !== userId) {
+        useLibrary.getState().clearUserSession();
+        useProgress.getState().clearAll();
+      }
+
+      // Keep a copy of true guest data so the user can import it into their account.
       if (lib.scope === "guest" && Object.keys(lib.entries).length) {
         try {
           localStorage.setItem(GUEST_BACKUP_KEY, JSON.stringify({ entries: Object.values(lib.entries) }));
@@ -142,7 +148,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         if (entries.length > 0 || collections.length > 0) {
           useLibrary.getState().replaceAll(entries, collections);
         } else {
-          const localEntries = Object.values(useLibrary.getState().entries);
+          const currentLib = useLibrary.getState();
+          const localEntries = currentLib.scope === "guest" || currentLib.scope === userId
+            ? Object.values(currentLib.entries)
+            : [];
           if (localEntries.length > 0) {
             remote.upsertEntries(localEntries).catch(() => {});
           }
@@ -188,13 +197,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     function deactivate() {
-      if (currentUserId.current === null && useAuth.getState().status === "signed-out") return;
+      const wasSignedIn =
+        currentUserId.current !== null ||
+        useLibrary.getState().scope !== "guest" ||
+        useMangaLibrary.getState().scope !== "guest";
+      if (currentUserId.current === null && !wasSignedIn && useAuth.getState().status === "signed-out") return;
       currentUserId.current = null;
       setAuth({ status: "signed-out", user: null, profile: null });
       useProgress.getState().setRemote(null);
-      useLibrary.getState().attachRemote(null, "guest");
+      if (wasSignedIn) {
+        // Limpiar datos de la cuenta que cierra sesión para que otro usuario en el
+        // mismo navegador no herede la biblioteca ni el progreso del anterior.
+        useProgress.getState().clearAll();
+        useLibrary.getState().clearUserSession();
+      } else {
+        useLibrary.getState().attachRemote(null, "guest");
+      }
       useMangaLibrary.getState().disconnect();
-      // Preservar siempre la biblioteca e historial local del usuario en este dispositivo
     }
 
     supabase.auth.getUser().then(({ data }) => {

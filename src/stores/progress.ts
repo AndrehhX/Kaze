@@ -32,6 +32,7 @@ type ProgressState = {
   get: (seriesId: string, episodeId: string) => WatchProgress | undefined;
   save: (p: Omit<WatchProgress, "updatedAt" | "completed"> & { completed?: boolean }, opts?: { flush?: boolean }) => void;
   clear: (seriesId: string, episodeId: string) => void;
+  clearAll: () => void;
   setRemote: (r: RemoteStore | null) => void;
   mergeRemote: (list: WatchProgress[]) => void;
 };
@@ -128,6 +129,10 @@ export const useProgress = create<ProgressState>()(
           delete items[key(s, e)];
           return { items };
         }),
+      clearAll: () => {
+        progressSync?.cancel();
+        set({ items: {} });
+      },
       setRemote: (remote) => {
         if (get().remote === remote) return;
         progressSync?.cancel();

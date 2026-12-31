@@ -3,11 +3,11 @@ import { USER_AGENT } from './http';
 /**
  * Extractor para YourUpload MP4 directo.
  */
-export async function extractYourUpload(embedUrl: string): Promise<string | null> {
+export async function extractYourUpload(embedUrl: string, timeoutMs = 4000): Promise<string | null> {
   try {
     const res = await fetch(embedUrl, {
       headers: { 'User-Agent': USER_AGENT, Referer: 'https://www.yourupload.com/' },
-      signal: AbortSignal.timeout(4000),
+      signal: AbortSignal.timeout(Math.max(1, Math.min(4000, timeoutMs))),
     });
     if (!res.ok) return null;
     const html = await res.text();
@@ -28,11 +28,11 @@ export async function extractYourUpload(embedUrl: string): Promise<string | null
 /**
  * Extractor para MP4Upload directo (1080p nativo limpio sin marcas de agua).
  */
-export async function extractMP4Upload(embedUrl: string): Promise<string | null> {
+export async function extractMP4Upload(embedUrl: string, timeoutMs = 5000): Promise<string | null> {
   try {
     const res = await fetch(embedUrl, {
       headers: { 'User-Agent': USER_AGENT, Referer: 'https://www.mp4upload.com/' },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(Math.max(1, Math.min(5000, timeoutMs))),
     });
     if (!res.ok) return null;
     const html = await res.text();
@@ -55,11 +55,11 @@ export async function extractMP4Upload(embedUrl: string): Promise<string | null>
 /**
  * Extractor para Ok.ru / Odnoklassniki (MP4 1080p y HLS de alta velocidad sin bloqueos).
  */
-export async function extractOkRu(embedUrl: string): Promise<string | null> {
+export async function extractOkRu(embedUrl: string, timeoutMs = 5000): Promise<string | null> {
   try {
     const res = await fetch(embedUrl, {
       headers: { 'User-Agent': USER_AGENT, Referer: 'https://ok.ru/' },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(Math.max(1, Math.min(5000, timeoutMs))),
     });
     if (!res.ok) return null;
     const html = await res.text();

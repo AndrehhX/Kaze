@@ -8,6 +8,11 @@ import { cleanSearchTitle, matchBestSlug } from '../title';
 import type { ResolvedStream } from '../types';
 
 const slugCache = new BoundedTtlCache<string, string>(300, SLUG_CACHE_TTL_MS);
+const LATANIME_TOTAL_BUDGET_MS = 11000;
+
+function latRemaining(deadline: number, cap = 5000): number {
+  return Math.max(0, Math.min(cap, deadline - Date.now()));
+}
 
 /**
  * Resuelve el slug de Latanime buscando dinámicamente si no está en caché.
@@ -17,7 +22,8 @@ async function resolveLatanimeSlug(
   animeTitle: string,
   dialect: string,
   romajiTitle = '',
-  format?: string | null
+  format?: string | null,
+  deadline = Date.now() + LATANIME_TOTAL_BUDGET_MS,
 ): Promise<string | null> {
   const normDialect = dialect === 'castellano' ? 'castellano' : 'latino';
   const malKey = malId ? `${malId}:${normDialect}` : '';
@@ -44,11 +50,13 @@ async function resolveLatanimeSlug(
   const allCandidates: { slug: string; title: string }[] = [];
 
   for (const q of queries) {
+    const left = latRemaining(deadline, 4000);
+    if (left <= 0) break;
     try {
       const searchUrl = `https://latanime.org/buscar?q=${encodeURIComponent(q)}`;
       const res = await fetch(searchUrl, {
         headers: { 'User-Agent': USER_AGENT },
-        signal: AbortSignal.timeout(4000),
+        signal: AbortSignal.timeout(left),
       });
       if (!res.ok) continue;
 
@@ -103,8 +111,9 @@ export async function resolveFromLatanime(
 ): Promise<ResolvedStream | null> {
   if (!isProviderAvailable('latanime')) return null;
 
-  const slug = await resolveLatanimeSlug(malId, animeTitle, dialect, romajiTitle, format);
-  if (!slug) return null;
+  const deadline = Date.now() + LATANIME_TOTAL_BUDGET_MS;
+  const slug = await resolveLatanimeSlug(malId, animeTitle, dialect, romajiTitle, format, deadline);
+  if (!slug || latRemaining(deadline) <= 0) return null;
 
   const sourceEpisode = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, slug);
   if (sourceEpisode == null) return null;
@@ -112,9 +121,11 @@ export async function resolveFromLatanime(
   const epUrl = `https://latanime.org/ver/${slug}-episodio-${sourceEpisode}`;
 
   try {
+    const epTimeout = latRemaining(deadline, 5000);
+    if (epTimeout <= 0) return null;
     const res = await fetch(epUrl, {
       headers: { 'User-Agent': USER_AGENT, Referer: 'https://latanime.org/' },
-      signal: AbortSignal.timeout(5000),
+      signal: AbortSignal.timeout(epTimeout),
     });
     if (!res.ok) {
       // Un 403 (Cloudflare) o 5xx indica bloqueo/caída real, no un episodio inexistente.
@@ -156,8 +167,9 @@ export async function resolveFromLatanime(
     });
 
     for (const server of sortedServers) {
+      if (latRemaining(deadline) <= 0) break;
       if (server.name.includes('ok') || server.url.includes('ok.ru')) {
-        const direct = await extractOkRu(server.url);
+        const direct = await extractOkRu(server.url, latRemaining(deadline, 5000));
         if (direct) {
           recordProviderOutcome('latanime', 'found');
           const isHls = direct.includes('.m3u8');
@@ -177,7 +189,7 @@ export async function resolveFromLatanime(
           };
         }
       } else if (server.name.includes('yourupload') || server.url.includes('yourupload')) {
-        const direct = await extractYourUpload(server.url);
+        const direct = await extractYourUpload(server.url, latRemaining(deadline, 4000));
         if (direct) {
           recordProviderOutcome('latanime', 'found');
           return {
@@ -196,7 +208,7 @@ export async function resolveFromLatanime(
           };
         }
       } else if (server.name.includes('mp4upload') || server.url.includes('mp4upload')) {
-        const direct = await extractMP4Upload(server.url);
+        const direct = await extractMP4Upload(server.url, latRemaining(deadline, 5000));
         if (direct) {
           recordProviderOutcome('latanime', 'found');
           const isCleanReq = preferredServer === 'clean';

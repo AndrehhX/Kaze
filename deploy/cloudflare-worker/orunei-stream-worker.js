@@ -104,6 +104,11 @@ const ALLOWED_CDN_DOMAINS = [
   'cp.megavid.buzz',
   'cdn.megavid.buzz',
   'megavid.se',
+  'anihoshi.tv',
+  'vidtube.site',
+  'gogoanime.by',
+  'mangapill.com',
+  'readdetectiveconan.com',
   '123movieshd.se',
   'analytics.anixo.buzz',
   'mysubsplay.com',
@@ -642,6 +647,14 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
       effectiveReferer = 'https://flixcloud.cc/';
     } else if (url.includes('mysubsplay.com')) {
       effectiveReferer = 'https://megaplay.buzz/';
+    } else if (url.includes('megavid.buzz')) {
+      effectiveReferer = 'https://megavid.buzz/';
+    } else if (url.includes('anihoshi.tv')) {
+      effectiveReferer = 'https://play.anihoshi.tv/';
+    } else if (url.includes('vidtube.site')) {
+      effectiveReferer = 'https://vidtube.site/';
+    } else if (url.includes('readdetectiveconan.com') || url.includes('mangapill.com')) {
+      effectiveReferer = 'https://mangapill.com/';
     } else if (url.includes('broforgotsave.online') || url.includes('nexabloom.top') || url.includes('shiora.top') || url.includes('wintergrove.space') || url.includes('megaplay.buzz')) {
       effectiveReferer = 'https://megaplay.buzz/';
     } else if (url.includes('uwucdn.top') || url.includes('kwik.cx')) {

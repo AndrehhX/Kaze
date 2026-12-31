@@ -19,8 +19,13 @@ import type { ResolvedStream } from '../types';
 const ANIKOTO_KNOWN_HOSTS = ['https://anikototv.bz', 'https://anikototv.to', 'https://anikoto.cz'];
 const ANIKOTO_BASE_TTL_MS = 6 * 60 * 60 * 1000;
 const ANIKOTO_TIMEOUT_MS = 4000;
+const ANIKOTO_TOTAL_BUDGET_MS = 14000;
 const anikotoSlugCache = new BoundedTtlCache<string, string>(300, SLUG_CACHE_TTL_MS);
 let anikotoBaseCache: { origin: string; at: number } | null = null;
+
+function anikotoRemaining(deadline: number, cap = ANIKOTO_TIMEOUT_MS): number {
+  return Math.max(0, Math.min(cap, deadline - Date.now()));
+}
 
 /** Interruptor de producción: apágalo con KAZE_ANIKOTO_ENABLED=0 sin desplegar. */
 export function anikotoEnabled(): boolean {
@@ -55,11 +60,13 @@ async function fetchJson(url: string, referer: string, timeout = ANIKOTO_TIMEOUT
   }
 }
 
-async function anikotoBase(force = false): Promise<string> {
+async function anikotoBase(force = false, deadline = Date.now() + ANIKOTO_TOTAL_BUDGET_MS): Promise<string> {
   if (!force && anikotoBaseCache && Date.now() - anikotoBaseCache.at < ANIKOTO_BASE_TTL_MS) return anikotoBaseCache.origin;
   const candidates = [...new Set([anikotoBaseCache?.origin, ...ANIKOTO_KNOWN_HOSTS].filter(Boolean) as string[])];
   for (const host of candidates) {
-    const html = await fetchText(`${host}/`, undefined, 3500);
+    const left = anikotoRemaining(deadline, 3500);
+    if (left <= 0) break;
+    const html = await fetchText(`${host}/`, undefined, left);
     if (html) {
       anikotoBaseCache = { origin: host, at: Date.now() };
       return host;
@@ -68,15 +75,22 @@ async function anikotoBase(force = false): Promise<string> {
   return anikotoBaseCache?.origin ?? ANIKOTO_KNOWN_HOSTS[0];
 }
 
-async function findAnikotoSlug(title: string, romajiTitle: string, format?: string | null): Promise<string | null> {
+async function findAnikotoSlug(
+  title: string,
+  romajiTitle: string,
+  format: string | null | undefined,
+  deadline: number,
+): Promise<string | null> {
   const cacheKey = `${title}:${romajiTitle}:${format ?? ''}`;
   const cached = anikotoSlugCache.get(cacheKey);
   if (cached) return cached;
-  const base = await anikotoBase();
+  const base = await anikotoBase(false, deadline);
   const queries = [...new Set([romajiTitle, title].map((q) => cleanSearchTitle(q)).filter(Boolean))];
   const candidates = new Set<string>();
   for (const query of queries) {
-    const html = await fetchText(`${base}/filter?keyword=${encodeURIComponent(query)}`, `${base}/`);
+    const left = anikotoRemaining(deadline);
+    if (left <= 0) break;
+    const html = await fetchText(`${base}/filter?keyword=${encodeURIComponent(query)}`, `${base}/`, left);
     if (!html) continue;
     for (const match of html.matchAll(/\/watch\/([a-zA-Z0-9_-]+)/g)) candidates.add(match[1]);
   }
@@ -128,8 +142,10 @@ export function parseServerList(html: string): AnikotoServer[] {
   return servers;
 }
 
-async function inspectMaster(url: string, referer: string): Promise<{ height: number; codecs: string; duration: number }> {
-  const text = await fetchText(url, referer);
+async function inspectMaster(url: string, referer: string, deadline: number): Promise<{ height: number; codecs: string; duration: number }> {
+  const left = anikotoRemaining(deadline);
+  if (left <= 0) return { height: 0, codecs: '', duration: 0 };
+  const text = await fetchText(url, referer, left);
   if (!text) return { height: 0, codecs: '', duration: 0 };
   let height = 0;
   let codecs = '';
@@ -159,7 +175,8 @@ async function inspectMaster(url: string, referer: string): Promise<{ height: nu
   // Duración real sumando los segmentos de la variante elegida.
   let duration = 0;
   const variant = variantUrl ?? new URL(text.split(/\r?\n/).find((line) => line.trim() && !line.startsWith('#')) ?? '', url).href;
-  const variantText = variant ? await fetchText(variant, referer) : null;
+  const vLeft = anikotoRemaining(deadline);
+  const variantText = variant && vLeft > 0 ? await fetchText(variant, referer, vLeft) : null;
   if (variantText) {
     for (const match of variantText.matchAll(/#EXTINF:([\d.]+)/g)) duration += Number(match[1]) || 0;
   }
@@ -187,21 +204,22 @@ export async function resolveFromAnikoto(
   // Anikoto (HiAnime) solo sirve japonés (sub) o doblaje inglés, nunca doblaje español.
   if (preferredAudio === 'latino' || preferredAudio === 'castellano') return null;
   const isDub = preferredAudio === 'ingles';
-  const slug = await findAnikotoSlug(animeTitle, romajiTitle, format);
-  if (!slug) return null;
-  const base = await anikotoBase();
+  const deadline = Date.now() + ANIKOTO_TOTAL_BUDGET_MS;
+  const slug = await findAnikotoSlug(animeTitle, romajiTitle, format, deadline);
+  if (!slug || anikotoRemaining(deadline) <= 0) return null;
+  const base = await anikotoBase(false, deadline);
   const watchUrl = `${base}/watch/${slug}`;
-  const watchHtml = await fetchText(watchUrl, `${base}/`);
+  const watchHtml = await fetchText(watchUrl, `${base}/`, anikotoRemaining(deadline));
   if (!watchHtml) return null;
   const showId = watchHtml.match(/id="watch-main"[^>]*data-id="(\d+)"/)?.[1] ?? watchHtml.match(/data-id="(\d+)"/)?.[1];
-  if (!showId) return null;
+  if (!showId || anikotoRemaining(deadline) <= 0) return null;
   debug('slug', slug, 'base', base, 'showId', showId);
 
-  const episodeList = await fetchJson(`${base}/ajax/episode/list/${showId}`, watchUrl);
+  const episodeList = await fetchJson(`${base}/ajax/episode/list/${showId}`, watchUrl, anikotoRemaining(deadline));
   const episodes = parseEpisodeAnchors(String(episodeList?.result ?? ''));
   if (!episodes.length) return null;
   const targetNumber = sourceEpisodeForSlug(episode, sourceEpisodeOffset, animeTitle, romajiTitle, format, slug);
-  if (targetNumber == null) return null;
+  if (targetNumber == null || anikotoRemaining(deadline) <= 0) return null;
   const target = episodes.find((ep) => ep.num === targetNumber) ?? episodes.find((ep) => ep.num === episode);
   if (!target) {
     debug('episodio no encontrado', { targetNumber, episode, disponibles: episodes.slice(0, 5).map((ep) => ep.num) });
@@ -209,7 +227,7 @@ export async function resolveFromAnikoto(
   }
   debug('episodio', target.num, 'ids', Boolean(target.ids), 'sub', target.hasSub, 'dub', target.hasDub);
 
-  const serverList = await fetchJson(`${base}/ajax/server/list?servers=${encodeURIComponent(target.ids)}`, watchUrl);
+  const serverList = await fetchJson(`${base}/ajax/server/list?servers=${encodeURIComponent(target.ids)}`, watchUrl, anikotoRemaining(deadline));
   const servers = parseServerList(String(serverList?.result ?? ''));
   // Softsub primero (pistas separadas) y hardsub después: el vídeo limpio es preferible,
   // pero un hardsub sigue siendo mejor que no reproducir nada.
@@ -217,7 +235,9 @@ export async function resolveFromAnikoto(
   debug('servidores', servers.map((s) => `${s.type}:${s.name}`), 'elegidos', ordered.map((s) => `${s.type}:${s.name}`));
 
   for (const server of ordered.slice(0, 4)) {
-    const resolved = await fetchJson(`${base}/ajax/server?get=${encodeURIComponent(server.linkId)}`, `${base}/`);
+    const left = anikotoRemaining(deadline);
+    if (left <= 0) break;
+    const resolved = await fetchJson(`${base}/ajax/server?get=${encodeURIComponent(server.linkId)}`, `${base}/`, left);
     const result = resolved?.result as { url?: string; skip_data?: { intro?: number[]; outro?: number[] } } | undefined;
     let embedUrl = result?.url;
     if (!embedUrl) continue;
@@ -257,7 +277,8 @@ export async function resolveFromAnikoto(
     if (!m3u8) continue;
 
     const referer = `${origin}/`;
-    const master = await inspectMaster(m3u8, referer);
+    if (anikotoRemaining(deadline) <= 0) break;
+    const master = await inspectMaster(m3u8, referer, deadline);
     if (codecPreference === 'h264' && /av01/i.test(master.codecs) && !/avc1/i.test(master.codecs)) continue;
 
     const quality = master.height ? `${master.height}p` : '1080p';

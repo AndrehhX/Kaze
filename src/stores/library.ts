@@ -33,6 +33,7 @@ type LibraryState = {
 
   attachRemote: (remote: RemoteStore | null, scope: string) => void;
   replaceAll: (entries: LibraryEntry[], collections: Collection[]) => void;
+  clearUserSession: () => void;
   clearCompletedSignal: () => void;
 };
 
@@ -186,6 +187,7 @@ export const useLibrary = create<LibraryState>()(
       },
 
       attachRemote: (remote, scope) => set({ remote, scope }),
+      clearUserSession: () => set({ entries: {}, collections: {}, scope: "guest", remote: null, syncing: false, lastCompleted: null }),
       replaceAll: (entries, collections) => {
         if (entries.length === 0 && collections.length === 0 && Object.keys(get().entries).length > 0) {
           // Preserve local storage entries when remote returns empty

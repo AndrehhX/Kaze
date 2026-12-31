@@ -227,6 +227,14 @@ export const useMangaLibrary = create<MangaLibraryState>()(
         },
 
         connect: async (remote, scope) => {
+          const prev = get();
+          // Nunca heredar los mangas de otra cuenta autenticada al cambiar de usuario.
+          if (prev.scope !== "guest" && prev.scope !== scope) {
+            if (progressTimer) clearTimeout(progressTimer);
+            progressTimer = null;
+            pendingProgress = new Map();
+            set({ entries: {}, collections: {}, chapterProgress: {}, bookmarks: {}, sessions: [], continued: [] });
+          }
           set({ remote, scope, remoteState: "syncing" });
           try {
             const snap = await remote.loadAll();
@@ -256,7 +264,26 @@ export const useMangaLibrary = create<MangaLibraryState>()(
           }
         },
 
-        disconnect: () => set({ remote: null, scope: "guest", remoteState: "local" }),
+        disconnect: () => {
+          if (progressTimer) clearTimeout(progressTimer);
+          progressTimer = null;
+          pendingProgress = new Map();
+          if (get().scope !== "guest") {
+            set({
+              entries: {},
+              collections: {},
+              chapterProgress: {},
+              bookmarks: {},
+              sessions: [],
+              continued: [],
+              remote: null,
+              scope: "guest",
+              remoteState: "local",
+            });
+            return;
+          }
+          set({ remote: null, scope: "guest", remoteState: "local" });
+        },
       };
     },
     {
