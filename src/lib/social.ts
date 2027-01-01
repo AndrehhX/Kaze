@@ -87,17 +87,18 @@ export async function listFriends(db: SupabaseClient, me: string): Promise<Publi
   try {
     let friendIds: string[] = [];
     // El esquema real usa requester_id/addressee_id. La forma antigua (user_a/user_b)
-    // queda como respaldo silencioso para instalaciones viejas.
+    // queda como respaldo silencioso para instalaciones viejas, pero solo si la consulta
+    // nueva falla: una lista vacía es una respuesta válida (el usuario no tiene amigos).
     const { data: rowsReq, error: errReq } = await db
       .from("friendships")
       .select("requester_id, addressee_id")
       .or(`requester_id.eq.${me},addressee_id.eq.${me}`)
       .eq("status", "accepted");
 
-    if (!errReq && rowsReq && rowsReq.length > 0) {
+    if (!errReq) {
       friendIds = Array.from(
         new Set(
-          (rowsReq as { requester_id: string; addressee_id: string }[])
+          ((rowsReq ?? []) as { requester_id: string; addressee_id: string }[])
             .map((r) => (r.requester_id === me ? r.addressee_id : r.requester_id))
             .filter(Boolean)
         )

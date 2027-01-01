@@ -24,6 +24,19 @@ describe("schema & seed", () => {
     expect((await rows<{ theme: string }>(db, "select theme from user_settings where user_id = $1", [carol]))[0].theme).toBe("zen");
   });
 
+  it("allows the seasonal theme in settings and profile", async () => {
+    await as(db, bob, async () => {
+      await db.query("update user_settings set theme = 'navidad' where user_id = $1", [bob]);
+      await db.query("update profiles set profile_theme = 'navidad' where id = $1", [bob]);
+    });
+    expect((await rows<{ theme: string }>(db, "select theme from user_settings where user_id = $1", [bob]))[0].theme).toBe("navidad");
+    expect((await rows<{ profile_theme: string }>(db, "select profile_theme from profiles where id = $1", [bob]))[0].profile_theme).toBe("navidad");
+    await as(db, bob, async () => {
+      await db.query("update user_settings set theme = 'midnight' where user_id = $1", [bob]);
+      await db.query("update profiles set profile_theme = 'midnight' where id = $1", [bob]);
+    });
+  });
+
   it("de-duplicates usernames on signup", async () => {
     const dup = await signUp(db, "alice@other.test", { username: "alice" });
     expect((await rows<{ username: string }>(db, "select username from profiles where id = $1", [dup]))[0].username).toBe("alice1");

@@ -78,12 +78,13 @@ export class RemoteStore {
         this.db.from("anime_library_entries").select("*").eq("user_id", this.userId),
         this.db.from("library_notes").select("media_id, notes").eq("user_id", this.userId),
       ]);
-      if (!error && rows && rows.length > 0) {
+      if (!error) {
+        if (!rows?.length) return [];
         const noteMap = new Map((notes ?? []).map((n: { media_id: number; notes: string }) => [n.media_id, n.notes]));
         return (rows as EntryRow[]).map((r) => rowToEntry(r, noteMap.get(r.media_id) ?? ""));
       }
 
-      // Fallback: Si no existe anime_library_entries, intentar profile_anime
+      // Fallback: solo si falló la consulta principal (instalaciones sin anime_library_entries)
       try {
         const { data: paRows, error: paErr } = await this.db.from("profile_anime").select("*").eq("user_id", this.userId);
         if (!paErr && paRows && paRows.length > 0) {
