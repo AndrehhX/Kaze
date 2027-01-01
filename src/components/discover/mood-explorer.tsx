@@ -79,7 +79,7 @@ export function MoodExplorer() {
             <p className="text-xs text-muted">Los títulos que encajan con más estados de ánimo aparecen primero.</p>
           </div>
           <label className="flex items-center gap-2 text-xs">
-            <input type="checkbox" checked={hideLibrary} onChange={(e) => setHideLibrary(e.target.checked)} className="accent-[var(--k-primary)]" /> Hide titles in my library
+            <input type="checkbox" checked={hideLibrary} onChange={(e) => setHideLibrary(e.target.checked)} className="accent-[var(--k-primary)]" /> Ocultar animes de mi biblioteca
           </label>
         </div>
       )}

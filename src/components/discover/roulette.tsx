@@ -121,7 +121,7 @@ export function Roulette() {
             {state === "loading" ? <Loader2 className="size-5 animate-spin" aria-hidden /> : <Dices className="size-5" aria-hidden />}
             {state === "done" ? "Girar otra vez" : "Girar"}
           </button>
-          {total > 0 && <p className="text-center text-xs text-muted">{total.toLocaleString()} eligible titles</p>}
+          {total > 0 && <p className="text-center text-xs text-muted">{total.toLocaleString()} títulos elegibles</p>}
         </form>
 
         <div className="grid items-center gap-8 md:grid-cols-[220px_1fr]">

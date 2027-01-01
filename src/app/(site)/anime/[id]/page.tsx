@@ -132,9 +132,6 @@ async function CachedAnimeArticle({ id }: { id: number }) {
         </aside>
       </section>
 
-      <div className="container-k my-8">
-      </div>
-
       <DetailSection id="episodes" title="Episodios" jp="エピソード">
         <EpisodesPreview media={media} />
       </DetailSection>
@@ -153,7 +150,7 @@ async function CachedAnimeArticle({ id }: { id: number }) {
       <DetailSection id="recommendations" title="Los fans también recomiendan" jp="おすすめ">
         <RecommendationRail media={media} />
       </DetailSection>
-      <DetailSection id="trailer" title="Trailer" jp="予告編">
+      <DetailSection id="trailer" title="Tráiler" jp="予告編">
         <TrailerBlock media={media} />
       </DetailSection>
       <DetailSection id="reviews" title="Reseñas" jp="レビュー">

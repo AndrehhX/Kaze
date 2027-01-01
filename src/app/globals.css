@@ -618,9 +618,10 @@ html, body, button, a, input, select, textarea, [role="button"], [role="tab"] {
     -webkit-appearance: none;
     -moz-appearance: none;
     appearance: none;
-    padding-right: 2.25rem;
+    padding: 0.45rem 2.25rem 0.45rem 0.9rem;
+    line-height: 1.4;
     background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
-    background-position: calc(100% - 18px) 52%, calc(100% - 13px) 52%;
+    background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%;
     background-size: 5px 5px;
     background-repeat: no-repeat;
   }
@@ -1542,68 +1543,14 @@ html[data-motion="reduce"] *::after {
     radial-gradient(80% 60% at 0% 100%, #240306 0%, transparent 55%);
 }
 [data-theme="navidad"] .k-chip { border-color: rgb(242 193 78 / 0.35); }
-[data-theme="navidad"] .k-xmas-garland { filter: drop-shadow(0 2px 6px rgb(242 193 78 / 0.4)); }
+[data-theme="navidad"] .k-xmas-garland { filter: drop-shadow(0 2px 5px rgb(242 193 78 / 0.32)); }
 
-/* Nochebuena KAZE: banda superior visible y guirnalda con brillo suave. */
+/* Nochebuena KAZE: banda superior visible sin animaciones pesadas de repintado. */
 @media (min-width: 1025px) {
   [data-theme="navidad"] header.sticky:not(.k-nav) {
     background: linear-gradient(180deg, rgb(58 7 13 / 0.92), rgb(58 7 13 / 0.35) 70%, transparent);
     border-bottom-color: rgb(232 176 75 / 0.18);
   }
-}
-@media (prefers-reduced-motion: no-preference) {
-  [data-theme="navidad"] .k-xmas-garland { animation: k-xmas-glow 4.5s ease-in-out infinite; }
-}
-@keyframes k-xmas-glow {
-  0%, 100% { filter: drop-shadow(0 2px 5px rgb(242 193 78 / 0.3)); }
-  50% { filter: drop-shadow(0 2px 9px rgb(242 193 78 / 0.6)); }
-}
-
-/* Nieve sobre el banner del hero (el lienzo del fondo queda tapado por la imagen). */
-.k-xmas-snow {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  background-image:
-    radial-gradient(circle at 22% 30%, rgb(255 248 235 / 0.95) 0 1.6px, transparent 2.3px),
-    radial-gradient(circle at 64% 18%, rgb(255 248 235 / 0.85) 0 1.3px, transparent 2px),
-    radial-gradient(circle at 82% 58%, rgb(255 248 235 / 0.8) 0 1.5px, transparent 2.2px),
-    radial-gradient(circle at 38% 72%, rgb(255 248 235 / 0.7) 0 1.1px, transparent 1.8px),
-    radial-gradient(circle at 8% 84%, rgb(255 248 235 / 0.75) 0 1.4px, transparent 2.1px);
-  background-size: 260px 260px, 190px 190px, 300px 300px, 150px 150px, 220px 220px;
-}
-.k-xmas-snow-far {
-  opacity: 0.55;
-  background-size: 120px 120px, 90px 90px, 140px 140px, 80px 80px, 110px 110px;
-}
-@media (prefers-reduced-motion: no-preference) {
-  .k-xmas-snow { animation: k-xmas-snowfall 16s linear infinite; }
-  .k-xmas-snow-far { animation: k-xmas-snowfall 27s linear infinite; }
-  .k-xmas-spin-slow { animation: k-xmas-spin 11s linear infinite; }
-}
-@keyframes k-xmas-snowfall {
-  from { background-position: 0 -260px, 0 -190px, 0 -300px, 0 -150px, 0 -220px; }
-  to { background-position: 0 0, 0 0, 0 0, 0 0, 0 0; }
-}
-@keyframes k-xmas-spin {
-  to { transform: rotate(360deg); }
-}
-
-/* Nieve acumulada sobre el póster del hero. */
-.k-xmas-snowcap {
-  position: absolute;
-  top: -7px;
-  left: -5px;
-  right: -5px;
-  height: 18px;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 12% 72%, #fffdf6 0 7px, transparent 8px),
-    radial-gradient(circle at 34% 42%, #fffdf6 0 9px, transparent 10px),
-    radial-gradient(circle at 58% 66%, #fffdf6 0 7px, transparent 8px),
-    radial-gradient(circle at 82% 50%, #fffdf6 0 8px, transparent 9px);
-  filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.35));
-  opacity: 0.96;
 }
 
 /* Caja de regalo: el lazo sale de currentColor. */
@@ -1630,37 +1577,6 @@ html[data-motion="reduce"] *::after {
   top: 24%;
   height: 16%;
   background: rgb(0 0 0 / 0.2);
-}
-
-/* Botón principal del hero en Navidad: nieve arriba y acebo en la esquina. */
-.k-xmas-cta { position: relative; overflow: visible; }
-.k-xmas-cta::before {
-  content: "";
-  position: absolute;
-  left: 10px;
-  right: 20px;
-  top: -7px;
-  height: 14px;
-  background:
-    radial-gradient(ellipse 13px 4.5px at 20% 64%, #fffdf6 0 96%, transparent 100%),
-    radial-gradient(ellipse 18px 6px at 50% 56%, #fffdf6 0 96%, transparent 100%),
-    radial-gradient(ellipse 13px 4.5px at 80% 64%, #fffdf6 0 96%, transparent 100%),
-    linear-gradient(180deg, transparent 52%, #fffdf6 54%, #fffdf6 82%, transparent 98%);
-  filter: drop-shadow(0 1.5px 2px rgb(0 0 0 / 0.25));
-  pointer-events: none;
-}
-.k-xmas-cta::after {
-  content: "";
-  position: absolute;
-  top: -8px;
-  right: -7px;
-  width: 22px;
-  height: 22px;
-  pointer-events: none;
-  background:
-    radial-gradient(circle at 32% 64%, #e0342f 0 3px, transparent 3.6px),
-    radial-gradient(circle at 60% 80%, #e0342f 0 3px, transparent 3.6px),
-    radial-gradient(ellipse 9px 5px at 48% 36%, #2e7d4f 0 4.5px, transparent 5.5px);
 }
 
 /* Buscador del header como píldora dorada y numeración del hero en dorado sólido. */

@@ -105,17 +105,18 @@ export function ThemePreviewCard({ id, active }: { id: ThemeId; active: boolean 
           {t.jp}
         </span>
       </div>
-      <div className="mt-2 flex items-center gap-1.5">
+      <div className="mt-2.5 flex items-center gap-1.5">
         {t.swatches.map((c) => (
-          <span key={c} className="size-4 rounded-full ring-1 ring-black/10" style={{ background: c }} />
+          <span key={c} className="size-4 shrink-0 rounded-full ring-1 ring-white/15" style={{ background: c }} />
         ))}
-        <span className="k-btn k-btn-primary ml-auto !min-h-6 !px-2 !text-[0.625rem]">Ver</span>
+        {active ? (
+          <span className="ml-auto inline-flex min-h-6 items-center gap-1 rounded-[var(--k-radius-btn)] bg-primary/15 px-2 text-[0.625rem] font-semibold text-primary-ink">
+            <Check className="size-3" aria-hidden /> Activo
+          </span>
+        ) : (
+          <span className="k-btn k-btn-primary ml-auto !min-h-6 !px-2 !text-[0.625rem]">Elegir</span>
+        )}
       </div>
-      {active && (
-        <span className="absolute bottom-2 left-3 inline-flex items-center gap-1 text-[0.625rem] font-semibold text-primary-ink">
-          <Check className="size-3" /> Active
-        </span>
-      )}
     </div>
   );
 }
@@ -146,7 +147,7 @@ export function ThemeSwitcher({ className }: { className?: string }) {
         </DM.Trigger>
         <DM.Portal>
           <DM.Content align="end" sideOffset={10} className="k-panel z-[90] w-[300px] !bg-surface p-3" onPointerLeave={() => preview(null)}>
-            <DM.Label className="k-label px-1 pb-2 text-muted">Atmósfera · pasa el ratón para previsualizar</DM.Label>
+            <DM.Label className="k-label px-1 pb-2 text-muted">Atmósfera · elige tu tema</DM.Label>
             <div className="grid gap-2">
               {THEME_IDS.map((id) => (
                 <DM.Item

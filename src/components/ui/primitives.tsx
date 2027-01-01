@@ -33,7 +33,7 @@ export function isPreSized(src: ImageProps["src"]) {
   return true;
 }
 
-/** next/image with a graceful broken-image fallback and a fade-in on load. */
+/** next/image with a graceful broken-image fallback and cached-image recovery. */
 export function SafeImage({ className, alt, fallbackLabel, tint, ...props }: ImageProps & { fallbackLabel?: string; tint?: string | null }) {
   const [state, setState] = useState<"loading" | "ok" | "error">("loading");
   if (!props.src || state === "error") {
@@ -42,7 +42,7 @@ export function SafeImage({ className, alt, fallbackLabel, tint, ...props }: Ima
         className={cn("absolute inset-0 flex flex-col items-center justify-center gap-2 p-3 text-center text-muted", className)}
         style={{ background: tint ? `linear-gradient(160deg, ${tint}55, var(--k-elevated))` : "var(--k-elevated)" }}
         role="img"
-        aria-label={alt}
+        aria-label={alt || fallbackLabel || "Imagen no disponible"}
       >
         <ImageOff className="size-5 opacity-60" aria-hidden />
         {fallbackLabel && <span className="clamp-3 text-xs font-medium">{fallbackLabel}</span>}
@@ -53,9 +53,15 @@ export function SafeImage({ className, alt, fallbackLabel, tint, ...props }: Ima
     <Image
       unoptimized
       decoding="async"
+      referrerPolicy="no-referrer"
       {...props}
       alt={alt}
-      className={cn("transition-[opacity,scale] duration-700", state === "loading" ? "scale-[1.02] opacity-0" : "scale-100 opacity-100", className)}
+      ref={(img) => {
+        if (img && img.complete && img.naturalWidth > 0 && state === "loading") {
+          setState("ok");
+        }
+      }}
+      className={cn("transition-opacity duration-300", state === "loading" ? "opacity-0" : "opacity-100", className)}
       onLoad={() => setState("ok")}
       onError={() => setState("error")}
     />

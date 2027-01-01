@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useState } from "react";
 import { CalendarClock, Clock, PlayCircle } from "lucide-react";
+import { SafeImage } from "@/components/ui/primitives";
 import type { ScheduleItem } from "@/lib/anilist/service";
 
 const FORMAT_LABELS: Record<string, string> = {
@@ -141,20 +142,19 @@ export function ScheduleView({ items }: { items: ScheduleItem[] }) {
                     <time dateTime={new Date(it.airingAt * 1000).toISOString()} className="w-12 shrink-0 text-center font-display text-base tabular-nums sm:w-14 sm:text-lg">
                       {time.format(new Date(it.airingAt * 1000))}
                     </time>
-                    {it.media.coverImage.large ? (
-                      // eslint-disable-next-line @next/next/no-img-element
-                      <img
-                        src={it.media.coverImage.large}
-                        alt=""
-                        loading="lazy"
-                        width={48}
-                        height={68}
-                        className="h-[68px] w-12 shrink-0 rounded-lg object-cover"
-                        style={{ backgroundColor: it.media.coverImage.color ?? undefined }}
+                    <div
+                      className="relative h-[68px] w-12 shrink-0 overflow-hidden rounded-lg bg-surface"
+                      style={{ backgroundColor: it.media.coverImage.color ?? undefined }}
+                    >
+                      <SafeImage
+                        src={it.media.coverImage.large ?? ""}
+                        alt={`Portada de ${title}`}
+                        fill
+                        sizes="48px"
+                        className="object-cover"
+                        fallbackLabel={title}
                       />
-                    ) : (
-                      <div className="h-[68px] w-12 shrink-0 rounded-lg bg-surface" />
-                    )}
+                    </div>
                     <div className="min-w-0 flex-1">
                       <p className="truncate font-medium group-hover:text-primary-ink">{title}</p>
                       <p className="text-sm text-muted">

@@ -82,7 +82,7 @@ export function SeasonBento({ media, season, year }: { media: MediaHero[]; seaso
           transition={motionP.spring}
         >
           <Link href={`/anime/${lead.id}`} className="absolute inset-0 z-[2]" aria-label={displayTitle(lead)} />
-          <SafeImage src={lead.bannerImage ?? lead.coverImage.extraLarge ?? ""} alt="" fill sizes="(max-width:1024px) 100vw, 50vw" className="object-cover transition-transform duration-[1.2s] group-hover:scale-105" />
+          <SafeImage src={lead.bannerImage ?? lead.coverImage.extraLarge ?? ""} alt={displayTitle(lead)} fill sizes="(max-width:1024px) 100vw, 50vw" className="object-cover transition-transform duration-[1.2s] group-hover:scale-105" />
           <div className="absolute inset-0 bg-gradient-to-t from-black/90 via-black/40 to-transparent" />
           <div className="absolute inset-x-0 bottom-0 p-5 text-white sm:p-7">
             <p className="k-label text-white/70">Nº 1 de esta temporada</p>
@@ -113,7 +113,7 @@ export function RecentlyReleased({ items }: { items: AiringItem[] }) {
         {items.map((a) => (
           <Link key={a.id} href={`/anime/${a.media.id}/episodes`} className="k-card group flex h-full gap-3 overflow-hidden p-2.5 transition-shadow hover:shadow-[var(--k-hover-glow)]">
             <div className="k-poster relative aspect-[2/3] w-16 shrink-0">
-              <SafeImage src={a.media.coverImage.large ?? ""} alt="" fill sizes="64px" className="object-cover" />
+              <SafeImage src={a.media.coverImage.large ?? ""} alt={`Portada de ${displayTitle(a.media)}`} fill sizes="64px" className="object-cover" />
             </div>
             <div className="min-w-0 py-1">
               <p className="text-[0.6875rem] font-semibold text-primary-ink">
@@ -122,7 +122,7 @@ export function RecentlyReleased({ items }: { items: AiringItem[] }) {
               </p>
               <p className="clamp-2 mt-0.5 text-sm font-semibold leading-snug group-hover:text-primary-ink">{displayTitle(a.media)}</p>
               <p className="mt-1 text-xs text-muted" suppressHydrationWarning>
-                {now ? `Aired ${relativeTime(a.airingAt * 1000, now)}` : "Emitido recientemente"}
+                {now ? `Emitido ${relativeTime(a.airingAt * 1000, now)}` : "Emitido recientemente"}
               </p>
             </div>
           </Link>
@@ -154,7 +154,7 @@ export function TopRatedEditorial({ media }: { media: MediaCard[] }) {
             <Link href={`/anime/${m.id}`} className="group flex items-center gap-4 border-b border-line py-3">
               <span className="k-outline-num w-12 shrink-0 text-right text-4xl">{String(i + 1).padStart(2, "0")}</span>
               <div className="k-poster relative aspect-[2/3] w-11 shrink-0">
-                <SafeImage src={m.coverImage.large ?? ""} alt="" fill sizes="44px" className="object-cover" />
+                <SafeImage src={m.coverImage.large ?? ""} alt={`Portada de ${displayTitle(m)}`} fill sizes="44px" className="object-cover" />
               </div>
               <div className="min-w-0 flex-1">
                 <p className="truncate font-semibold group-hover:text-primary-ink">{displayTitle(m)}</p>

@@ -179,7 +179,7 @@ export function FriendButton({ target }: { target: PublicProfile }) {
       )}
       {r && r.mutual > 0 && <span className="text-xs text-muted">{r.mutual} en común</span>}
       {r && !r.blocked && (
-        <button className="k-btn k-btn-ghost k-btn-icon k-btn-sm text-muted" aria-label={`Block ${target.username}`} title="Bloquear" onClick={() => setConfirm("block")}>
+        <button className="k-btn k-btn-ghost k-btn-icon k-btn-sm text-muted" aria-label={`Bloquear a ${target.username}`} title="Bloquear" onClick={() => setConfirm("block")}>
           <Ban className="size-4" />
         </button>
       )}

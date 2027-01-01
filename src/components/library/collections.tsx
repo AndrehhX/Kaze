@@ -95,7 +95,7 @@ export function CollectionsIndex() {
                     <p className="flex items-center gap-2 font-display text-lg">
                       {c.name} {c.isPublic ? <Globe className="size-3.5 text-muted" aria-label="Pública" /> : <Lock className="size-3.5 text-muted" aria-label="Privada" />}
                     </p>
-                    <p className="clamp-2 text-sm text-muted">{c.description || `${c.mediaIds.length} titles`}</p>
+                    <p className="clamp-2 text-sm text-muted">{c.description || `${c.mediaIds.length} títulos`}</p>
                   </div>
                 </Link>
               </li>
@@ -105,7 +105,7 @@ export function CollectionsIndex() {
       )}
       <Dialog open={open} onOpenChange={setOpen} title="Nueva colección">
         <CollectionForm
-          submitLabel="Create"
+          submitLabel="Crear"
           onSubmit={(v) => {
             const c = create(v);
             setOpen(false);

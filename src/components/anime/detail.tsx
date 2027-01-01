@@ -28,7 +28,39 @@ import { SafeImage, SectionHeader, Skeleton } from "@/components/ui/primitives";
 function fuzzy(d: { year: number | null; month: number | null; day: number | null }) {
   if (!d?.year) return null;
   if (!d.month) return String(d.year);
-  return new Date(Date.UTC(d.year, d.month - 1, d.day ?? 1)).toLocaleDateString("en", { year: "numeric", month: "short", ...(d.day ? { day: "numeric" } : {}), timeZone: "UTC" });
+  return new Date(Date.UTC(d.year, d.month - 1, d.day ?? 1)).toLocaleDateString("es", { year: "numeric", month: "short", ...(d.day ? { day: "numeric" } : {}), timeZone: "UTC" });
+}
+
+const SEASON_ES: Record<string, string> = {
+  WINTER: "Invierno",
+  SPRING: "Primavera",
+  SUMMER: "Verano",
+  FALL: "Otoño",
+};
+
+const SOURCE_ES: Record<string, string> = {
+  ORIGINAL: "Original",
+  MANGA: "Manga",
+  LIGHT_NOVEL: "Novela ligera",
+  VISUAL_NOVEL: "Novela visual",
+  VIDEO_GAME: "Videojuego",
+  OTHER: "Otro",
+  NOVEL: "Novela",
+  DOUJINSHI: "Doujinshi",
+  ANIME: "Anime",
+  WEB_NOVEL: "Novela web",
+  LIVE_ACTION: "Live action",
+  GAME: "Juego",
+  COMIC: "Cómic",
+  MULTIMEDIA_PROJECT: "Proyecto multimedia",
+  PICTURE_BOOK: "Libro ilustrado",
+};
+
+function rankContextEs(context: string): string {
+  const c = context.toLowerCase();
+  if (c.includes("highest rated")) return "mejor valorado";
+  if (c.includes("most popular")) return "más popular";
+  return context;
 }
 
 export function DetailHero({ media }: { media: MediaDetail }) {
@@ -78,14 +110,14 @@ export function DetailHero({ media }: { media: MediaDetail }) {
           animate={{ opacity: 1, y: 0, rotate: 0 }}
           transition={m.spring}
         >
-          <SafeImage src={media.coverImage.extraLarge ?? ""} alt={`${title} poster`} fill loading="eager" sizes="280px" className="object-cover" fallbackLabel={title} />
+          <SafeImage src={media.coverImage.extraLarge ?? ""} alt={`Póster de ${title}`} fill loading="eager" sizes="280px" className="object-cover" fallbackLabel={title} />
         </motion.div>
 
         <div className="min-w-0 md:pt-16">
           <div className="flex flex-wrap items-center gap-2">
             {rankTop && (
               <span className="k-chip !bg-primary/15 font-semibold text-primary-ink">
-                #{rankTop.rank} {rankTop.context.replace(/^highest rated /, "rated ").replace(/^most popular /, "popular ")}
+                #{rankTop.rank} {rankContextEs(rankTop.context)}
               </span>
             )}
             <span className="k-chip">{formatLabel(media.format)}</span>
@@ -207,13 +239,13 @@ const SECTIONS = [
   ["episodes", "Episodios"],
   ["characters", "Personajes"],
   ["staff", "Equipo"],
-  ["related", "Related"],
+  ["related", "Relacionados"],
   ["recommendations", "Recomendados"],
-  ["trailer", "Trailer"],
+  ["trailer", "Tráiler"],
   ["reviews", "Reseñas"],
-  ["discussions", "Discussions"],
+  ["discussions", "Debates"],
   ["friends", "Amigos"],
-  ["availability", "Availability"],
+  ["availability", "Dónde ver"],
 ] as const;
 
 export function SectionNav() {
@@ -231,7 +263,7 @@ export function SectionNav() {
     return () => io.disconnect();
   }, []);
   return (
-    <nav aria-label="Sections" className="k-nav sticky top-[var(--k-nav-h)] z-40 mt-10">
+    <nav aria-label="Secciones" className="k-nav sticky top-[var(--k-nav-h)] z-40 mt-10">
       <ul className="container-k scrollbar-none flex gap-1 overflow-x-auto py-1.5">
         {SECTIONS.map(([id, label]) => (
           <li key={id}>
@@ -322,7 +354,7 @@ export function YourEntry({ media }: { media: MediaDetail }) {
         </div>
         <div>
           <label htmlFor="entry-score" className="text-xs text-muted">
-            Your score (0–100)
+            Tu nota (0–100)
           </label>
           <input
             id="entry-score"
@@ -364,8 +396,8 @@ export function InfoList({ media }: { media: MediaDetail }) {
     ["Estado", statusLabel(media.status)],
     ["Estreno", fuzzy(media.startDate) ?? "—"],
     ["Fin", fuzzy(media.endDate) ?? "—"],
-    ["Temporada", media.season && media.seasonYear ? <Link className="hover:text-primary-ink" href={`/seasonal?season=${media.season}&year=${media.seasonYear}`}>{titleCase(media.season)} {media.seasonYear}</Link> : "—"],
-    ["Fuente", media.source ? titleCase(media.source) : "—"],
+    ["Temporada", media.season && media.seasonYear ? <Link className="hover:text-primary-ink" href={`/seasonal?season=${media.season}&year=${media.seasonYear}`}>{SEASON_ES[media.season] ?? titleCase(media.season)} {media.seasonYear}</Link> : "—"],
+    ["Fuente", media.source ? (SOURCE_ES[media.source] ?? titleCase(media.source)) : "—"],
     ["Estudios", media.allStudios.edges.filter((e) => e.node.isAnimationStudio).map((e) => e.node.name).join(", ") || "—"],
     ["Productores", media.allStudios.edges.filter((e) => !e.node.isAnimationStudio).slice(0, 4).map((e) => e.node.name).join(", ") || "—"],
     ["País", media.countryOfOrigin ?? "—"],
@@ -434,13 +466,15 @@ export function ScoreDistribution({ media }: { media: MediaDetail }) {
     <div className="k-card p-5">
       <h3 className="font-display text-lg">Puntuaciones de la comunidad</h3>
       <p className="text-xs text-muted">Valoraciones de miembros de AniList</p>
-      <div className="mt-4 flex h-32 items-end gap-1.5" role="img" aria-label={`Score distribution: ${dist.map((d) => `${d.score}: ${d.amount}`).join(", ")}`}>
+      <div className="mt-4 flex h-32 items-end gap-1.5" role="img" aria-label={`Distribución de notas: ${dist.map((d) => `${d.score}: ${d.amount}`).join(", ")}`}>
         {dist.map((d) => (
-          <div key={d.score} className="flex flex-1 flex-col items-center gap-1">
-            <div
-              className="w-full rounded-t-[3px] transition-[height] duration-700"
-              style={{ height: `${(d.amount / max) * 100}%`, background: `color-mix(in oklab, var(--k-chart-1) ${30 + d.score * 0.7}%, var(--k-chart-2))` }}
-            />
+          <div key={d.score} className="flex h-full flex-1 flex-col items-center gap-1">
+            <div className="flex w-full flex-1 items-end">
+              <div
+                className="w-full rounded-t-[3px] transition-[height] duration-700"
+                style={{ height: `${Math.max(4, Math.round((d.amount / max) * 100))}%`, background: `color-mix(in oklab, var(--k-chart-1) ${30 + d.score * 0.7}%, var(--k-chart-2))` }}
+              />
+            </div>
             <span className="text-[0.625rem] tabular-nums text-muted">{d.score}</span>
           </div>
         ))}
@@ -498,20 +532,20 @@ export function EpisodeGrid({ media, episodes, progress }: { media: MediaDetail;
         const inProgress = !watched && Boolean(prog && !prog.completed && prog.position > 15 && prog.duration > 0);
         const thumb = ep.thumbnail || fallbackThumb;
         return (
-          <li key={ep.number} className={cn("k-card group overflow-hidden flex flex-col justify-between", !ep.aired && "opacity-70")}>
+          <li key={ep.number} className={cn("k-card group relative overflow-hidden flex flex-col justify-between", !ep.aired && "opacity-70")}>
             <div>
-              <Link href={`/watch/${media.id}/${ep.number}`} className="relative block aspect-video bg-elevated overflow-hidden group/thumb">
+              <div className="relative block aspect-video bg-elevated overflow-hidden group/thumb">
                 {thumb ? (
                   // eslint-disable-next-line @next/next/no-img-element
-                  <img src={thumb} alt="" loading="lazy" className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover/thumb:scale-105" referrerPolicy="no-referrer" />
+                  <img src={thumb} alt={`Miniatura de ${ep.title ?? `Episodio ${ep.number}`}`} loading="lazy" className="absolute inset-0 size-full object-cover transition-transform duration-300 group-hover/thumb:scale-105" referrerPolicy="no-referrer" />
                 ) : (
                   <div className="absolute inset-0 grid place-items-center bg-gradient-to-br from-primary/30 to-accent/20">
                     <span className="k-outline-num text-5xl">{String(ep.number).padStart(2, "0")}</span>
                   </div>
                 )}
-                <div className="absolute inset-0 grid place-items-center bg-black/30 opacity-0 group-hover/thumb:opacity-100 transition-opacity">
+                <div className="pointer-events-none absolute inset-0 grid place-items-center bg-black/30 opacity-0 group-hover/thumb:opacity-100 group-hover:opacity-100 transition-opacity">
                   <div className="grid size-11 place-items-center rounded-full bg-primary text-black shadow-lg">
-                    <Play className="size-5 fill-current ml-0.5" />
+                    <Play className="size-5 fill-current ml-0.5" aria-hidden />
                   </div>
                 </div>
                 {watched && (
@@ -529,10 +563,10 @@ export function EpisodeGrid({ media, episodes, progress }: { media: MediaDetail;
                     </span>
                   </>
                 )}
-              </Link>
+              </div>
               <div className="p-3">
                 <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-primary-ink">Episodio {ep.number}</p>
-                <Link href={`/watch/${media.id}/${ep.number}`} className="clamp-2 mt-0.5 min-h-[2.5em] text-sm font-semibold leading-snug hover:text-primary transition-colors block">
+                <Link href={`/watch/${media.id}/${ep.number}`} className="clamp-2 mt-0.5 min-h-[2.5em] text-sm font-semibold leading-snug hover:text-primary transition-colors block after:absolute after:inset-0">
                   {ep.title ?? `Episodio ${ep.number}`}
                 </Link>
                 <p className="mt-1 text-xs text-muted">
@@ -546,7 +580,7 @@ export function EpisodeGrid({ media, episodes, progress }: { media: MediaDetail;
                 </p>
               </div>
             </div>
-            <div className="p-3 pt-0">
+            <div className="relative z-[2] p-3 pt-0">
               <div className="flex items-center gap-2">
                 <Link href={`/watch/${media.id}/${ep.number}`} className="k-btn k-btn-primary k-btn-sm flex-1 font-semibold">
                   <Play className="size-3.5 fill-current" /> {inProgress ? "Reanudar" : watched ? "Volver a ver" : "Ver episodio"}
@@ -603,7 +637,7 @@ export function CharacterGrid({ characters }: { characters: CharacterEdge[] }) {
             <li key={c.node.id}>
               <button onClick={() => setOpen(c)} className="k-card group flex w-full overflow-hidden text-left transition-shadow hover:shadow-[var(--k-hover-glow)]">
                 <div className="relative h-24 w-16 shrink-0 bg-elevated">
-                  <SafeImage src={c.node.image.large ?? ""} alt="" fill sizes="64px" className="object-cover" />
+                  <SafeImage src={c.node.image.large ?? ""} alt={c.node.name.full} fill sizes="64px" className="object-cover" />
                 </div>
                 <div className="flex min-w-0 flex-1 flex-col justify-between p-2.5">
                   <div>
@@ -618,7 +652,7 @@ export function CharacterGrid({ characters }: { characters: CharacterEdge[] }) {
                 </div>
                 {va && (
                   <div className="relative h-24 w-16 shrink-0 bg-elevated">
-                    <SafeImage src={va.image.large ?? ""} alt="" fill sizes="64px" className="object-cover" />
+                    <SafeImage src={va.image.large ?? ""} alt={`Voz de ${va.name.full}`} fill sizes="64px" className="object-cover" />
                   </div>
                 )}
               </button>
@@ -642,7 +676,7 @@ function CharacterDialog({ edge, onClose }: { edge: CharacterEdge; onClose: () =
     <Dialog open onOpenChange={(o) => !o && onClose()} title={edge.node.name.full} description={edge.node.name.native ?? undefined}>
       <div className="grid gap-5 px-5 pb-6 pt-3 sm:grid-cols-[140px_1fr]">
         <div className="k-poster relative aspect-[2/3] w-32 sm:w-full">
-          <SafeImage src={edge.node.image.large ?? ""} alt="" fill sizes="140px" className="object-cover" />
+          <SafeImage src={edge.node.image.large ?? ""} alt={edge.node.name.full} fill sizes="140px" className="object-cover" />
         </div>
         <div className="min-w-0 text-sm">
           <dl className="grid grid-cols-2 gap-2 text-xs">
@@ -671,13 +705,13 @@ function CharacterDialog({ edge, onClose }: { edge: CharacterEdge; onClose: () =
           </dl>
           {edge.voiceActors[0] && (
             <p className="mt-3 text-xs text-muted">
-              Japanese voice: <span className="font-semibold text-fg">{edge.voiceActors[0].name.full}</span>
+              Voz en japonés: <span className="font-semibold text-fg">{edge.voiceActors[0].name.full}</span>
               {edge.voiceActors[0].name.native && <span className="k-jp ml-1">({edge.voiceActors[0].name.native})</span>}
             </p>
           )}
           <div className="mt-4 max-h-64 overflow-y-auto whitespace-pre-line leading-relaxed text-fg/85">
             {isLoading && <Skeleton className="h-24" />}
-            {isError && <p className="text-muted">Couldn&apos;t load character details.</p>}
+            {isError && <p className="text-muted">No se pudieron cargar los datos del personaje.</p>}
             {c && (text || "AniList no tiene descripción.")}
           </div>
           {hasSpoiler && (
@@ -687,7 +721,7 @@ function CharacterDialog({ edge, onClose }: { edge: CharacterEdge; onClose: () =
           )}
           {c && (
             <a href={c.siteUrl} target="_blank" rel="noopener noreferrer" className="mt-3 inline-flex items-center gap-1 text-xs font-semibold text-primary-ink">
-              View on AniList <ExternalLink className="size-3" aria-hidden />
+              Ver en AniList <ExternalLink className="size-3" aria-hidden />
             </a>
           )}
         </div>
@@ -703,7 +737,7 @@ export function StaffList({ media }: { media: MediaDetail }) {
       {media.staff.edges.map((s, i) => (
         <li key={`${s.node.id}-${i}`} className="k-card flex items-center gap-3 p-2.5">
           <div className="relative size-12 shrink-0 overflow-hidden rounded-full bg-elevated">
-            <SafeImage src={s.node.image.large ?? ""} alt="" fill sizes="48px" className="object-cover" />
+            <SafeImage src={s.node.image.large ?? ""} alt={s.node.name.full} fill sizes="48px" className="object-cover" />
           </div>
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{s.node.name.full}</p>
@@ -731,9 +765,9 @@ export function RecommendationRail({ media }: { media: MediaDetail }) {
   const recs = media.recommendations.nodes.filter((n) => n.mediaRecommendation && !n.mediaRecommendation.isAdult && n.rating > 0);
   if (!recs.length) return <p className="text-sm text-muted">Todavía no hay recomendaciones de fans.</p>;
   return (
-    <Rail label="Recommendations">
+    <Rail label="Recomendaciones">
       {recs.map((n) => (
-        <AnimeCard key={n.mediaRecommendation!.id} media={n.mediaRecommendation!} caption={`${n.rating} fans recommend`} layoutScope="recs" />
+        <AnimeCard key={n.mediaRecommendation!.id} media={n.mediaRecommendation!} caption={`${n.rating} fans lo recomiendan`} layoutScope="recs" />
       ))}
     </Rail>
   );
@@ -749,13 +783,13 @@ export function TrailerBlock({ media }: { media: MediaDetail }) {
         <iframe
           className="absolute inset-0 size-full"
           src={`https://www.youtube-nocookie.com/embed/${encodeURIComponent(t.id)}?autoplay=1&rel=0`}
-          title={`${displayTitle(media)} trailer`}
+          title={`Tráiler de ${displayTitle(media)}`}
           allow="autoplay; encrypted-media; picture-in-picture; fullscreen"
           allowFullScreen
         />
       ) : (
         <button className="group absolute inset-0" onClick={() => setPlay(true)} aria-label={`Reproducir el tráiler de ${displayTitle(media)}`}>
-          {t.thumbnail && <SafeImage src={t.thumbnail.replace("hqdefault", "maxresdefault")} alt="" fill sizes="900px" className="object-cover opacity-80" />}
+          {t.thumbnail && <SafeImage src={t.thumbnail.replace("hqdefault", "maxresdefault")} alt={`Miniatura del tráiler de ${displayTitle(media)}`} fill sizes="900px" className="object-cover opacity-80" />}
           <span className="k-btn-primary absolute left-1/2 top-1/2 grid size-16 -translate-x-1/2 -translate-y-1/2 place-items-center rounded-full transition-transform group-hover:scale-110">
             <Play className="size-6 fill-current" aria-hidden />
           </span>
@@ -779,13 +813,13 @@ export function AniListReviews({ media }: { media: MediaDetail }) {
         {reviews.map((r) => (
           <li key={r.id} className="k-card p-4">
             <div className="flex items-center gap-2 text-xs text-muted">
-              {r.user.avatar.medium && <Image src={r.user.avatar.medium} alt="" width={24} height={24} className="rounded-full" unoptimized />}
+              {r.user.avatar.medium && <Image src={r.user.avatar.medium} alt={`Avatar de ${r.user.name}`} width={24} height={24} className="rounded-full" unoptimized />}
               <span className="font-semibold text-fg">{r.user.name}</span>
               {r.score != null && <ScorePill score={r.score} className="ml-auto text-fg" />}
             </div>
             <p className="mt-2 text-sm leading-relaxed">“{r.summary}”</p>
             <a href={r.siteUrl} target="_blank" rel="noopener noreferrer" className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-primary-ink">
-              Read on AniList · {r.rating ?? 0}/{r.ratingAmount ?? 0} found helpful <ExternalLink className="size-3" aria-hidden />
+              Leer en AniList · útil para {r.rating ?? 0}/{r.ratingAmount ?? 0} <ExternalLink className="size-3" aria-hidden />
             </a>
           </li>
         ))}
@@ -821,7 +855,7 @@ export function Availability({ media, playable }: { media: MediaDetail; playable
         )}
       </div>
       <div className="k-card p-5">
-        <p className="k-label text-muted">Official streams (via AniList)</p>
+        <p className="k-label text-muted">Plataformas oficiales (vía AniList)</p>
         {links.length ? (
           <ul className="mt-3 space-y-2">
             {links.map((l) => (
@@ -843,7 +877,7 @@ export function Availability({ media, playable }: { media: MediaDetail; playable
             ))}
           </ul>
         ) : (
-          <p className="mt-3 text-sm text-muted">AniList doesn&apos;t list an official streaming service for this title (availability also varies by region).</p>
+          <p className="mt-3 text-sm text-muted">AniList no registra una plataforma oficial para este título (la disponibilidad varía por región).</p>
         )}
       </div>
     </div>

@@ -181,7 +181,7 @@ export function SeasonalView({
               <option value="title">Título</option>
               <option value="day">Día de emisión</option>
             </select>
-            <span className="text-sm text-muted">{total} titles</span>
+            <span className="text-sm text-muted">{total} títulos</span>
           </div>
           {byDay
             ? byDay.map((g) => (

@@ -154,7 +154,7 @@ export function ContinueWatching() {
           ...watching.slice(0, 10).map((e) => (
             <Link key={`l-${e.mediaId}`} href={`/anime/${e.mediaId}#availability`} prefetch={false} className="k-card group flex h-full gap-3 overflow-hidden p-2.5">
               <div className="k-poster relative aspect-[2/3] w-16 shrink-0">
-                <SafeImage src={e.media.cover ?? ""} alt="" fill sizes="64px" className="object-cover" fallbackLabel={e.media.title} />
+                <SafeImage src={e.media.cover ?? ""} alt={e.media.title} fill sizes="64px" className="object-cover" fallbackLabel={e.media.title} />
               </div>
               <div className="min-w-0 py-1">
                 <p className="text-[0.6875rem] font-semibold text-primary-ink">

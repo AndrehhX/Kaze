@@ -36,7 +36,7 @@ export function SiteHeader() {
       scrolled ? "k-nav" : "border-b border-transparent bg-gradient-to-b from-bg/85 via-bg/40 to-transparent",
       path === "/discover" && "max-lg:border-line max-lg:bg-surface max-lg:bg-none max-lg:backdrop-filter-none",
     )}>
-      {theme === "navidad" && !scrolled && !path.startsWith("/watch") && (
+      {theme === "navidad" && !scrolled && path === "/" && (
         <>
           <PineCorner className="absolute -left-3 -top-3 z-[2] hidden w-20 opacity-95 md:block lg:w-24" />
           <PineCorner className="absolute -right-3 -top-3 z-[2] hidden w-20 -scale-x-100 opacity-95 md:block lg:w-24" />
@@ -94,19 +94,23 @@ export function SiteHeader() {
           </DM.Root>
         </nav>
         <div className="ml-auto flex shrink-0 items-center gap-1.5 max-[23rem]:gap-1">
-          <button
-            type="button"
-            onClick={() => setOpen(true)}
-            className="k-btn k-btn-ghost k-btn-sm hidden w-44 justify-start !px-3 text-muted xl:inline-flex 2xl:w-64"
-            aria-keyshortcuts="Control+K /"
-          >
-            <Search className="size-4 shrink-0" aria-hidden />
-            <span className="flex-1 text-left font-normal normal-case tracking-normal">Buscar anime…</span>
-            <kbd aria-hidden className="hidden rounded border border-line px-1.5 font-mono text-[0.625rem] 2xl:inline-block">Ctrl K</kbd>
-          </button>
-          <button type="button" onClick={() => setOpen(true)} className="k-btn k-btn-ghost k-btn-icon k-btn-sm max-[23rem]:hidden xl:hidden" aria-label="Buscar">
-            <Search className="size-[18px]" aria-hidden />
-          </button>
+          {path !== "/discover" && (
+            <>
+              <button
+                type="button"
+                onClick={() => setOpen(true)}
+                className="k-btn k-btn-ghost k-btn-sm hidden w-44 justify-start !px-3 text-muted xl:inline-flex 2xl:w-64"
+                aria-keyshortcuts="Control+K /"
+              >
+                <Search className="size-4 shrink-0" aria-hidden />
+                <span className="flex-1 text-left font-normal normal-case tracking-normal">Buscar anime…</span>
+                <kbd aria-hidden className="hidden rounded border border-line px-1.5 font-mono text-[0.625rem] 2xl:inline-block">Ctrl K</kbd>
+              </button>
+              <button type="button" onClick={() => setOpen(true)} className="k-btn k-btn-ghost k-btn-icon k-btn-sm hidden lg:inline-flex xl:hidden" aria-label="Buscar">
+                <Search className="size-[18px]" aria-hidden />
+              </button>
+            </>
+          )}
           <a
             href={APK_DOWNLOAD_URL}
             rel="noopener noreferrer"
@@ -121,8 +125,8 @@ export function SiteHeader() {
             href={APK_DOWNLOAD_URL}
             rel="noopener noreferrer"
             download="kaze.apk"
-            // En móvil va en el menú inferior (mobile-nav). Con texto solo en pantallas muy anchas: si no, la barra se sale.
-            className="k-btn k-btn-ghost k-btn-icon k-btn-sm hidden sm:inline-flex 2xl:hidden"
+            // En pantallas < lg la barra inferior ya muestra la navegación rápida; evitar saturar el header en 620–735 px.
+            className="k-btn k-btn-ghost k-btn-icon k-btn-sm hidden lg:inline-flex 2xl:hidden"
             aria-label="Descargar App Android"
             title="Descargar Kaze APK"
           >
@@ -136,7 +140,7 @@ export function SiteHeader() {
             <span>Apoyar</span>
           </Link>
           <Link href="/apoyar"
-            className="k-btn k-btn-ghost k-btn-icon k-btn-sm 2xl:hidden"
+            className="k-btn k-btn-ghost k-btn-icon k-btn-sm hidden lg:inline-flex 2xl:hidden"
             aria-label="Apoya KAZE"
             title="Apoya KAZE"
           >
@@ -157,7 +161,7 @@ export function SiteHeader() {
             target="_blank"
             rel="noopener noreferrer"
             // En móvil Discord ya está en el menú inferior (mobile-nav).
-            className="k-btn k-btn-ghost k-btn-icon k-btn-sm hidden sm:inline-flex 2xl:hidden text-[#5865F2] border border-[#5865F2]/25"
+            className="k-btn k-btn-ghost k-btn-icon k-btn-sm hidden lg:inline-flex 2xl:hidden text-[#5865F2] border border-[#5865F2]/25"
             aria-label="Discord Oficial"
             title="Discord Oficial"
           >

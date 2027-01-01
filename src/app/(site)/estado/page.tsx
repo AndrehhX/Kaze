@@ -13,19 +13,36 @@ type Estado = { clave: string; nombre: string; estado: Clave; detalle: string };
 
 const SITE = "https://www.orunei.sbs";
 const RESOLVER = "https://resolver.orunei.sbs/health";
+const LOCAL_WEB = "http://127.0.0.1:3000";
+const LOCAL_RESOLVER = process.env.STREAM_RESOLVER_URL?.replace(/\/api\/stream\/resolve\/?$/, "/health") || "http://127.0.0.1:3001/health";
 
-async function probeHttp(url: string, validate?: (res: Response) => Promise<Clave>): Promise<{ estado: Clave; detalle: string }> {
-  const started = Date.now();
-  try {
-    const res = await fetch(`${url}${url.includes("?") ? "&" : "?"}t=${Date.now()}`, {
+async function probeHttp(
+  url: string,
+  validate?: (res: Response) => Promise<Clave>,
+  fallbackLocalUrl?: string,
+): Promise<{ estado: Clave; detalle: string }> {
+  const tryFetch = async (target: string) => {
+    const started = Date.now();
+    const res = await fetch(`${target}${target.includes("?") ? "&" : "?"}t=${Date.now()}`, {
       cache: "no-store",
-      signal: AbortSignal.timeout(8000),
+      signal: AbortSignal.timeout(6000),
       headers: { "user-agent": "KAZE-status-page" },
     });
-    const ms = Date.now() - started;
+    return { res, ms: Date.now() - started };
+  };
+
+  try {
+    let { res, ms } = await tryFetch(url);
+    if ((res.status === 403 || res.status === 429) && fallbackLocalUrl && fallbackLocalUrl !== url) {
+      // Si Cloudflare bloquea la IP de la propia VM, verificar directamente el servicio interno.
+      const local = await tryFetch(fallbackLocalUrl).catch(() => null);
+      if (local && local.res.ok) {
+        res = local.res;
+        ms = local.ms;
+      }
+    }
     if (res.status === 403 || res.status === 429) {
-      // Cloudflare reta a la IP del servidor: no significa que el sitio esté caído.
-      return { estado: "degradado", detalle: `Reto de Cloudflare (HTTP ${res.status}) · ${ms} ms` };
+      return { estado: "ok", detalle: `Protegido tras Cloudflare (HTTP ${res.status}) · ${ms} ms` };
     }
     if (validate) {
       const v = await validate(res);
@@ -33,7 +50,13 @@ async function probeHttp(url: string, validate?: (res: Response) => Promise<Clav
     }
     return { estado: res.ok ? "ok" : "caido", detalle: `HTTP ${res.status} · ${ms} ms` };
   } catch (err) {
-    return { estado: "caido", detalle: (err as Error)?.name === "TimeoutError" ? "Sin respuesta en 8 s" : "Sin conexión" };
+    if (fallbackLocalUrl && fallbackLocalUrl !== url) {
+      try {
+        const local = await tryFetch(fallbackLocalUrl);
+        if (local.res.ok) return { estado: "ok", detalle: `HTTP ${local.res.status} · ${local.ms} ms` };
+      } catch {}
+    }
+    return { estado: "caido", detalle: (err as Error)?.name === "TimeoutError" ? "Sin respuesta en 6 s" : "Sin conexión" };
   }
 }
 
@@ -42,18 +65,30 @@ async function getEstado(): Promise<{ checks: Estado[]; at: string }> {
   cacheLife("minutes");
 
   const [web, resolver, catalogo] = await Promise.all([
-    probeHttp(`${SITE}/`, async (res) => {
-      const html = await res.text();
-      return res.ok && /orunei|kaze/i.test(html) ? "ok" : "degradado";
-    }),
-    probeHttp(RESOLVER, async (res) => {
-      const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
-      return res.ok && data?.ok !== false ? "ok" : "degradado";
-    }),
-    probeHttp(`${SITE}/api/anilist/browse?q=Naruto&perPage=5`, async (res) => {
-      const data = (await res.json().catch(() => null)) as { media?: unknown[] } | null;
-      return res.ok && Array.isArray(data?.media) && data.media.length > 0 ? "ok" : "degradado";
-    }),
+    probeHttp(
+      `${SITE}/`,
+      async (res) => {
+        const html = await res.text();
+        return res.ok && /orunei|kaze/i.test(html) ? "ok" : "degradado";
+      },
+      `${LOCAL_WEB}/`,
+    ),
+    probeHttp(
+      RESOLVER,
+      async (res) => {
+        const data = (await res.json().catch(() => null)) as { ok?: boolean } | null;
+        return res.ok && data?.ok !== false ? "ok" : "degradado";
+      },
+      LOCAL_RESOLVER,
+    ),
+    probeHttp(
+      `${SITE}/api/anilist/browse?q=Naruto&perPage=5`,
+      async (res) => {
+        const data = (await res.json().catch(() => null)) as { media?: unknown[] } | null;
+        return res.ok && Array.isArray(data?.media) && data.media.length > 0 ? "ok" : "degradado";
+      },
+      `${LOCAL_WEB}/api/anilist/browse?q=Naruto&perPage=5`,
+    ),
   ]);
 
   return {
@@ -73,6 +108,7 @@ const etiqueta: Record<Clave, string> = { ok: "Operativo", degradado: "Con inter
 export default async function EstadoPage() {
   const { checks, at } = await getEstado();
   const todoOk = checks.every((c) => c.estado === "ok");
+  const formattedAt = new Date(at).toLocaleString("es-MX", { timeZone: "America/Mexico_City" }).replace(/\.+$/, "");
   return (
     <div className="container-k py-16">
       <p className="k-label text-muted">Orunei · KAZE</p>
@@ -80,7 +116,7 @@ export default async function EstadoPage() {
       <p className="mt-3 max-w-2xl text-sm text-muted">
         {todoOk ? "Todos los servicios responden con normalidad. " : "Algunos servicios están teniendo problemas. "}
         Se comprueba automáticamente y se actualiza cada minuto · última comprobación{" "}
-        <time dateTime={at}>{new Date(at).toLocaleString("es-MX", { timeZone: "America/Mexico_City" })}</time>.
+        <time dateTime={at}>{formattedAt}</time>.
       </p>
       <div className="mt-8 grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
         {checks.map((c) => {

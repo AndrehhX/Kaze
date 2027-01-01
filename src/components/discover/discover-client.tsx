@@ -156,7 +156,7 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
 
       <ActiveFilters params={params} setParams={setParams} total={total} />
       <div className="mt-4 grid gap-8 lg:grid-cols-[280px_1fr]">
-        {desktop && <aside className="sticky top-[calc(var(--k-nav-h)+5rem)] max-h-[calc(100dvh-var(--k-nav-h)-6rem)] self-start overflow-y-auto pr-2">{filters}</aside>}
+        {desktop && <aside className="sticky top-[calc(var(--k-nav-h)+5rem)] max-h-[calc(100dvh-var(--k-nav-h)-5.5rem)] self-start overflow-y-auto pb-8 pr-2">{filters}</aside>}
         <div className="min-w-0" aria-live="polite" aria-busy={query.isLoading}>
           {query.isLoading && <GridSkeleton />}
           {query.isError && <ErrorPanel title="La búsqueda no está disponible" message={(query.error as Error).message} onRetry={() => query.refetch()} />}
@@ -204,7 +204,7 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
               </ul>
             ))}
           <div ref={sentinel} className="h-px" />
-          {query.isFetchingNextPage && <GridSkeleton count={6} />}
+          {query.isFetchingNextPage && <GridSkeleton count={5} />}
           {query.hasNextPage && !query.isFetchingNextPage && items.length > 0 && (
             <div className="mt-8 flex justify-center">
               <button className="k-btn k-btn-outline" onClick={() => query.fetchNextPage()}>
@@ -230,19 +230,20 @@ export function DiscoverClient({ meta }: { meta: Meta }) {
 }
 
 function ListRow({ m, q }: { m: MediaCard; q: string }) {
+  const title = displayTitle(m);
   return (
     <li className="flex items-center gap-4 p-3">
-      <Link href={`/anime/${m.id}`} className="k-poster relative aspect-[2/3] w-14 shrink-0">
-        <SafeImage src={m.coverImage.large ?? ""} alt="" fill sizes="56px" className="object-cover" />
-      </Link>
+      <div className="k-poster relative aspect-[2/3] w-14 shrink-0">
+        <SafeImage src={m.coverImage.large ?? ""} alt={title} fill sizes="56px" className="object-cover" fallbackLabel={title} tint={m.coverImage.color} />
+      </div>
       <div className="min-w-0 flex-1">
         <Link href={`/anime/${m.id}`} className="font-semibold hover:text-primary-ink">
-          <Highlight text={displayTitle(m)} query={q} />
+          <Highlight text={title} query={q} />
         </Link>
         <p className="truncate text-xs text-muted">
           {[formatLabel(m.format), m.episodes ? `${m.episodes} ep` : null, statusLabel(m.status), m.seasonYear, m.studios.nodes[0]?.name].filter(Boolean).join(" · ")}
         </p>
-        <p className="mt-1 truncate text-xs text-muted">{m.genres.join(", ")}</p>
+        <p className="mt-1 truncate text-xs text-muted">{m.genres.map(genreLabel).join(", ")}</p>
       </div>
       <ScorePill score={m.averageScore} className="max-sm:hidden" />
       <ListMenu media={m} size="sm" align="end" />
@@ -260,14 +261,14 @@ function ActiveFilters({ params, setParams, total }: { params: BrowseParams; set
   params.genres?.forEach((g) => chips.push({ label: genreLabel(g), clear: () => setParams({ genres: params.genres!.filter((x) => x !== g) }) }));
   params.tags?.forEach((t) => chips.push({ label: `#${t}`, clear: () => setParams({ tags: params.tags!.filter((x) => x !== t) }) }));
   params.formats?.forEach((f) => chips.push({ label: formatLabel(f), clear: () => setParams({ formats: params.formats!.filter((x) => x !== f) }) }));
-  if (params.season) chips.push({ label: params.season.toLowerCase(), clear: () => setParams({ season: undefined }) });
+  if (params.season) chips.push({ label: SEASONS.find((s) => s.value === params.season)?.label ?? params.season.toLowerCase(), clear: () => setParams({ season: undefined }) });
   if (params.year) chips.push({ label: String(params.year), clear: () => setParams({ year: undefined }) });
   if (params.yearFrom || params.yearTo) chips.push({ label: `${params.yearFrom ?? "…"}–${params.yearTo ?? "…"}`, clear: () => setParams({ yearFrom: undefined, yearTo: undefined }) });
   if (params.status) chips.push({ label: statusLabel(params.status), clear: () => setParams({ status: undefined }) });
   if (params.minScore) chips.push({ label: `≥ ${params.minScore}%`, clear: () => setParams({ minScore: undefined }) });
   if (params.minEpisodes || params.maxEpisodes) chips.push({ label: `${params.minEpisodes ?? 0}–${params.maxEpisodes ?? "∞"} eps`, clear: () => setParams({ minEpisodes: undefined, maxEpisodes: undefined }) });
   if (params.minPopularity || params.maxPopularity) chips.push({ label: `${formatNumber(params.minPopularity ?? 0)}–${params.maxPopularity ? formatNumber(params.maxPopularity) : "∞"} miembros`, clear: () => setParams({ minPopularity: undefined, maxPopularity: undefined }) });
-  if (params.source) chips.push({ label: params.source.toLowerCase().replace("_", " "), clear: () => setParams({ source: undefined }) });
+  if (params.source) chips.push({ label: SOURCES.find((s) => s.value === params.source)?.label ?? params.source.toLowerCase().replace("_", " "), clear: () => setParams({ source: undefined }) });
   if (params.studio) chips.push({ label: params.studio, clear: () => setParams({ studio: undefined }) });
   const qs = serializeBrowseParams({ ...params, page: undefined }).toString();
 
@@ -363,7 +364,7 @@ function FilterPanel({ params, meta, setParams }: { params: BrowseParams; meta: 
       </FilterGroup>
       <FilterGroup title="Etiquetas">
         <label htmlFor="tag-q" className="sr-only">Buscar etiquetas</label>
-        <input id="tag-q" className="k-input !min-h-9 text-sm" placeholder="Buscar etiquetas (p. ej. Time Travel)" value={tagQ} onChange={(e) => setTagQ(e.target.value)} />
+        <input id="tag-q" className="k-input !min-h-9 text-sm" placeholder="ej. Viajes en el tiempo" value={tagQ} onChange={(e) => setTagQ(e.target.value)} />
         {tagMatches.length > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5">
             {tagMatches.map((t) => (
@@ -432,12 +433,12 @@ function FilterPanel({ params, meta, setParams }: { params: BrowseParams; meta: 
       <FilterGroup title="Estudio">
         <form onSubmit={(e) => (e.preventDefault(), setParams({ studio: studio.trim() || undefined }))} className="flex gap-2">
           <label htmlFor="f-studio" className="sr-only">Nombre del estudio</label>
-          <input id="f-studio" className="k-input !min-h-9 text-sm" placeholder="e.g. MAPPA" value={studio} onChange={(e) => setStudio(e.target.value)} />
+          <input id="f-studio" className="k-input !min-h-9 text-sm" placeholder="ej. MAPPA" value={studio} onChange={(e) => setStudio(e.target.value)} />
           <button className="k-btn k-btn-outline k-btn-sm">Ir</button>
         </form>
         <p className="mt-2 text-xs text-muted">La búsqueda por estudio muestra su catálogo; el resto de filtros no se aplican (es una limitación de la API de AniList).</p>
       </FilterGroup>
-      <p className="pt-4 text-xs text-muted">Adult content is always excluded. Content classification beyond that isn&apos;t exposed by AniList.</p>
+      <p className="pb-6 pt-4 text-xs text-muted">El contenido para adultos siempre queda excluido del catálogo público.</p>
     </div>
   );
 }

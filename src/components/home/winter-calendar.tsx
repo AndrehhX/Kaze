@@ -79,24 +79,16 @@ export function WinterCalendar() {
           const open = isOpen(door.day);
           const isToday = door.day === todayDay;
           const isLast = door.day === 31;
-          return (
-            <Link
-              key={door.day}
-              href={door.href ?? "#winter-calendar-h"}
-              aria-disabled={!open}
-              onClick={(e) => {
-                if (!open) e.preventDefault();
-              }}
-              title={open ? door.title : `Se abre el ${door.day} de diciembre`}
-              className={cn(
-                "group relative flex aspect-[4/5] flex-col justify-between overflow-hidden rounded-[var(--k-radius-card)] border p-3 transition-all",
-                isLast && "lg:col-span-2 lg:aspect-auto",
-                open
-                  ? "border-accent/35 bg-[linear-gradient(160deg,rgb(232_93_117/0.16),rgb(47_158_110/0.12)_55%,rgb(242_193_78/0.14))] hover:-translate-y-0.5 hover:shadow-[var(--k-hover-glow)]"
-                  : "cursor-not-allowed border-line bg-surface/80 opacity-85",
-                isToday && open && "ring-2 ring-accent/70 ring-offset-2 ring-offset-bg",
-              )}
-            >
+          const sharedClass = cn(
+            "group relative flex aspect-[4/5] flex-col justify-between overflow-hidden rounded-[var(--k-radius-card)] border p-3 transition-all",
+            isLast && "lg:col-span-2 lg:aspect-auto",
+            open
+              ? "border-accent/35 bg-[linear-gradient(160deg,rgb(232_93_117/0.16),rgb(47_158_110/0.12)_55%,rgb(242_193_78/0.14))] hover:-translate-y-0.5 hover:shadow-[var(--k-hover-glow)]"
+              : "cursor-not-allowed border-line bg-surface/80 opacity-85",
+            isToday && open && "ring-2 ring-accent/70 ring-offset-2 ring-offset-bg",
+          );
+          const inner = (
+            <>
               <span className="flex items-start justify-between">
                 <span className={cn("font-display text-2xl leading-none", open ? "text-fg" : "text-fg/80")}>
                   {door.day}
@@ -120,6 +112,28 @@ export function WinterCalendar() {
               {open && (
                 <span aria-hidden className="pointer-events-none absolute inset-x-0 bottom-0 h-px bg-gradient-to-r from-transparent via-accent/60 to-transparent" />
               )}
+            </>
+          );
+          if (!open) {
+            return (
+              <div
+                key={door.day}
+                aria-disabled="true"
+                title={`Se abre el ${door.day} de diciembre`}
+                className={sharedClass}
+              >
+                {inner}
+              </div>
+            );
+          }
+          return (
+            <Link
+              key={door.day}
+              href={door.href ?? "#winter-calendar-h"}
+              title={door.title}
+              className={sharedClass}
+            >
+              {inner}
             </Link>
           );
         })}

@@ -128,6 +128,7 @@ export function WrappedView({ year }: { year: number }) {
   const top = useTopDetails(w.top);
   const { reduced } = useKazeMotion();
   const [i, setI] = useState(0);
+  const hasRealName = Boolean(profile?.display_name || profile?.username);
   const name = profile?.display_name || profile?.username || "Tú";
   const tormenta = activeTier(useSupporter(profile?.id).data) >= 3;
 
@@ -144,7 +145,9 @@ export function WrappedView({ year }: { year: number }) {
               <p className="k-jp text-6xl text-primary-ink" lang="ja">風</p>
               <Label>KAZE Wrapped{tormenta ? " · ⚡ Edición Tormenta" : ""}</Label>
               <h1 className="font-display mt-3 text-5xl leading-tight">Tu {year} en anime</h1>
-              <p className="mt-4 text-muted">{name}, esto es lo que viviste este año. Toca para avanzar.</p>
+              <p className="mt-4 text-muted">
+                {hasRealName ? `${name}, esto es lo que viviste este año. Toca para avanzar.` : "Esto es lo que viviste este año. Toca para avanzar."}
+              </p>
             </>
           ),
         },
@@ -303,8 +306,8 @@ export function WrappedView({ year }: { year: number }) {
 
   const slide = slides[Math.min(i, slides.length - 1)];
   return (
-    <div className="grid min-h-[calc(100dvh-var(--k-nav-h))] place-items-center py-4">
-      <div className="relative h-[min(86dvh,780px)] w-[min(94vw,440px)] overflow-hidden rounded-[28px] border border-line bg-surface shadow-[var(--k-shadow-pop)]">
+    <div className="grid min-h-[calc(100dvh-var(--k-nav-h))] place-items-center py-4 pb-24 lg:pb-6">
+      <div className="relative h-[min(74dvh,760px)] w-[min(94vw,440px)] overflow-hidden rounded-[28px] border border-line bg-surface shadow-[var(--k-shadow-pop)] lg:h-[min(84dvh,780px)]">
         {/* Barras de progreso */}
         <div className="absolute inset-x-3 top-3 z-20 flex gap-1">
           {slides.map((s, n) => (

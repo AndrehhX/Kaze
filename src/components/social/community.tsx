@@ -48,9 +48,9 @@ export function CommunityHub() {
       </section>
       <section aria-labelledby="active-threads" className="min-w-0">
         <div className="mb-4 flex items-center justify-between gap-2">
-          <h2 id="active-threads" className="font-display text-section">Active threads</h2>
+          <h2 id="active-threads" className="font-display text-section">Hilos activos</h2>
           <Link href="/community/discussions" className="k-btn k-btn-ghost k-btn-sm shrink-0">
-            All <ArrowUpRight className="size-3.5" aria-hidden />
+            Todos <ArrowUpRight className="size-3.5" aria-hidden />
           </Link>
         </div>
         <DiscussionList limit={8} />
@@ -96,13 +96,13 @@ export function ReviewsPage() {
             ) : media.data ? (
               <div>
                 <p className="mb-2 text-sm">
-                  Reviewing <strong>{media.data.media.title.english || media.data.media.title.romaji}</strong>{" "}
-                  <button className="text-primary-ink underline" onClick={() => setPick(null)}>change</button>
+                  Reseñando <strong>{media.data.media.title.english || media.data.media.title.romaji}</strong>{" "}
+                  <button className="text-primary-ink underline" onClick={() => setPick(null)}>cambiar</button>
                 </p>
                 <ReviewComposer mediaId={pick} snapshot={snapshotFromMedia(media.data.media)} onDone={() => setPick(null)} />
               </div>
             ) : (
-              <p className="text-sm text-danger">Couldn&apos;t load that anime.</p>
+              <p className="text-sm text-danger">No se pudo cargar ese anime.</p>
             )
           ) : (
             <div className="k-card p-5">
