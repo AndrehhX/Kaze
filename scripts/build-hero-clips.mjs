@@ -15,8 +15,12 @@ const execFileAsync = promisify(execFile);
 
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 const DEFAULT_MANIFEST_URL = "https://orunei.sbs/hero-clips/manifest.json";
+const DEFAULT_SESSION_API = "https://www.orunei.sbs/api/playback/session";
 const MAX_SLIDES = 6;
 const CLIP_SECONDS = 15;
+const STREAM_CLIP_SECONDS = 14;
+const CLEAN_PROVIDER_RE = /MegaPlay|Reanime|AniFlow|Anixo|AniDap|MegaVid|GogoAnime/i;
+const HARDSUB_PROVIDER_RE = /AnimeAV1|JKanime|MonosChinos|AnimeFLV|Latanime/i;
 
 const HERO_QUERY = /* GraphQL */ `
   query HeroClips($season: MediaSeason, $year: Int) {
@@ -77,6 +81,20 @@ export function chooseClipWindow(durationSeconds) {
   if (d <= CLIP_SECONDS + 2) return { start: Math.min(2, Math.max(0, d - 6)), duration: Math.max(4, Math.floor(d - 2)) };
   const start = d >= 35 ? 10 : d >= 24 ? 6 : 3;
   return { start, duration: Math.min(CLIP_SECONDS, Math.max(6, Math.floor(d - start))) };
+}
+
+export function isCleanHeroStreamSource(grant) {
+  const src = grant?.asset?.src;
+  const server = String(grant?.serverName ?? "");
+  if (typeof src !== "string" || !/^https:\/\//i.test(src)) return false;
+  if (HARDSUB_PROVIDER_RE.test(server)) return false;
+  return CLEAN_PROVIDER_RE.test(server);
+}
+
+export function chooseStreamOffset(grant) {
+  const markers = Array.isArray(grant?.asset?.markers) ? grant.asset.markers : [];
+  const intro = markers.find((m) => m?.kind === "intro" && Number.isFinite(Number(m.end)) && Number(m.end) > 15);
+  return intro ? Math.round(Number(intro.end)) + 12 : 140;
 }
 
 async function fetchHeroItems() {
@@ -141,48 +159,18 @@ async function probeDurationSeconds(filePath) {
   }
 }
 
-async function buildClipFromTrailer(trailerId, tmpDir, outFile) {
-  const rawBase = path.join(tmpDir, `${trailerId}`);
-  const ytUrl = `https://www.youtube.com/watch?v=${trailerId}`;
-  await execFileAsync(
-    "yt-dlp",
-    [
-      "--no-playlist",
-      "--quiet",
-      "--no-warnings",
-      "--extractor-args",
-      "youtube:player_client=android_vr,ios,web",
-      "-f",
-      "best[height<=720][ext=mp4]/bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b",
-      "--merge-output-format",
-      "mp4",
-      "--max-filesize",
-      "35M",
-      "-o",
-      `${rawBase}.%(ext)s`,
-      ytUrl,
-    ],
-    { timeout: 90000 },
-  );
-
-  const files = await fs.readdir(tmpDir);
-  const downloaded = files.find((f) => f.startsWith(`${trailerId}.`) && !f.endsWith(".part"));
-  if (!downloaded) throw new Error("yt-dlp no generó archivo MP4");
-  const rawPath = path.join(tmpDir, downloaded);
-
-  const totalSec = await probeDurationSeconds(rawPath);
-  const { start, duration } = chooseClipWindow(totalSec);
-
+async function encodeClipSlice(inputUrl, start, duration, outFile, extraArgs = []) {
   await execFileAsync(
     "ffmpeg",
     [
       "-y",
+      ...extraArgs,
       "-ss",
       String(start),
       "-t",
       String(duration),
       "-i",
-      rawPath,
+      inputUrl,
       "-vf",
       "scale='min(1280,iw)':-2:flags=lanczos",
       "-c:v",
@@ -211,9 +199,65 @@ async function buildClipFromTrailer(trailerId, tmpDir, outFile) {
     ],
     { timeout: 90000 },
   );
-
-  await fs.rm(rawPath, { force: true }).catch(() => {});
   return fs.readFile(outFile);
+}
+
+async function buildClipFromPlaybackSession(anilistId, outFile) {
+  const apiBase = process.env.HERO_SESSION_API || DEFAULT_SESSION_API;
+  const res = await fetch(
+    `${apiBase}?seriesId=${anilistId}&episodeId=1&preferredAudio=sub&preferredServer=fast`,
+    { signal: AbortSignal.timeout(20000) },
+  );
+  if (!res.ok) return null;
+  const json = await res.json();
+  const grant = json?.grant;
+  if (!isCleanHeroStreamSource(grant)) return null;
+  const offset = chooseStreamOffset(grant);
+  return encodeClipSlice(grant.asset.src, offset, STREAM_CLIP_SECONDS, outFile, [
+    "-reconnect",
+    "1",
+    "-reconnect_streamed",
+    "1",
+    "-reconnect_delay_max",
+    "2",
+  ]);
+}
+
+async function buildClipFromTrailer(trailerId, tmpDir, outFile) {
+  const rawBase = path.join(tmpDir, `${trailerId}`);
+  const ytUrl = `https://www.youtube.com/watch?v=${trailerId}`;
+  await execFileAsync(
+    "yt-dlp",
+    [
+      "--no-playlist",
+      "--no-warnings",
+      "--js-runtimes",
+      "node",
+      "-f",
+      "best[height<=720][ext=mp4]/bv*[height<=720][ext=mp4]+ba[ext=m4a]/b[height<=720]/b",
+      "--merge-output-format",
+      "mp4",
+      "--max-filesize",
+      "35M",
+      "-o",
+      `${rawBase}.%(ext)s`,
+      ytUrl,
+    ],
+    { timeout: 90000 },
+  );
+
+  const files = await fs.readdir(tmpDir);
+  const downloaded = files.find((f) => f.startsWith(`${trailerId}.`) && !f.endsWith(".part"));
+  if (!downloaded) throw new Error("yt-dlp no generó archivo MP4");
+  const rawPath = path.join(tmpDir, downloaded);
+
+  const totalSec = await probeDurationSeconds(rawPath);
+  const { start, duration } = chooseClipWindow(totalSec);
+  try {
+    return await encodeClipSlice(rawPath, start, duration, outFile);
+  } finally {
+    await fs.rm(rawPath, { force: true }).catch(() => {});
+  }
 }
 
 async function main() {
@@ -235,36 +279,49 @@ async function main() {
     for (const item of items) {
       const trailerId = item.trailer?.site === "youtube" && /^[\w-]{6,20}$/.test(item.trailer.id ?? "") ? item.trailer.id : null;
       const title = item.title?.english || item.title?.romaji || `#${item.id}`;
-      if (!trailerId) {
-        console.log(`[hero-clips] ${item.id} (${title}): sin trailer YouTube`);
-        continue;
-      }
+      const sourceKey = trailerId ? `yt:${trailerId}` : `ep:${item.id}`;
 
       const fileName = `${item.id}.mp4`;
       const outFile = path.join(outDir, fileName);
       const prevEntry = existing?.clips?.[String(item.id)];
       let buffer = false;
 
-      if (prevEntry && prevEntry.trailerId === trailerId) {
+      if (prevEntry && (prevEntry.sourceKey === sourceKey || (trailerId && prevEntry.trailerId === trailerId))) {
         buffer = await tryReuseExistingClip(originBase, prevEntry, outFile);
         if (buffer) console.log(`[hero-clips] ${item.id} (${title}): clip reutilizado (${(buffer.byteLength / 1048576).toFixed(2)} MB)`);
       }
 
       if (!buffer) {
         try {
-          buffer = await buildClipFromTrailer(trailerId, tmpDir, outFile);
-          console.log(`[hero-clips] ${item.id} (${title}): clip generado (${(buffer.byteLength / 1048576).toFixed(2)} MB)`);
+          buffer = await buildClipFromPlaybackSession(item.id, outFile);
+          if (buffer) console.log(`[hero-clips] ${item.id} (${title}): clip recortado de stream limpio (${(buffer.byteLength / 1048576).toFixed(2)} MB)`);
         } catch (err) {
-          console.warn(`[hero-clips] ${item.id} (${title}): omitido (${err?.message || err})`);
+          console.warn(`[hero-clips] ${item.id} (${title}): fallback stream fallo (${err?.message || err})`);
+          await fs.rm(outFile, { force: true }).catch(() => {});
+        }
+      }
+
+      if (!buffer && trailerId) {
+        try {
+          buffer = await buildClipFromTrailer(trailerId, tmpDir, outFile);
+          console.log(`[hero-clips] ${item.id} (${title}): clip generado de trailer (${(buffer.byteLength / 1048576).toFixed(2)} MB)`);
+        } catch (err) {
+          console.warn(`[hero-clips] ${item.id} (${title}): omitido (${err?.stderr?.split(/\r?\n/).find((l) => /ERROR:/i.test(l)) || err?.message || err})`);
           await fs.rm(outFile, { force: true }).catch(() => {});
           continue;
         }
       }
 
+      if (!buffer) {
+        console.log(`[hero-clips] ${item.id} (${title}): sin fuente limpia disponible`);
+        continue;
+      }
+
       const hash = crypto.createHash("sha256").update(buffer).digest("hex").slice(0, 10);
       manifest.clips[String(item.id)] = {
         src: `/hero-clips/${fileName}?v=${hash}`,
-        trailerId,
+        sourceKey,
+        ...(trailerId ? { trailerId } : {}),
       };
     }
 

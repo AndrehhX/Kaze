@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { chooseClipWindow, normalizeHeroFranchise, selectTopHeroMedia } from '../../scripts/build-hero-clips.mjs';
+import {
+  chooseClipWindow,
+  chooseStreamOffset,
+  isCleanHeroStreamSource,
+  normalizeHeroFranchise,
+  selectTopHeroMedia,
+} from '../../scripts/build-hero-clips.mjs';
 
 describe('build-hero-clips helpers', () => {
   it('deduplica franquicias repetidas manteniendo hasta 6 títulos con banner', () => {
@@ -27,5 +33,21 @@ describe('build-hero-clips helpers', () => {
     expect(chooseClipWindow(90)).toEqual({ start: 10, duration: 15 });
     expect(chooseClipWindow(28)).toEqual({ start: 6, duration: 15 });
     expect(chooseClipWindow(14)).toEqual({ start: 2, duration: 12 });
+  });
+
+  it('acepta solo streams limpios sin subtítulos quemados y salta el opening con AniSkip', () => {
+    expect(isCleanHeroStreamSource({
+      serverName: 'MegaPlay Sub (Multi)',
+      asset: { src: 'https://orunei-stream.orunei2.workers.dev/api/stream/proxy/stream.m3u8?url=x' },
+    })).toBe(true);
+    expect(isCleanHeroStreamSource({
+      serverName: 'AnimeAV1 HLS',
+      asset: { src: 'https://orunei-stream.orunei2.workers.dev/api/stream/proxy/stream.m3u8?url=x' },
+    })).toBe(false);
+
+    expect(chooseStreamOffset({
+      asset: { markers: [{ kind: 'intro', start: 28.78, end: 118.78 }] },
+    })).toBe(131);
+    expect(chooseStreamOffset({ asset: { markers: [] } })).toBe(140);
   });
 });

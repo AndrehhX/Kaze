@@ -110,13 +110,24 @@ jobs:
           echo "HERO_CLIPS_ACTIVE=1"
           EOF
           )
-          OUTPUT=$(az vm run-command invoke \
-            --resource-group rg-kaze-unificado \
-            --name kaze-unified-vm \
-            --command-id RunShellScript \
-            --scripts "$SCRIPT" \
-            --query 'value[].message' \
-            -o tsv)
+          for attempt in 1 2 3 4; do
+            if OUTPUT=$(az vm run-command invoke \
+              --resource-group rg-kaze-unificado \
+              --name kaze-unified-vm \
+              --command-id RunShellScript \
+              --scripts "$SCRIPT" \
+              --query 'value[].message' \
+              -o tsv 2>&1); then
+              break
+            fi
+            if grep -qi 'Conflict' <<< "$OUTPUT" && [ "$attempt" -lt 4 ]; then
+              echo "Otra operación activa en la VM (intento $attempt/4); esperando 25s..."
+              sleep 25
+              continue
+            fi
+            printf '%s\n' "$OUTPUT" >&2
+            exit 1
+          done
           printf '%s\n' "$OUTPUT"
           grep -F "HERO_CLIPS_ACTIVE=1" <<< "$OUTPUT"
       - name: Purgar manifest de hero-clips en Cloudflare
