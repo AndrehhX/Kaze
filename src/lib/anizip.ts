@@ -46,7 +46,8 @@ function cleanOverview(raw?: string | null): string | null {
 }
 
 function isTransparentLogoUrl(url?: string | null): url is string {
-  return Boolean(url && /^https:\/\//i.test(url) && /\.(?:png|webp)(?:$|\?)/i.test(url));
+  // Excluye URLs de /icons/ (TVDB devuelve emblemas cuadrados/verticales ahí en lugar de clearlogos panorámicos).
+  return Boolean(url && /^https:\/\//i.test(url) && !/\/icons\//i.test(url) && /\.(?:png|webp)(?:$|\?)/i.test(url));
 }
 
 function isSafeHttpsUrl(url?: string | null): url is string {

@@ -391,12 +391,25 @@ describe('reparto HLS entre Worker y VPS', () => {
   });
 
   it('permite /api/anidap/fetch para handshakes de reanime, flixcloud, anixo y megaplay con referer seguro', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
-      new Response(JSON.stringify({ success: true }), {
-        status: 200,
-        headers: { 'content-type': 'application/json' },
-      }),
-    );
+    const fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ success: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response('<html>ok</html>', {
+          status: 200,
+          headers: { 'content-type': 'text/html' },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ ok: true }), {
+          status: 200,
+          headers: { 'content-type': 'application/json' },
+        }),
+      );
     const response = await worker.fetch(
       new Request(
         `https://orunei-stream.thealex230820.workers.dev/api/anidap/fetch?url=${encodeURIComponent('https://reanime.to/api/flix/171018/1')}&referer=${encodeURIComponent('https://reanime.to/')}`,
@@ -405,5 +418,27 @@ describe('reparto HLS entre Worker y VPS', () => {
     );
     expect(response.status).toBe(200);
     expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('referer')).toBe('https://reanime.to/');
+
+    const flixEmbedRes = await worker.fetch(
+      new Request(
+        `https://orunei-stream.thealex230820.workers.dev/api/anidap/fetch?url=${encodeURIComponent('https://flixcloud.cc/e/cx57cicyz5lv?v=2')}&referer=${encodeURIComponent('https://reanime.to/')}`,
+      ),
+      {},
+    );
+    expect(flixEmbedRes.status).toBe(200);
+    const flixHeaders = new Headers(fetchSpy.mock.calls[1]?.[1]?.headers);
+    expect(flixHeaders.get('sec-fetch-site')).toBe('cross-site');
+    expect(flixHeaders.get('sec-fetch-dest')).toBe('iframe');
+
+    const flixApiRes = await worker.fetch(
+      new Request(
+        `https://orunei-stream.thealex230820.workers.dev/api/anidap/fetch?url=${encodeURIComponent('https://flixcloud.cc/api/m3u8/tok')}&referer=${encodeURIComponent('https://flixcloud.cc/e/cx57cicyz5lv?v=2')}`,
+      ),
+      {},
+    );
+    expect(flixApiRes.status).toBe(200);
+    const flixApiHeaders = new Headers(fetchSpy.mock.calls[2]?.[1]?.headers);
+    expect(flixApiHeaders.get('origin')).toBe('https://flixcloud.cc');
+    expect(flixApiHeaders.get('sec-fetch-site')).toBe('same-origin');
   });
 });

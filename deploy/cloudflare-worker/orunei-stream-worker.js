@@ -1313,15 +1313,48 @@ async function handleAniDapFetch(urlStr, customReferer = '') {
       if (refUrl.protocol === 'https:') safeReferer = refUrl.href;
     } catch {}
   }
-  const headers = {
-    ...BROWSER_HEADERS,
-    Accept: host === 'pp.animex.one' || host === 'reanime.to'
-      ? 'application/json,text/plain,*/*'
-      : 'text/html,application/xhtml+xml,application/json,application/vnd.apple.mpegurl,*/*',
-    Referer: safeReferer,
-  };
-  if (host.endsWith('.flixcloud.cc')) headers.Origin = 'https://flixcloud.cc';
-  else if (host === 'anixo.buzz') headers.Origin = 'https://anixo.buzz';
+  const isFlixcloud = host === 'flixcloud.cc' || host.endsWith('.flixcloud.cc');
+  let headers;
+  if (isFlixcloud) {
+    // FlixCloud devuelve 404 si recibe Sec-Fetch-Site: none / Sec-Fetch-Dest: document.
+    const isEmbedPage = target.pathname.startsWith('/e/');
+    const isApiCall = target.pathname.startsWith('/api/');
+    headers = {
+      'User-Agent': USER_AGENT,
+      Accept: isEmbedPage
+        ? 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8'
+        : isApiCall
+          ? 'application/json,text/plain,*/*'
+          : 'application/vnd.apple.mpegurl,text/plain,*/*',
+      'Accept-Language': BROWSER_HEADERS['Accept-Language'],
+      Referer: safeReferer,
+      ...(isEmbedPage
+        ? {
+            'Sec-Fetch-Dest': 'iframe',
+            'Sec-Fetch-Mode': 'navigate',
+            'Sec-Fetch-Site': 'cross-site',
+          }
+        : {
+            Origin: 'https://flixcloud.cc',
+            'Sec-Fetch-Dest': 'empty',
+            'Sec-Fetch-Mode': 'cors',
+            'Sec-Fetch-Site': host === 'flixcloud.cc' ? 'same-origin' : 'same-site',
+          }),
+    };
+  } else {
+    headers = {
+      ...BROWSER_HEADERS,
+      Accept: host === 'pp.animex.one' || host === 'reanime.to'
+        ? 'application/json,text/plain,*/*'
+        : 'text/html,application/xhtml+xml,application/json,application/vnd.apple.mpegurl,*/*',
+      Referer: safeReferer,
+    };
+    if (host === 'anixo.buzz') {
+      headers.Origin = 'https://anixo.buzz';
+      headers['Sec-Fetch-Dest'] = 'iframe';
+      headers['Sec-Fetch-Site'] = 'cross-site';
+    }
+  }
   const resp = await fetch(target.href, {
     headers,
     signal: AbortSignal.timeout(6500),

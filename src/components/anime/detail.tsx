@@ -134,6 +134,11 @@ export function DetailHero({ media, clearlogo }: { media: MediaDetail; clearlogo
                 alt={title}
                 loading="eager"
                 referrerPolicy="no-referrer"
+                ref={(img) => {
+                  if (img?.complete && img.naturalWidth && img.naturalHeight && img.naturalWidth / img.naturalHeight < 1.5) {
+                    setLogoFailed(true);
+                  }
+                }}
                 onLoad={(e) => {
                   const img = e.currentTarget;
                   if (img.naturalWidth && img.naturalHeight && img.naturalWidth / img.naturalHeight < 1.5) {

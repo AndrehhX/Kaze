@@ -24,9 +24,9 @@ export function SiteHeader() {
   const { reduced } = useKazeMotion();
   const { scrollY } = useScroll();
   const [scrolled, setScrolled] = useState(false);
-  useMotionValueEvent(scrollY, "change", (y) => setScrolled(y > 24));
+  useMotionValueEvent(scrollY, "change", (y) => setScrolled(y > 8));
   useEffect(() => {
-    const sync = () => setScrolled(window.scrollY > 24);
+    const sync = () => setScrolled(window.scrollY > 8);
     const raf = requestAnimationFrame(sync);
     window.addEventListener("scroll", sync, { passive: true });
     return () => {
@@ -41,7 +41,7 @@ export function SiteHeader() {
 
   return (
     <header className={cn(
-      "sticky top-0 z-50 transition-colors duration-300",
+      "sticky top-0 z-50 transition-colors duration-150",
       scrolled || !isHeroPage ? "k-nav" : "border-b border-transparent bg-gradient-to-b from-bg/85 via-bg/40 to-transparent",
       path === "/discover" && "max-lg:border-line max-lg:bg-surface max-lg:bg-none max-lg:backdrop-filter-none",
     )}>

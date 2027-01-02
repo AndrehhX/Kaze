@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronLeft, ChevronRight, Clapperboard, EyeOff, Film, Info, Pause, Play, Volume2, VolumeX } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clapperboard, Info, Pause, Play } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaHero } from "@/lib/anilist/types";
 import { cleanDescription, cn, formatLabel, statusLabel, genreLabel } from "@/lib/utils";
@@ -14,8 +14,6 @@ import { displayTitle, ScorePill } from "@/components/anime/anime-card";
 import { TrailerDialog } from "@/components/anime/trailer-dialog";
 
 const SLIDE_MS = 8000;
-const PREVIEW_SLIDE_MS = 16000;
-const PREVIEW_DELAY_MS = 900;
 
 export function HeroCarousel({
   items,
@@ -42,19 +40,13 @@ export function HeroCarousel({
   const [userPaused, setUserPaused] = useState(false);
   const [trailer, setTrailer] = useState<MediaHero | null>(null);
   const [progressKey, setProgressKey] = useState(0);
-  const [canAutoPreview, setCanAutoPreview] = useState(false);
-  const [previewEnabled, setPreviewEnabled] = useState(true);
-  const [readyForId, setReadyForId] = useState<number | null>(null);
-  const [loadedForId, setLoadedForId] = useState<number | null>(null);
   const [failedLogos, setFailedLogos] = useState<Record<number, boolean>>({});
-  const [previewMuted, setPreviewMuted] = useState(true);
   const { reduced, theme } = useKazeMotion();
   const regionRef = useRef<HTMLElement>(null);
-  const iframeRef = useRef<HTMLIFrameElement>(null);
   const count = items.length;
   const item = items[index];
   const entry = useLibrary((s) => (item ? s.entries[item.id] : undefined));
-  const stopped = paused || userPaused || Boolean(trailer) || reduced || !previewMuted;
+  const stopped = paused || userPaused || Boolean(trailer) || reduced;
 
   const safeTrailerId =
     item?.trailer?.site === "youtube" && /^[\w-]{6,20}$/.test(item.trailer.id)
@@ -65,55 +57,21 @@ export function HeroCarousel({
     (i: number) => {
       setIndex(((i % count) + count) % count);
       setProgressKey((k) => k + 1);
-      setReadyForId(null);
-      setLoadedForId(null);
-      setPreviewMuted(true);
     },
     [count],
   );
 
-  // Solo permite vista previa de video en escritorio/laptop con puntero fino y sin ahorro de datos (nunca en móvil).
-  useEffect(() => {
-    const mq = window.matchMedia("(min-width: 768px) and (pointer: fine)");
-    const readSaveData = () =>
-      Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
-    const update = () => setCanAutoPreview(mq.matches && !readSaveData());
-    update();
-    mq.addEventListener?.("change", update);
-    return () => mq.removeEventListener?.("change", update);
-  }, []);
-
-  const activeSlideDuration = canAutoPreview && previewEnabled && safeTrailerId ? PREVIEW_SLIDE_MS : SLIDE_MS;
-
   useEffect(() => {
     if (stopped || count < 2) return;
-    const t = setTimeout(() => go(index + 1), activeSlideDuration);
+    const t = setTimeout(() => go(index + 1), SLIDE_MS);
     return () => clearTimeout(t);
-  }, [index, stopped, count, go, progressKey, activeSlideDuration]);
+  }, [index, stopped, count, go, progressKey]);
 
   useEffect(() => {
     const onVis = () => setPaused(document.hidden);
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
-
-  useEffect(() => {
-    if (!item || !canAutoPreview || !previewEnabled || !safeTrailerId || trailer || reduced) {
-      return;
-    }
-    const id = item.id;
-    const timer = setTimeout(() => setReadyForId(id), PREVIEW_DELAY_MS);
-    return () => clearTimeout(timer);
-  }, [item, canAutoPreview, previewEnabled, safeTrailerId, trailer, reduced]);
-
-  const togglePreviewMute = () => {
-    const nextMuted = !previewMuted;
-    setPreviewMuted(nextMuted);
-    iframeRef.current?.contentWindow?.postMessage(
-      JSON.stringify({ event: "command", func: nextMuted ? "mute" : "unMute", args: [] }),
-      "https://www.youtube-nocookie.com",
-    );
-  };
 
   if (!item) return null;
   const title = displayTitle(item);
@@ -128,9 +86,6 @@ export function HeroCarousel({
   const targetEp = entry?.progress ? Math.min(entry.progress + 1, item.episodes ?? entry.progress + 1) : 1;
   const playLabel = entry?.progress ? `Continuar Ep. ${targetEp}` : "Ver ahora";
 
-  const previewReady = readyForId === item.id;
-  const iframeLoaded = loadedForId === item.id;
-  const showPreview = Boolean(canAutoPreview && previewEnabled && previewReady && safeTrailerId && !trailer && !reduced);
   const bgArt = fanarts[item.id] ?? item.bannerImage;
 
   const titleLen = title.length;
@@ -148,7 +103,7 @@ export function HeroCarousel({
       aria-label="Anime destacado"
       translate="no"
       suppressHydrationWarning
-      className="relative -mt-[var(--k-nav-h)] h-[min(76svh,640px)] min-h-[500px] max-h-[680px] md:h-[min(82svh,640px)] md:min-h-[560px] overflow-hidden notranslate flex flex-col justify-between"
+      className="relative isolate z-0 -mt-[var(--k-nav-h)] h-[min(76svh,640px)] min-h-[500px] max-h-[680px] md:h-[min(82svh,640px)] md:min-h-[560px] overflow-hidden notranslate flex flex-col justify-between"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -159,7 +114,7 @@ export function HeroCarousel({
       }}
     >
       {/* Background layers */}
-      <div className="absolute inset-0 overflow-hidden bg-bg" aria-hidden>
+      <div className="absolute inset-0 z-0 overflow-hidden bg-bg" aria-hidden>
         <AnimatePresence initial={false}>
           <motion.div
             key={item.id}
@@ -197,36 +152,17 @@ export function HeroCarousel({
           </motion.div>
         </AnimatePresence>
 
-        {/* Netflix-style silent background preview (desktop only, respects saveData & reduced motion) */}
-        {showPreview && safeTrailerId && (
-          <iframe
-            ref={iframeRef}
-            key={`preview-${item.id}-${safeTrailerId}`}
-            src={`https://www.youtube-nocookie.com/embed/${safeTrailerId}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&playsinline=1&loop=1&playlist=${safeTrailerId}&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1`}
-            title={`Vista previa de ${title}`}
-            aria-hidden="true"
-            tabIndex={-1}
-            allow="autoplay; encrypted-media"
-            referrerPolicy="strict-origin-when-cross-origin"
-            onLoad={() => setLoadedForId(item.id)}
-            className={cn(
-              "pointer-events-none absolute inset-0 h-full w-full scale-[1.35] border-0 transition-opacity duration-700",
-              iframeLoaded ? "opacity-100" : "opacity-0",
-            )}
-          />
-        )}
-
         <div
-          className="absolute inset-0 transition-colors duration-1000"
+          className="pointer-events-none absolute inset-0 z-[1] transition-colors duration-1000"
           style={{ background: `radial-gradient(ellipse at 78% 35%, ${tint}2e, transparent 60%)` }}
         />
-        <div className="absolute inset-0 bg-gradient-to-r from-bg via-bg/75 to-transparent" />
-        <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/35 to-bg/25" />
-        <div className="absolute inset-x-0 bottom-0 h-[72%] bg-gradient-to-t from-bg via-bg/85 to-transparent md:hidden" />
-        {theme === "cyber" && <div className="k-scanlines opacity-60" />}
+        <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-r from-bg via-bg/75 to-transparent" />
+        <div className="pointer-events-none absolute inset-0 z-[1] bg-gradient-to-t from-bg via-bg/35 to-bg/25" />
+        <div className="pointer-events-none absolute inset-x-0 bottom-0 z-[1] h-[72%] bg-gradient-to-t from-bg via-bg/85 to-transparent md:hidden" />
+        {theme === "cyber" && <div className="k-scanlines z-[1] opacity-60" />}
       </div>
 
-      <div className="container-k relative flex h-full items-end pb-20 sm:pb-24 pt-[calc(var(--k-nav-h)+1rem)] md:items-center">
+      <div className="container-k relative z-10 flex h-full items-end pb-20 sm:pb-24 pt-[calc(var(--k-nav-h)+1rem)] md:items-center">
         <div className="max-w-2xl flex flex-col justify-center" aria-live={stopped ? "polite" : "off"}>
           <motion.div
             key={item.id}
@@ -252,6 +188,11 @@ export function HeroCarousel({
                   alt={title}
                   loading="eager"
                   referrerPolicy="no-referrer"
+                  ref={(img) => {
+                    if (img?.complete && img.naturalWidth && img.naturalHeight && img.naturalWidth / img.naturalHeight < 1.5) {
+                      setFailedLogos((prev) => ({ ...prev, [item.id]: true }));
+                    }
+                  }}
                   onLoad={(e) => {
                     const img = e.currentTarget;
                     if (img.naturalWidth && img.naturalHeight && img.naturalWidth / img.naturalHeight < 1.5) {
@@ -320,7 +261,7 @@ export function HeroCarousel({
               {safeTrailerId && (
                 <button
                   type="button"
-                  className={cn("k-btn k-btn-ghost backdrop-blur", canAutoPreview && "md:hidden")}
+                  className="k-btn k-btn-ghost backdrop-blur"
                   onClick={() => setTrailer(item)}
                 >
                   <Clapperboard className="size-4" aria-hidden /> Tráiler
@@ -332,7 +273,7 @@ export function HeroCarousel({
       </div>
 
       {/* Slide navigation & preview controls */}
-      <div className="container-k absolute inset-x-0 bottom-4 flex items-center gap-3">
+      <div className="container-k absolute inset-x-0 bottom-4 z-20 flex items-center gap-3">
         <span className="k-outline-num text-2xl sm:text-3xl max-sm:hidden" aria-hidden>
           {String(index + 1).padStart(2, "0")}
         </span>
@@ -351,7 +292,7 @@ export function HeroCarousel({
                   <span
                     key={progressKey}
                     className="block h-full origin-left rounded-full bg-gradient-to-r from-primary to-accent"
-                    style={{ animation: stopped ? "none" : `k-hero-progress ${activeSlideDuration}ms linear forwards`, transform: stopped ? "scaleX(1)" : undefined }}
+                    style={{ animation: stopped ? "none" : `k-hero-progress ${SLIDE_MS}ms linear forwards`, transform: stopped ? "scaleX(1)" : undefined }}
                   />
                 )}
                 {i < index && <span className="block h-full bg-fg/50" />}
@@ -360,38 +301,6 @@ export function HeroCarousel({
           ))}
         </div>
         <div className="flex items-center gap-1">
-          {canAutoPreview && safeTrailerId && (
-            <>
-              <button
-                type="button"
-                className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur"
-                onClick={togglePreviewMute}
-                aria-label={previewMuted ? "Activar sonido de vista previa" : "Silenciar vista previa"}
-                aria-pressed={!previewMuted}
-                title={previewMuted ? "Activar sonido" : "Silenciar"}
-              >
-                {previewMuted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
-              </button>
-              <button
-                type="button"
-                className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur"
-                onClick={() => {
-                  const next = !previewEnabled;
-                  setPreviewEnabled(next);
-                  if (!next) {
-                    setReadyForId(null);
-                    setLoadedForId(null);
-                    setPreviewMuted(true);
-                  }
-                }}
-                aria-label={previewEnabled ? "Ocultar vista previa animada" : "Mostrar vista previa animada"}
-                aria-pressed={previewEnabled}
-                title={previewEnabled ? "Ocultar vista previa" : "Vista previa"}
-              >
-                {previewEnabled ? <Film className="size-4" /> : <EyeOff className="size-4" />}
-              </button>
-            </>
-          )}
           <button type="button" className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur" onClick={() => go(index - 1)} aria-label="Título anterior">
             <ChevronLeft className="size-4" />
           </button>
