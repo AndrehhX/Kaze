@@ -10,6 +10,7 @@ import type { ResolvedStream, StreamResolutionOptions } from './stream/types';
 import { resolveFromAnimeAV1 } from './stream/providers/animeav1';
 import { resolveFromAnimeFLV } from './stream/providers/animeflv';
 import { resolveFromAnikoto } from './stream/providers/anikoto';
+import { resolveFromAnixo } from './stream/providers/anixo';
 import { resolveFromAniDap } from './stream/providers/anidap';
 import { resolveFromAniFlow } from './stream/providers/aniflow';
 import { resolveFromAnimeHeaven } from './stream/providers/animeheaven';
@@ -19,6 +20,7 @@ import { resolveFromLatanime } from './stream/providers/latanime';
 import { resolveFromMegaPlayAni } from './stream/providers/megaplay-ani';
 import { resolveFromMegaVid } from './stream/providers/megavid';
 import { resolveFromMonosChinos } from './stream/providers/monoschinos';
+import { resolveFromReanime } from './stream/providers/reanime';
 
 // API pública histórica: se mantiene re-exportada desde aquí para no tocar a los consumidores.
 export { getClientMediaUrl } from './stream/http';
@@ -234,6 +236,12 @@ async function resolvePlayableStreamUncached(
   // MegaPlay directo por AniList ID entrega HLS multi-calidad (1080p + 360p) + softsubs multi-idioma + JP/EN dub.
   const tryMegaPlayAni = (aud: string) =>
     onlyRequestedKind(resolveFromMegaPlayAni(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
+  // Reanime (FlixCloud HD-2) resuelve por AniList ID con HLS multi-calidad, audio dual JP/EN y softsubs (.ass/.srt).
+  const tryReanime = (aud: string) =>
+    onlyRequestedKind(resolveFromReanime(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
+  // Anixo (anistream) resuelve directo por AniList ID con HLS 1080p, 9 idiomas .vtt y marcas intro/outro.
+  const tryAnixo = (aud: string) =>
+    onlyRequestedKind(resolveFromAnixo(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
   // AniDap (Kite → Yuki → Zuna → Beep) es el respaldo HLS en sub japonés y dub inglés.
   const tryAdp = (aud: string) =>
     onlyRequestedKind(resolveFromAniDap(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
@@ -254,6 +262,8 @@ async function resolvePlayableStreamUncached(
       if (!wantClean) {
         streamResult = await tryFlow('ingles');
         if (!streamResult) streamResult = await tryMegaPlayAni('ingles');
+        if (!streamResult) streamResult = await tryReanime('ingles');
+        if (!streamResult) streamResult = await tryAnixo('ingles');
         if (!streamResult) streamResult = await tryAdp('ingles');
         if (!streamResult) streamResult = await tryMegaVid('ingles', 'fast');
         if (!streamResult) streamResult = await tryGogo('ingles', 'fast');
@@ -312,6 +322,8 @@ async function resolvePlayableStreamUncached(
       } else {
         streamResult = await tryFlow('sub');
         if (!streamResult) streamResult = await tryMegaPlayAni('sub');
+        if (!streamResult) streamResult = await tryReanime('sub');
+        if (!streamResult) streamResult = await tryAnixo('sub');
         if (!streamResult) streamResult = await tryAdp('sub');
         if (!streamResult) streamResult = await tryMegaVid('sub', 'fast');
         if (!streamResult) streamResult = await tryGogo('sub', 'fast');
@@ -332,6 +344,8 @@ async function resolvePlayableStreamUncached(
       } else {
         streamResult = await tryFlow('sub');
         if (!streamResult) streamResult = await tryMegaPlayAni('sub');
+        if (!streamResult) streamResult = await tryReanime('sub');
+        if (!streamResult) streamResult = await tryAnixo('sub');
         if (!streamResult) streamResult = await tryAdp('sub');
         if (!streamResult) streamResult = await tryMegaVid('sub', 'fast');
         if (!streamResult) streamResult = await tryGogo('sub', 'fast');
@@ -364,6 +378,8 @@ async function resolvePlayableStreamUncached(
   }
   if (!streamResult && serverPref === 'fast') streamResult = await tryFlow('sub');
   if (!streamResult && serverPref === 'fast') streamResult = await tryMegaPlayAni('sub');
+  if (!streamResult && serverPref === 'fast') streamResult = await tryReanime('sub');
+  if (!streamResult && serverPref === 'fast') streamResult = await tryAnixo('sub');
   if (!streamResult && serverPref === 'fast') streamResult = await tryAdp('sub');
   if (!streamResult && serverPref === 'fast') streamResult = await tryMegaVid('sub', 'fast');
   if (!streamResult && serverPref === 'fast') streamResult = await tryGogo('sub', 'fast');

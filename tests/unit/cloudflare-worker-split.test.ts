@@ -305,4 +305,88 @@ describe('reparto HLS entre Worker y VPS', () => {
     expect(response.headers.get('content-type')).toBe('video/mp2t');
     expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('referer')).toBe('https://megaplay.buzz/');
   });
+
+  it('descifra manifiestos FlixCloud _v8 con pk, selecciona pista de audio y propaga pk solo a sub-playlists', async () => {
+    const keyBytes = new TextEncoder().encode('super-secret-playlist-key-32byte');
+    const pk = Buffer.from(keyBytes).toString('base64');
+    const xorEncode = (plain: string) => {
+      const p = new TextEncoder().encode(plain);
+      const out = new Uint8Array(p.length);
+      for (let i = 0; i < p.length; i++) out[i] = p[i] ^ keyBytes[i % keyBytes.length];
+      return Buffer.from(out).toString('base64');
+    };
+
+    const masterPlain = [
+      '#EXTM3U',
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",LANGUAGE="jpn",NAME="Native",DEFAULT=YES,AUTOSELECT=YES,URI="audio/native.m3u8"',
+      '#EXT-X-MEDIA:TYPE=AUDIO,GROUP-ID="audio",LANGUAGE="eng",NAME="English",DEFAULT=NO,AUTOSELECT=YES,URI="audio/english.m3u8"',
+      '#EXT-X-STREAM-INF:BANDWIDTH=5184,RESOLUTION=1920x1080,AUDIO="audio"',
+      'video.m3u8',
+    ].join('\n');
+
+    const variantPlain = [
+      '#EXTM3U',
+      '#EXT-X-KEY:METHOD=AES-128,URI="key.bin",IV=0x01',
+      '#EXTINF:4.0,',
+      'https://fernbucket.cc/demo/audio/seg-0-f1-a0-a1.png',
+    ].join('\n');
+
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(new Response(xorEncode(masterPlain), {
+        status: 200,
+        headers: { 'content-type': 'application/vnd.apple.mpegurl' },
+      }))
+      .mockResolvedValueOnce(new Response(xorEncode(variantPlain), {
+        status: 200,
+        headers: { 'content-type': 'application/vnd.apple.mpegurl' },
+      }));
+
+    const masterUrl = 'https://fetch8.flixcloud.cc/_v8/abc/master.m3u8';
+    const resMaster = await worker.fetch(
+      new Request(
+        `https://orunei-stream.thealex230820.workers.dev/api/stream/proxy/stream.m3u8?url=${encodeURIComponent(masterUrl)}&referer=${encodeURIComponent('https://flixcloud.cc/')}&pk=${encodeURIComponent(pk)}&audio=eng`,
+      ),
+      {},
+    );
+    expect(resMaster.status).toBe(200);
+    const masterOut = await resMaster.text();
+    expect(masterOut).toContain('#EXTM3U');
+    expect(masterOut).toContain('LANGUAGE="eng",NAME="English",DEFAULT=YES,AUTOSELECT=YES');
+    expect(masterOut).not.toContain('LANGUAGE="jpn"');
+    expect(masterOut).toContain(`pk=${encodeURIComponent(pk)}`);
+
+    const varUrl = 'https://fetch8.flixcloud.cc/_v8/abc/video.m3u8';
+    const resVar = await worker.fetch(
+      new Request(
+        `https://orunei-stream.thealex230820.workers.dev/api/stream/proxy/stream.m3u8?url=${encodeURIComponent(varUrl)}&referer=${encodeURIComponent('https://flixcloud.cc/')}&pk=${encodeURIComponent(pk)}`,
+      ),
+      {},
+    );
+    expect(resVar.status).toBe(200);
+    const varOut = await resVar.text();
+    expect(varOut).toContain('#EXTM3U');
+    const keyLine = varOut.split('\n').find((l) => l.includes('key.bin'));
+    expect(keyLine).toBeTruthy();
+    expect(keyLine).not.toContain('pk=');
+    const segLine = varOut.split('\n').find((l) => l.includes('seg-0-f1-a0-a1.png'));
+    expect(segLine).toBeTruthy();
+    expect(segLine).not.toContain('pk=');
+  });
+
+  it('permite media2.anix.re para segmentos disfrazados de Anixo con referer anixo.buzz', async () => {
+    const segUrl = 'https://media2.anix.re/anime/hash/ep/seg-1-f1-v1-a1.jpg';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(new Uint8Array([0x47, 0x40, 0x00, 0x10]), {
+        status: 206,
+        headers: { 'content-type': 'image/jpeg' },
+      }),
+    );
+    const response = await worker.fetch(
+      new Request(`https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=${encodeURIComponent(segUrl)}`),
+      {},
+    );
+    expect(response.status).toBe(206);
+    expect(response.headers.get('content-type')).toBe('video/mp2t');
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('referer')).toBe('https://anixo.buzz/');
+  });
 });

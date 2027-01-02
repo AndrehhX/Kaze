@@ -60,6 +60,7 @@ export const ALLOWED_CDN_DOMAINS: string[] = [
   'api.subdl.com',
   'dl.subdl.com',
   'anixo.buzz',
+  'anix.re',
   'megavid.buzz',
   'cp.megavid.buzz',
   'cdn.megavid.buzz',

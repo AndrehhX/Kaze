@@ -6,7 +6,22 @@ export type HlsMasterInfo = {
   height: number;
   codecs: string;
   duration: number;
+  firstSegmentUrl?: string;
+  audioLanguages?: string[];
 };
+
+export type InspectHlsOptions = {
+  decode?: (raw: string) => string;
+};
+
+function decodeIfNeeded(raw: string, decode?: (raw: string) => string): string {
+  if (!decode) return raw;
+  try {
+    return decode(raw);
+  } catch {
+    return raw;
+  }
+}
 
 export type RawTrackInput = {
   file?: string;
@@ -26,6 +41,7 @@ export async function inspectHlsMaster(
   url: string,
   referer: string,
   timeoutMs = 4500,
+  options?: InspectHlsOptions,
 ): Promise<HlsMasterInfo | null> {
   try {
     const res = await fetch(url, {
@@ -37,14 +53,22 @@ export async function inspectHlsMaster(
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!res.ok) return null;
-    const text = await res.text();
+    const text = decodeIfNeeded(await res.text(), options?.decode);
     if (!text.trimStart().startsWith('#EXTM3U')) return null;
 
     let height = 0;
     let codecs = '';
     let variantUrl: string | null = null;
     let pendingVariant: string | null = null;
+    const audioLanguages: string[] = [];
     for (const line of text.split(/\r?\n/)) {
+      if (line.startsWith('#EXT-X-MEDIA:') && /TYPE=AUDIO/i.test(line)) {
+        const lang = line.match(/LANGUAGE="([^"]+)"/i)?.[1]?.trim().toLowerCase();
+        const name = line.match(/NAME="([^"]+)"/i)?.[1]?.trim().toLowerCase();
+        if (lang && !audioLanguages.includes(lang)) audioLanguages.push(lang);
+        if (name && !audioLanguages.includes(name)) audioLanguages.push(name);
+        continue;
+      }
       if (line.startsWith('#EXT-X-STREAM-INF')) {
         const h = Number(line.match(/RESOLUTION=\d+x(\d+)/i)?.[1] ?? 0);
         const codec = line.match(/CODECS="([^"]+)"/i)?.[1] ?? '';
@@ -68,6 +92,7 @@ export async function inspectHlsMaster(
     }
 
     let duration = 0;
+    let firstSegmentUrl: string | undefined;
     const firstMedia = text
       .split(/\r?\n/)
       .find((line) => line.trim() && !line.trim().startsWith('#'));
@@ -83,9 +108,15 @@ export async function inspectHlsMaster(
           signal: AbortSignal.timeout(timeoutMs),
         });
         if (vRes.ok) {
-          const variantText = await vRes.text();
+          const variantText = decodeIfNeeded(await vRes.text(), options?.decode);
           for (const m of variantText.matchAll(/#EXTINF:([\d.]+)/g)) {
             duration += Number(m[1]) || 0;
+          }
+          const segLine = variantText
+            .split(/\r?\n/)
+            .find((line) => line.trim() && !line.trim().startsWith('#'));
+          if (segLine) {
+            firstSegmentUrl = new URL(segLine.trim(), variant).href;
           }
         }
       } catch {
@@ -93,7 +124,13 @@ export async function inspectHlsMaster(
       }
     }
 
-    return { height, codecs, duration: Math.round(duration) };
+    return {
+      height,
+      codecs,
+      duration: Math.round(duration),
+      ...(firstSegmentUrl ? { firstSegmentUrl } : {}),
+      ...(audioLanguages.length ? { audioLanguages } : {}),
+    };
   } catch {
     return null;
   }

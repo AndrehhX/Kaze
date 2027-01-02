@@ -64,10 +64,17 @@ export function getClientMediaUrl(input: {
 /**
  * Genera la URL relativa para que el cliente acceda a través del proxy seguro de Next.js.
  */
-export function toClientProxyUrl(targetUrl: string, referer = '', origin = ''): string {
+export function toClientProxyUrl(
+  targetUrl: string,
+  referer = '',
+  origin = '',
+  extra?: { pk?: string; audio?: 'jpn' | 'eng' },
+): string {
   const p = new URLSearchParams({ url: targetUrl });
   if (referer) p.set('referer', referer);
   if (origin) p.set('origin', origin);
+  if (extra?.pk) p.set('pk', extra.pk);
+  if (extra?.audio) p.set('audio', extra.audio);
   const isHlsManifest = /\.m3u8(?:$|[?#])/i.test(targetUrl) || /\/m3u8\//i.test(targetUrl);
   const base = proxyBaseFor(targetUrl);
   const basePath = isHlsManifest ? `${base}/stream.m3u8` : base;

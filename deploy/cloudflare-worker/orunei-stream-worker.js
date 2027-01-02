@@ -101,6 +101,7 @@ const ALLOWED_CDN_DOMAINS = [
   'api.subdl.com',
   'dl.subdl.com',
   'anixo.buzz',
+  'anix.re',
   'megavid.buzz',
   'cp.megavid.buzz',
   'cdn.megavid.buzz',
@@ -284,10 +285,63 @@ export async function buildSegmentSplit(env, content, baseUrl) {
   };
 }
 
+function base64ToBytes(value) {
+  const normalized = String(value || '').trim().replace(/-/g, '+').replace(/_/g, '/');
+  const pad = normalized.length % 4;
+  const padded = pad ? normalized + '='.repeat(4 - pad) : normalized;
+  const bin = atob(padded);
+  const out = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+  return out;
+}
+
+/** Descifra manifiestos HLS _v8 (FlixCloud) protegidos con XOR cíclico. */
+export function decryptXorPlaylist(rawText, playlistKey) {
+  const trimmed = String(rawText || '').trim();
+  if (!playlistKey || !trimmed || trimmed.startsWith('#EXTM3U')) return rawText;
+  try {
+    const key = base64ToBytes(playlistKey);
+    const cipher = base64ToBytes(trimmed);
+    if (!key.length || !cipher.length) return rawText;
+    const plain = new Uint8Array(cipher.length);
+    for (let i = 0; i < cipher.length; i++) plain[i] = cipher[i] ^ key[i % key.length];
+    const decoded = new TextDecoder().decode(plain);
+    return decoded.trimStart().startsWith('#EXTM3U') ? decoded : rawText;
+  } catch {
+    return rawText;
+  }
+}
+
+/** En manifiestos con audio dual (#EXT-X-MEDIA:TYPE=AUDIO), selecciona la pista pedida por defecto. */
+export function selectHlsAudioTrack(content, preferredLang) {
+  if (preferredLang !== 'jpn' && preferredLang !== 'eng') return content;
+  const lines = String(content || '').split('\n');
+  const isAudioLine = (line) => /^#EXT-X-MEDIA:[^\n]*TYPE=AUDIO/i.test(line.trim());
+  const audioLines = lines.filter(isAudioLine);
+  if (audioLines.length < 2) return content;
+
+  const matchesPref = (line) =>
+    preferredLang === 'eng'
+      ? /LANGUAGE="(?:eng|en|english)"/i.test(line) || /NAME="English"/i.test(line)
+      : /LANGUAGE="(?:jpn|ja|japanese)"/i.test(line) || /NAME="Native"/i.test(line);
+
+  if (!audioLines.some(matchesPref)) return content;
+
+  return lines
+    .filter((line) => !isAudioLine(line) || matchesPref(line))
+    .map((line) => {
+      if (!isAudioLine(line)) return line;
+      return line
+        .replace(/DEFAULT=(?:YES|NO)/gi, 'DEFAULT=YES')
+        .replace(/AUTOSELECT=(?:YES|NO)/gi, 'AUTOSELECT=YES');
+    })
+    .join('\n');
+}
+
 /**
  * @param {null | {vpsBase?: string, weights?: {worker: number, vps: number}, exp: number, sigs: Map<string, string>}} split
  */
-export function rewriteM3U8(content, baseUrl, referer = '', origin = '', proxyBase = '/api/stream/proxy', split = null) {
+export function rewriteM3U8(content, baseUrl, referer = '', origin = '', proxyBase = '/api/stream/proxy', split = null, pk = '') {
   if (typeof referer === 'object' && referer !== null) {
     const opts = referer;
     proxyBase = opts.proxyBase || proxyBase;
@@ -296,6 +350,7 @@ export function rewriteM3U8(content, baseUrl, referer = '', origin = '', proxyBa
   }
 
   const cleanBase = String(proxyBase || '/api/stream/proxy').replace(/\/stream\.m3u8$/, '').replace(/\/+$/, '');
+  const pkQuery = pk ? `&pk=${encodeURIComponent(pk)}` : '';
   const lines = String(content || '').split('\n');
   const credits = { worker: 0, vps: 0 };
   const weights = split?.weights || { worker: 100, vps: 0 };
@@ -316,7 +371,7 @@ export function rewriteM3U8(content, baseUrl, referer = '', origin = '', proxyBa
             const absolute = new URL(uri, baseUrl).href;
             const isSubM3u8 = absolute.includes('.m3u8') || absolute.includes('/m3u8/');
             const targetBase = isSubM3u8 ? `${cleanBase}/stream.m3u8` : cleanBase;
-            const proxied = `${targetBase}?url=${encodeURIComponent(absolute)}&referer=${encodeURIComponent(referer)}&origin=${encodeURIComponent(origin)}`;
+            const proxied = `${targetBase}?url=${encodeURIComponent(absolute)}&referer=${encodeURIComponent(referer)}&origin=${encodeURIComponent(origin)}${isSubM3u8 ? pkQuery : ''}`;
             return `URI="${proxied}"`;
           } catch {
             return match;
@@ -339,7 +394,7 @@ export function rewriteM3U8(content, baseUrl, referer = '', origin = '', proxyBa
         }
       }
       const targetBase = isSubM3u8 ? `${cleanBase}/stream.m3u8` : cleanBase;
-      return `${targetBase}?url=${encodeURIComponent(absolute)}&referer=${encodeURIComponent(referer)}&origin=${encodeURIComponent(origin)}`;
+      return `${targetBase}?url=${encodeURIComponent(absolute)}&referer=${encodeURIComponent(referer)}&origin=${encodeURIComponent(origin)}${isSubM3u8 ? pkQuery : ''}`;
     } catch {
       return line;
     }
@@ -637,7 +692,7 @@ function normalizeSubtitleToVtt(text, sourceUrl = '') {
   return `WEBVTT\n\n${srt}\n`;
 }
 
-async function handleProxy(url, referer, origin, clientRequest, env) {
+async function handleProxy(url, referer, origin, clientRequest, env, extra = {}) {
   if (!url) return jsonResponse({ error: 'Falta parametro url' }, 400);
   if (isAzureMediaUrl(url, env) || !isAuthorizedCdnUrl(url)) {
     return jsonResponse({ error: 'Destino no autorizado por política SSRF' }, 403);
@@ -650,6 +705,9 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
     if (url.includes('anixo.buzz')) {
       effectiveReferer = 'https://www.miruro.to/';
       if (!effectiveOrigin) effectiveOrigin = 'https://www.miruro.to';
+    } else if (url.includes('anix.re')) {
+      effectiveReferer = 'https://anixo.buzz/';
+      if (!effectiveOrigin) effectiveOrigin = 'https://anixo.buzz';
     } else if (url.includes('keeply.top') || url.includes('ultracloud.cc')) {
       effectiveReferer = 'https://ultracloud.cc/';
       if (!effectiveOrigin) effectiveOrigin = 'https://ultracloud.cc';
@@ -749,7 +807,10 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
 
   if (isM3U8) {
     headers.set('Cache-Control', 'no-cache');
-    const rawText = await upstreamResp.text();
+    const pk = extra?.pk || '';
+    const prefAudio = extra?.audio || '';
+    const decryptedText = decryptXorPlaylist(await upstreamResp.text(), pk);
+    const rawText = selectHlsAudioTrack(decryptedText, prefAudio);
     const workerOrigin = clientRequest ? new URL(clientRequest.url).origin : 'https://orunei-stream.thealex230820.workers.dev';
     let split = null;
     try {
@@ -757,7 +818,7 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
     } catch {
       split = null; // ante cualquier fallo, todo sigue por el Worker
     }
-    const rewritten = rewriteM3U8(rawText, url, referer, origin, `${workerOrigin}/api/stream/proxy`, split);
+    const rewritten = rewriteM3U8(rawText, url, referer, origin, `${workerOrigin}/api/stream/proxy`, split, pk);
     headers.set('Content-Type', 'application/vnd.apple.mpegurl');
     return new Response(rewritten, { status: upstreamResp.status, headers });
   }
@@ -1342,7 +1403,10 @@ export default {
         return jsonResponse({ error: 'Firma inválida o caducada' }, 403);
       }
       try {
-        return await handleProxy(params.url, params.referer, params.origin, request, env);
+        return await handleProxy(params.url, params.referer, params.origin, request, env, {
+          pk: params.pk || '',
+          audio: params.audio || '',
+        });
       } catch (err) {
         return jsonResponse({ error: err.message }, 502);
       }
@@ -1350,7 +1414,10 @@ export default {
 
     if (path === '/api/stream/proxy' || path.startsWith('/api/stream/proxy/') || path.startsWith('/api/stream/proxy.')) {
       try {
-        return await handleProxy(params.url, params.referer, params.origin, request, env);
+        return await handleProxy(params.url, params.referer, params.origin, request, env, {
+          pk: params.pk || '',
+          audio: params.audio || '',
+        });
       } catch (err) {
         return jsonResponse({ error: err.message }, 502);
       }

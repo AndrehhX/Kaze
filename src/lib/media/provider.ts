@@ -42,7 +42,7 @@ function hasSpanishSubtitles(stream: ResolvedStream): boolean {
 }
 
 function needsSeparateSpanishSubs(stream: ResolvedStream): boolean {
-  return /^(?:ani(?:flow|dap|koto)|mega(?:vid|play)|gogoanime)\b/i.test(stream.serverName ?? "");
+  return /^(?:ani(?:flow|dap|koto|xo)|mega(?:vid|play)|gogoanime|reanime)\b/i.test(stream.serverName ?? "");
 }
 
 /**
