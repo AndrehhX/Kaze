@@ -76,8 +76,8 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     expect(result).toBeNull();
     const consulted = providerHosts(hosts);
     expect(consulted.length).toBeGreaterThan(0);
-    expect(consulted.every((host) => /aniflow|aniembed|anidap|megavid|gogoanime|anikoto/i.test(host))).toBe(true);
-    expectOrder(consulted, ['api.aniflow.cc', 'aniembed.se', 'megavid.buzz', 'gogoanime.by', 'anikototv.bz']);
+    expect(consulted.every((host) => /aniflow|megaplay|aniembed|anidap|megavid|gogoanime|anikoto/i.test(host))).toBe(true);
+    expectOrder(consulted, ['api.aniflow.cc', 'megaplay.buzz', 'aniembed.se', 'megavid.buzz', 'gogoanime.by', 'anikototv.bz']);
     for (const spanish of ['jkanime.net', 'animeav1.com', 'monoschinos.st', 'www3.animeflv.net', 'latanime.org']) {
       expect(firstIndexOf(consulted, spanish)).toBe(-1);
     }
@@ -99,7 +99,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     });
 
     expect(result).toBeNull();
-    expectOrder(providerHosts(hosts), ['api.aniflow.cc', 'aniembed.se', 'megavid.buzz', 'gogoanime.by', 'jkanime.net', 'animeav1.com', 'monoschinos.st']);
+    expectOrder(providerHosts(hosts), ['api.aniflow.cc', 'megaplay.buzz', 'aniembed.se', 'megavid.buzz', 'gogoanime.by', 'jkanime.net', 'animeav1.com', 'monoschinos.st']);
     expect(firstIndexOf(providerHosts(hosts), 'www3.animeflv.net')).toBe(-1);
   });
 
@@ -160,7 +160,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     });
 
     expect(result).toBeNull();
-    expectOrder(providerHosts(hosts), ['api.aniflow.cc', 'aniembed.se', 'megavid.buzz', 'gogoanime.by', 'jkanime.net', 'monoschinos.st']);
+    expectOrder(providerHosts(hosts), ['api.aniflow.cc', 'megaplay.buzz', 'aniembed.se', 'megavid.buzz', 'gogoanime.by', 'jkanime.net', 'monoschinos.st']);
     expect(firstIndexOf(providerHosts(hosts), 'www3.animeflv.net')).toBe(-1);
     expect(firstIndexOf(providerHosts(hosts), 'animeav1.com')).toBe(-1);
   });
@@ -210,6 +210,7 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
       'latanime.org',
       'animeav1.com',
       'api.aniflow.cc',
+      'megaplay.buzz',
       'aniembed.se',
       'megavid.buzz',
       'gogoanime.by',

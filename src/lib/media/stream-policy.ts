@@ -37,6 +37,7 @@ export const ALLOWED_CDN_DOMAINS: string[] = [
   'nexabloom.top',
   'shiora.top',
   'wintergrove.space',
+  'nekotube.cc',
   'uwucdn.top',
   'kwik.cx',
   'echovideo',

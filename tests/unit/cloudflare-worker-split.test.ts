@@ -288,4 +288,21 @@ describe('reparto HLS entre Worker y VPS', () => {
       expect(response.headers.get('cache-control')).toContain('immutable');
     }
   });
+
+  it('permite nekotube.cc para segmentos de MegaPlay con referer megaplay.buzz', async () => {
+    const segUrl = 'https://nekotube.cc/anime/demo/seg-1-f1-v1-a1.jpg?mod=1';
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(new Uint8Array([0x47, 0x40, 0x00, 0x10]), {
+        status: 200,
+        headers: { 'content-type': 'video/mp2t' },
+      }),
+    );
+    const response = await worker.fetch(
+      new Request(`https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=${encodeURIComponent(segUrl)}`),
+      {},
+    );
+    expect(response.status).toBe(200);
+    expect(response.headers.get('content-type')).toBe('video/mp2t');
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('referer')).toBe('https://megaplay.buzz/');
+  });
 });

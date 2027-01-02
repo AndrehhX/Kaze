@@ -16,6 +16,7 @@ import { resolveFromAnimeHeaven } from './stream/providers/animeheaven';
 import { resolveFromGogoAnime } from './stream/providers/gogoanime';
 import { resolveFromJKanime } from './stream/providers/jkanime';
 import { resolveFromLatanime } from './stream/providers/latanime';
+import { resolveFromMegaPlayAni } from './stream/providers/megaplay-ani';
 import { resolveFromMegaVid } from './stream/providers/megavid';
 import { resolveFromMonosChinos } from './stream/providers/monoschinos';
 
@@ -230,7 +231,10 @@ async function resolvePlayableStreamUncached(
   // AniFlow resuelve por ID de AniList y entrega HLS 1080p (Katana → Buzz): va primero.
   const tryFlow = (aud: string) =>
     onlyRequestedKind(resolveFromAniFlow(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
-  // AniDap (Kite → Yuki → Zuna → Beep) es el respaldo HLS de AniFlow en sub japonés y dub inglés.
+  // MegaPlay directo por AniList ID entrega HLS multi-calidad (1080p + 360p) + softsubs multi-idioma + JP/EN dub.
+  const tryMegaPlayAni = (aud: string) =>
+    onlyRequestedKind(resolveFromMegaPlayAni(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
+  // AniDap (Kite → Yuki → Zuna → Beep) es el respaldo HLS en sub japonés y dub inglés.
   const tryAdp = (aud: string) =>
     onlyRequestedKind(resolveFromAniDap(opts.anilistId, opts.episodeNumber, aud, opts.codecPreference, opts.excludeAssetIds), 'fast');
   // MegaVid (por MAL ID) y GogoAnime (MegaPlay + AniHoshi) refuerzan japonés e inglés con HLS y MP4 R2 con softsubs.
@@ -249,6 +253,7 @@ async function resolvePlayableStreamUncached(
       // proveedores en español no deben interpretar "ingles" como su doblaje latino.
       if (!wantClean) {
         streamResult = await tryFlow('ingles');
+        if (!streamResult) streamResult = await tryMegaPlayAni('ingles');
         if (!streamResult) streamResult = await tryAdp('ingles');
         if (!streamResult) streamResult = await tryMegaVid('ingles', 'fast');
         if (!streamResult) streamResult = await tryGogo('ingles', 'fast');
@@ -306,6 +311,7 @@ async function resolvePlayableStreamUncached(
         if (!streamResult) streamResult = await tryHeaven();
       } else {
         streamResult = await tryFlow('sub');
+        if (!streamResult) streamResult = await tryMegaPlayAni('sub');
         if (!streamResult) streamResult = await tryAdp('sub');
         if (!streamResult) streamResult = await tryMegaVid('sub', 'fast');
         if (!streamResult) streamResult = await tryGogo('sub', 'fast');
@@ -325,6 +331,7 @@ async function resolvePlayableStreamUncached(
         if (!streamResult) streamResult = await tryHeaven();
       } else {
         streamResult = await tryFlow('sub');
+        if (!streamResult) streamResult = await tryMegaPlayAni('sub');
         if (!streamResult) streamResult = await tryAdp('sub');
         if (!streamResult) streamResult = await tryMegaVid('sub', 'fast');
         if (!streamResult) streamResult = await tryGogo('sub', 'fast');
@@ -356,6 +363,7 @@ async function resolvePlayableStreamUncached(
     if (!streamResult && !forceH264) streamResult = await tryAv1('latino', serverPref);
   }
   if (!streamResult && serverPref === 'fast') streamResult = await tryFlow('sub');
+  if (!streamResult && serverPref === 'fast') streamResult = await tryMegaPlayAni('sub');
   if (!streamResult && serverPref === 'fast') streamResult = await tryAdp('sub');
   if (!streamResult && serverPref === 'fast') streamResult = await tryMegaVid('sub', 'fast');
   if (!streamResult && serverPref === 'fast') streamResult = await tryGogo('sub', 'fast');

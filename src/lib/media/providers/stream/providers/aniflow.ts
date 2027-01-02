@@ -88,7 +88,9 @@ async function fetchText(
       signal: AbortSignal.timeout(Math.max(1, timeout)),
     });
     if (!res.ok) {
-      if (res.status === 403 || res.status === 429 || res.status >= 500) onTransientFailure?.();
+      const ct = (res.headers.get('content-type') || '').toLowerCase();
+      const isDeadHtml404 = res.status === 404 && ct.includes('text/html');
+      if (isDeadHtml404 || res.status === 403 || res.status === 429 || res.status >= 500) onTransientFailure?.();
       return null;
     }
     return await res.text();

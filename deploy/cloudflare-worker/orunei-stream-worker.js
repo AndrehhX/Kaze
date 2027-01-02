@@ -78,6 +78,7 @@ const ALLOWED_CDN_DOMAINS = [
   'nexabloom.top',
   'shiora.top',
   'wintergrove.space',
+  'nekotube.cc',
   'uwucdn.top',
   'kwik.cx',
   'echovideo',
@@ -668,7 +669,7 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
       effectiveReferer = 'https://manhwaweb.com/';
     } else if (url.includes('lastation.us') || url.includes('lowee.us') || url.includes('planeptune.us') || url.includes('compsci88.com') || url.includes('weebcentral.com')) {
       effectiveReferer = 'https://weebcentral.com/';
-    } else if (url.includes('broforgotsave.online') || url.includes('nexabloom.top') || url.includes('shiora.top') || url.includes('wintergrove.space') || url.includes('megaplay.buzz')) {
+    } else if (url.includes('broforgotsave.online') || url.includes('nexabloom.top') || url.includes('shiora.top') || url.includes('wintergrove.space') || url.includes('nekotube.cc') || url.includes('megaplay.buzz')) {
       effectiveReferer = 'https://megaplay.buzz/';
     } else if (url.includes('uwucdn.top') || url.includes('kwik.cx')) {
       effectiveReferer = 'https://kwik.cx/';
@@ -803,10 +804,12 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
   const isTsResponse = lowerContentType.includes('mp2t');
   const isMp4Response = lowerContentType.includes('video/mp4');
   const isHtmlError = lowerContentType.includes('text/html');
+  const isDisguisedSegment = /\/seg-\d+-/i.test(url) && !isHtmlError && !isMp4Response;
   const isVideoChunk =
     isUwuMedia ||
     isTsResponse ||
     isMp4Response ||
+    isDisguisedSegment ||
     url.includes('.ts') ||
     url.includes('.m4s') ||
     url.includes('.mp4') ||
@@ -814,7 +817,7 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
     url.includes('.jpg') ||
     url.includes('/segs/') ||
     (url.includes('.html') && !isHtmlError);
-  const finalType = isUwuMedia || isTsResponse
+  const finalType = isUwuMedia || isTsResponse || isDisguisedSegment
     ? 'video/mp2t'
     : isVideoChunk
       ? (isMp4Response || url.includes('.mp4') || url.includes('/segs/') || url.includes('.html') ? 'video/mp4' : 'video/mp2t')
