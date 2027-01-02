@@ -14,6 +14,7 @@ const querySchema = z.object({
 });
 
 const GRANT_CDN_CACHE = "public, max-age=300, s-maxage=3600, stale-while-revalidate=86400";
+const GRANT_DEGRADED_CDN_CACHE = "public, max-age=30, s-maxage=60";
 
 async function issueGrant(parsedData: z.infer<typeof querySchema>, cacheOk?: string) {
   try {
@@ -28,7 +29,14 @@ async function issueGrant(parsedData: z.infer<typeof querySchema>, cacheOk?: str
     if (!result.ok) {
       return json({ error: "Playback not available", reason: result.entitlement.reason }, { status: result.status, cache: "no-store" });
     }
-    return json({ grant: result.grant }, { cache: cacheOk ?? "no-store" });
+    const wantsHls =
+      parsedData.preferredServer !== "clean" &&
+      (parsedData.preferredAudio === "sub" || parsedData.preferredAudio === "ingles" || !parsedData.preferredAudio);
+    const cacheHeader =
+      cacheOk && wantsHls && result.grant.asset.kind !== "hls"
+        ? GRANT_DEGRADED_CDN_CACHE
+        : (cacheOk ?? "no-store");
+    return json({ grant: result.grant }, { cache: cacheHeader });
   } catch (err) {
     return errorResponse(err);
   }

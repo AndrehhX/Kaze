@@ -221,4 +221,44 @@ describe('resolvePlayableStream — orden de fallback (caracterización)', () =>
     ]);
     expect(firstIndexOf(providerHosts(hosts), 'www3.animeflv.net')).toBe(-1);
   });
+
+  it('preserva prioridad estricta en paralelo cuando un respaldo inferior responde antes que el principal', async () => {
+    const { resolvePlayableStream } = await import('@/lib/media/providers/stream-resolver');
+    const masterUrl = 'https://api.aniflow.cc/stream/master.m3u8';
+    const variantUrl = 'https://api.aniflow.cc/stream/index.m3u8';
+    const masterPlaylist = `#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=2000000,RESOLUTION=1920x1080,CODECS="avc1.640032,mp4a.40.2"\n${variantUrl}\n`;
+    const variantPlaylist = '#EXTM3U\n#EXTINF:6.0,\nhttps://api.aniflow.cc/stream/seg0.ts\n';
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input instanceof URL ? input.toString() : String((input as Request).url);
+      // AniFlow (#1) tarda 60ms mientras los demás responden 404 al instante; aun así debe ganar AniFlow.
+      if (url.includes('/api/anime/play') && url.includes('api.aniflow.cc')) {
+        await new Promise((r) => setTimeout(r, 60));
+        return new Response(JSON.stringify({
+          success: true,
+          serverName: 'Katana Dub',
+          fullM3u8: masterUrl,
+          refDuration: 1440,
+          subtitles: [{ language: 'Spanish', label: 'Spanish', subtitleUrl: '/api/proxy/subtitles?url=es.vtt' }],
+        }), { status: 200, headers: { 'content-type': 'application/json' } });
+      }
+      if (url.includes('master.m3u8')) return new Response(masterPlaylist, { status: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+      if (url.includes('index.m3u8')) return new Response(variantPlaylist, { status: 200, headers: { 'content-type': 'application/vnd.apple.mpegurl' } });
+      if (url.includes('seg0.ts')) return new Response(new Uint8Array([0x47, 0x40]), { status: 206, headers: { 'content-type': 'video/mp2t' } });
+      return new Response('', { status: 404 });
+    });
+
+    const result = await resolvePlayableStream({
+      anilistId: 990009,
+      malId: 990009,
+      title: 'Priority Test',
+      titleRomaji: 'Priority Test',
+      episodeNumber: 1,
+      preferredAudio: 'ingles',
+      preferredServer: 'fast',
+    });
+
+    expect(result).not.toBeNull();
+    expect(result?.asset.id).toContain('aniflow');
+  });
 });

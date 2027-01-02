@@ -22,6 +22,28 @@
 		file_server
 	}
 
+	@heroclips_manifest {
+		host orunei.sbs www.orunei.sbs
+		path /hero-clips/manifest.json
+	}
+	handle @heroclips_manifest {
+		root * /opt/orunei-web/shared/downloads
+		header Content-Type "application/json; charset=utf-8"
+		header Cache-Control "public, max-age=300, s-maxage=300"
+		file_server
+	}
+
+	@heroclips {
+		host orunei.sbs www.orunei.sbs
+		path /hero-clips/*.mp4
+	}
+	handle @heroclips {
+		root * /opt/orunei-web/shared/downloads
+		header Content-Type "video/mp4"
+		header Cache-Control "public, max-age=86400, s-maxage=86400"
+		file_server
+	}
+
 	@kaze host orunei.sbs www.orunei.sbs
 	handle @kaze {
 		reverse_proxy 127.0.0.1:3000 {

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronLeft, ChevronRight, Clapperboard, Info, Pause, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clapperboard, EyeOff, Film, Info, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaHero } from "@/lib/anilist/types";
 import { cleanDescription, cn, formatLabel, statusLabel, genreLabel } from "@/lib/utils";
@@ -14,6 +14,17 @@ import { displayTitle, ScorePill } from "@/components/anime/anime-card";
 import { TrailerDialog } from "@/components/anime/trailer-dialog";
 
 const SLIDE_MS = 8000;
+const PREVIEW_SLIDE_MS = 16000;
+const PREVIEW_DELAY_MS = 650;
+
+type HeroClipEntry = { src?: string };
+type HeroClipManifest = { clips?: Record<string, HeroClipEntry> };
+
+function safeHeroClipSrc(manifest: HeroClipManifest | null, id?: number): string | null {
+  if (!manifest?.clips || !id) return null;
+  const src = manifest.clips[String(id)]?.src;
+  return typeof src === "string" && /^\/hero-clips\/\d+\.mp4(?:\?[\w=-]+)?$/.test(src) ? src : null;
+}
 
 export function HeroCarousel({
   items,
@@ -41,12 +52,21 @@ export function HeroCarousel({
   const [trailer, setTrailer] = useState<MediaHero | null>(null);
   const [progressKey, setProgressKey] = useState(0);
   const [failedLogos, setFailedLogos] = useState<Record<number, boolean>>({});
+  const [canAutoPreview, setCanAutoPreview] = useState(false);
+  const [previewEnabled, setPreviewEnabled] = useState(true);
+  const [clipManifest, setClipManifest] = useState<HeroClipManifest | null>(null);
+  const [readyForId, setReadyForId] = useState<number | null>(null);
+  const [playingForId, setPlayingForId] = useState<number | null>(null);
+  const [failedClips, setFailedClips] = useState<Record<number, boolean>>({});
+  const [previewMuted, setPreviewMuted] = useState(true);
   const { reduced, theme } = useKazeMotion();
   const regionRef = useRef<HTMLElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
   const count = items.length;
   const item = items[index];
   const entry = useLibrary((s) => (item ? s.entries[item.id] : undefined));
-  const stopped = paused || userPaused || Boolean(trailer) || reduced;
+  const activeClipSrc = item && !failedClips[item.id] ? safeHeroClipSrc(clipManifest, item.id) : null;
+  const stopped = paused || userPaused || Boolean(trailer) || reduced || !previewMuted;
 
   const safeTrailerId =
     item?.trailer?.site === "youtube" && /^[\w-]{6,20}$/.test(item.trailer.id)
@@ -57,21 +77,62 @@ export function HeroCarousel({
     (i: number) => {
       setIndex(((i % count) + count) % count);
       setProgressKey((k) => k + 1);
+      setReadyForId(null);
+      setPlayingForId(null);
+      setPreviewMuted(true);
     },
     [count],
   );
 
+  // Solo activa mini-clips MP4 en escritorio/laptop con puntero fino y sin ahorro de datos.
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px) and (pointer: fine)");
+    const readSaveData = () =>
+      Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+    const update = () => setCanAutoPreview(mq.matches && !readSaveData());
+    update();
+    mq.addEventListener?.("change", update);
+    return () => mq.removeEventListener?.("change", update);
+  }, []);
+
+  useEffect(() => {
+    if (!canAutoPreview || reduced) return;
+    const ctrl = new AbortController();
+    fetch("/hero-clips/manifest.json", { signal: ctrl.signal })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((data: HeroClipManifest | null) => {
+        if (data?.clips) setClipManifest(data);
+      })
+      .catch(() => {});
+    return () => ctrl.abort();
+  }, [canAutoPreview, reduced]);
+
+  const activeSlideDuration = canAutoPreview && previewEnabled && activeClipSrc ? PREVIEW_SLIDE_MS : SLIDE_MS;
+
   useEffect(() => {
     if (stopped || count < 2) return;
-    const t = setTimeout(() => go(index + 1), SLIDE_MS);
+    const t = setTimeout(() => go(index + 1), activeSlideDuration);
     return () => clearTimeout(t);
-  }, [index, stopped, count, go, progressKey]);
+  }, [index, stopped, count, go, progressKey, activeSlideDuration]);
 
   useEffect(() => {
     const onVis = () => setPaused(document.hidden);
     document.addEventListener("visibilitychange", onVis);
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
+
+  useEffect(() => {
+    if (!item || !canAutoPreview || !previewEnabled || !activeClipSrc || trailer || reduced) return;
+    const id = item.id;
+    const timer = setTimeout(() => setReadyForId(id), PREVIEW_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [item, canAutoPreview, previewEnabled, activeClipSrc, trailer, reduced]);
+
+  const togglePreviewMute = () => {
+    const nextMuted = !previewMuted;
+    setPreviewMuted(nextMuted);
+    if (videoRef.current) videoRef.current.muted = nextMuted;
+  };
 
   if (!item) return null;
   const title = displayTitle(item);
@@ -86,6 +147,8 @@ export function HeroCarousel({
   const targetEp = entry?.progress ? Math.min(entry.progress + 1, item.episodes ?? entry.progress + 1) : 1;
   const playLabel = entry?.progress ? `Continuar Ep. ${targetEp}` : "Ver ahora";
 
+  const showVideoClip = Boolean(canAutoPreview && previewEnabled && readyForId === item.id && activeClipSrc && !trailer && !reduced);
+  const videoPlaying = playingForId === item.id;
   const bgArt = fanarts[item.id] ?? item.bannerImage;
 
   const titleLen = title.length;
@@ -151,6 +214,29 @@ export function HeroCarousel({
             )}
           </motion.div>
         </AnimatePresence>
+
+        {/* Mini-clip MP4 nativo estilo Netflix (solo escritorio, sin UI ni controles externos) */}
+        {showVideoClip && activeClipSrc && (
+          // eslint-disable-next-line jsx-a11y/media-has-caption -- Clip visual decorativo mudo (aria-hidden) en el fondo del Hero
+          <video
+            ref={videoRef}
+            key={`${item.id}-${activeClipSrc}`}
+            src={activeClipSrc}
+            autoPlay
+            muted={previewMuted}
+            loop
+            playsInline
+            preload="auto"
+            aria-hidden="true"
+            onPlaying={() => setPlayingForId(item.id)}
+            onError={() => setFailedClips((prev) => ({ ...prev, [item.id]: true }))}
+            className={cn(
+              "pointer-events-none absolute inset-0 h-full w-full object-cover transition-opacity duration-700",
+              theme === "zen" && "saturate-[0.85]",
+              videoPlaying ? "opacity-100" : "opacity-0",
+            )}
+          />
+        )}
 
         <div
           className="pointer-events-none absolute inset-0 z-[1] transition-colors duration-1000"
@@ -292,7 +378,7 @@ export function HeroCarousel({
                   <span
                     key={progressKey}
                     className="block h-full origin-left rounded-full bg-gradient-to-r from-primary to-accent"
-                    style={{ animation: stopped ? "none" : `k-hero-progress ${SLIDE_MS}ms linear forwards`, transform: stopped ? "scaleX(1)" : undefined }}
+                    style={{ animation: stopped ? "none" : `k-hero-progress ${activeSlideDuration}ms linear forwards`, transform: stopped ? "scaleX(1)" : undefined }}
                   />
                 )}
                 {i < index && <span className="block h-full bg-fg/50" />}
@@ -301,6 +387,38 @@ export function HeroCarousel({
           ))}
         </div>
         <div className="flex items-center gap-1">
+          {canAutoPreview && activeClipSrc && (
+            <>
+              <button
+                type="button"
+                className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur"
+                onClick={togglePreviewMute}
+                aria-label={previewMuted ? "Activar sonido de vista previa" : "Silenciar vista previa"}
+                aria-pressed={!previewMuted}
+                title={previewMuted ? "Activar sonido" : "Silenciar"}
+              >
+                {previewMuted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+              </button>
+              <button
+                type="button"
+                className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur"
+                onClick={() => {
+                  const next = !previewEnabled;
+                  setPreviewEnabled(next);
+                  if (!next) {
+                    setReadyForId(null);
+                    setPlayingForId(null);
+                    setPreviewMuted(true);
+                  }
+                }}
+                aria-label={previewEnabled ? "Ocultar vista previa animada" : "Mostrar vista previa animada"}
+                aria-pressed={previewEnabled}
+                title={previewEnabled ? "Ocultar vista previa" : "Vista previa"}
+              >
+                {previewEnabled ? <Film className="size-4" /> : <EyeOff className="size-4" />}
+              </button>
+            </>
+          )}
           <button type="button" className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur" onClick={() => go(index - 1)} aria-label="Título anterior">
             <ChevronLeft className="size-4" />
           </button>

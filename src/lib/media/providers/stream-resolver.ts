@@ -98,6 +98,48 @@ function serverOptionFor(stream: ResolvedStream) {
 }
 
 /**
+ * Ejecuta una lista de proveedores en paralelo respetando su prioridad estricta:
+ * devuelve el primer resultado válido tan pronto como los de mayor prioridad
+ * hayan terminado en null, reduciendo la latencia en frío sin invertir el orden.
+ */
+async function firstResolvedByPriority(
+  tasks: Array<() => Promise<ResolvedStream | null>>,
+): Promise<ResolvedStream | null> {
+  if (!tasks.length) return null;
+  const settled: Array<{ done: boolean; value: ResolvedStream | null }> = tasks.map(() => ({
+    done: false,
+    value: null,
+  }));
+
+  return new Promise((resolve) => {
+    let finished = false;
+    const tryCommit = () => {
+      if (finished) return;
+      for (let i = 0; i < settled.length; i++) {
+        if (!settled[i].done) return;
+        if (settled[i].value) {
+          finished = true;
+          resolve(settled[i].value);
+          return;
+        }
+      }
+      finished = true;
+      resolve(null);
+    };
+
+    tasks.forEach((run, index) => {
+      Promise.resolve()
+        .then(run)
+        .catch(() => null)
+        .then((value) => {
+          settled[index] = { done: true, value: value ?? null };
+          tryCommit();
+        });
+    });
+  });
+}
+
+/**
  * Resuelve y extrae el mejor stream para un episodio determinado.
  * Implementa matriz de dos dimensiones con fallback automático transparente:
  * 1) Doblaje: Servidor Rápido (HLS 1080p) y Servidor Limpio Sin Marcas (MP4Upload/OkRu 1080p).
@@ -260,17 +302,26 @@ async function resolvePlayableStreamUncached(
       // AniFlow ofrece doblaje inglés real; AniDap, MegaVid, GogoAnime y anikoto quedan de respaldo. Los
       // proveedores en español no deben interpretar "ingles" como su doblaje latino.
       if (!wantClean) {
-        streamResult = await tryFlow('ingles');
-        if (!streamResult) streamResult = await tryMegaPlayAni('ingles');
-        if (!streamResult) streamResult = await tryReanime('ingles');
-        if (!streamResult) streamResult = await tryAnixo('ingles');
-        if (!streamResult) streamResult = await tryAdp('ingles');
-        if (!streamResult) streamResult = await tryMegaVid('ingles', 'fast');
-        if (!streamResult) streamResult = await tryGogo('ingles', 'fast');
-        if (!streamResult) streamResult = await tryAni('ingles');
+        // Oleada 1 (directo por AniList ID) y Oleada 2 (respaldos por MAL/slug) en paralelo con prioridad estricta.
+        streamResult = await firstResolvedByPriority([
+          () => tryFlow('ingles'),
+          () => tryMegaPlayAni('ingles'),
+          () => tryReanime('ingles'),
+          () => tryAnixo('ingles'),
+          () => tryAdp('ingles'),
+        ]);
+        if (!streamResult) {
+          streamResult = await firstResolvedByPriority([
+            () => tryMegaVid('ingles', 'fast'),
+            () => tryGogo('ingles', 'fast'),
+            () => tryAni('ingles'),
+          ]);
+        }
       } else {
-        streamResult = await tryMegaVid('ingles', 'clean');
-        if (!streamResult) streamResult = await tryGogo('ingles', 'clean');
+        streamResult = await firstResolvedByPriority([
+          () => tryMegaVid('ingles', 'clean'),
+          () => tryGogo('ingles', 'clean'),
+        ]);
       }
     } else if (opts.preferredAudio === 'castellano') {
       // Solo Latanime tiene catálogo específico de castellano; AnimeAV1 y Anikoto nunca deben suplantarlo.
@@ -320,15 +371,21 @@ async function resolvePlayableStreamUncached(
         if (!streamResult) streamResult = await tryFlv('clean');
         if (!streamResult) streamResult = await tryHeaven();
       } else {
-        streamResult = await tryFlow('sub');
-        if (!streamResult) streamResult = await tryMegaPlayAni('sub');
-        if (!streamResult) streamResult = await tryReanime('sub');
-        if (!streamResult) streamResult = await tryAnixo('sub');
-        if (!streamResult) streamResult = await tryAdp('sub');
-        if (!streamResult) streamResult = await tryMegaVid('sub', 'fast');
-        if (!streamResult) streamResult = await tryGogo('sub', 'fast');
-        if (!streamResult) streamResult = await tryJk();
-        if (!streamResult) streamResult = await tryMc('fast');
+        streamResult = await firstResolvedByPriority([
+          () => tryFlow('sub'),
+          () => tryMegaPlayAni('sub'),
+          () => tryReanime('sub'),
+          () => tryAnixo('sub'),
+          () => tryAdp('sub'),
+        ]);
+        if (!streamResult) {
+          streamResult = await firstResolvedByPriority([
+            () => tryMegaVid('sub', 'fast'),
+            () => tryGogo('sub', 'fast'),
+            () => tryJk(),
+            () => tryMc('fast'),
+          ]);
+        }
       }
     } else {
       if (wantClean) {
@@ -336,23 +393,33 @@ async function resolvePlayableStreamUncached(
         // mientras MonosChinos se queda en 720p. Los dos son MP4 directos (0 peticiones
         // al Worker), así que no hay motivo para no quedarse con el de más resolución.
         streamResult = await tryAv1('sub', 'clean');
-        if (!streamResult) streamResult = await tryMc('clean');
-        if (!streamResult) streamResult = await tryMegaVid('sub', 'clean');
-        if (!streamResult) streamResult = await tryGogo('sub', 'clean');
-        if (!streamResult) streamResult = await tryFlv('clean');
-        if (!streamResult) streamResult = await tryHeaven();
+        if (!streamResult) {
+          streamResult = await firstResolvedByPriority([
+            () => tryMc('clean'),
+            () => tryMegaVid('sub', 'clean'),
+            () => tryGogo('sub', 'clean'),
+            () => tryFlv('clean'),
+            () => tryHeaven(),
+          ]);
+        }
       } else {
-        streamResult = await tryFlow('sub');
-        if (!streamResult) streamResult = await tryMegaPlayAni('sub');
-        if (!streamResult) streamResult = await tryReanime('sub');
-        if (!streamResult) streamResult = await tryAnixo('sub');
-        if (!streamResult) streamResult = await tryAdp('sub');
-        if (!streamResult) streamResult = await tryMegaVid('sub', 'fast');
-        if (!streamResult) streamResult = await tryGogo('sub', 'fast');
-        if (!streamResult) streamResult = await tryJk();
-        if (!streamResult) streamResult = await tryAv1('sub', 'fast');
-        if (!streamResult) streamResult = await tryMc('fast');
-        if (!streamResult) streamResult = await tryAni('sub');
+        streamResult = await firstResolvedByPriority([
+          () => tryFlow('sub'),
+          () => tryMegaPlayAni('sub'),
+          () => tryReanime('sub'),
+          () => tryAnixo('sub'),
+          () => tryAdp('sub'),
+        ]);
+        if (!streamResult) {
+          streamResult = await firstResolvedByPriority([
+            () => tryMegaVid('sub', 'fast'),
+            () => tryGogo('sub', 'fast'),
+            () => tryJk(),
+            () => tryAv1('sub', 'fast'),
+            () => tryMc('fast'),
+            () => tryAni('sub'),
+          ]);
+        }
       }
     }
 
@@ -376,19 +443,31 @@ async function resolvePlayableStreamUncached(
     streamResult = await tryLat('latino', serverPref);
     if (!streamResult && !forceH264) streamResult = await tryAv1('latino', serverPref);
   }
-  if (!streamResult && serverPref === 'fast') streamResult = await tryFlow('sub');
-  if (!streamResult && serverPref === 'fast') streamResult = await tryMegaPlayAni('sub');
-  if (!streamResult && serverPref === 'fast') streamResult = await tryReanime('sub');
-  if (!streamResult && serverPref === 'fast') streamResult = await tryAnixo('sub');
-  if (!streamResult && serverPref === 'fast') streamResult = await tryAdp('sub');
-  if (!streamResult && serverPref === 'fast') streamResult = await tryMegaVid('sub', 'fast');
-  if (!streamResult && serverPref === 'fast') streamResult = await tryGogo('sub', 'fast');
-  if (!streamResult && serverPref === 'fast') streamResult = await tryJk('fast');
+  if (!streamResult && serverPref === 'fast') {
+    streamResult = await firstResolvedByPriority([
+      () => tryFlow('sub'),
+      () => tryMegaPlayAni('sub'),
+      () => tryReanime('sub'),
+      () => tryAnixo('sub'),
+      () => tryAdp('sub'),
+    ]);
+  }
+  if (!streamResult && serverPref === 'fast') {
+    streamResult = await firstResolvedByPriority([
+      () => tryMegaVid('sub', 'fast'),
+      () => tryGogo('sub', 'fast'),
+      () => tryJk('fast'),
+    ]);
+  }
   if (!streamResult) streamResult = await tryMc(serverPref);
-  if (!streamResult && serverPref === 'clean') streamResult = await tryMegaVid('sub', 'clean');
-  if (!streamResult && serverPref === 'clean') streamResult = await tryGogo('sub', 'clean');
-  if (!streamResult && serverPref === 'clean') streamResult = await tryFlv('clean');
-  if (!streamResult && serverPref === 'clean') streamResult = await tryHeaven();
+  if (!streamResult && serverPref === 'clean') {
+    streamResult = await firstResolvedByPriority([
+      () => tryMegaVid('sub', 'clean'),
+      () => tryGogo('sub', 'clean'),
+      () => tryFlv('clean'),
+      () => tryHeaven(),
+    ]);
+  }
   if (!streamResult && serverPref === 'fast') streamResult = await tryAni(isDubbed ? 'latino' : 'sub');
 
   // --- E. Inyectar marcas AniSkip y lista de servidores disponibles ---

@@ -1,0 +1,131 @@
+name: Build Hero Clips (Top 6 Netflix Preview)
+
+on:
+  schedule:
+    - cron: '17 */12 * * *'
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: 'Publicar mini-clips en la VM privada y purgar manifest en Cloudflare'
+        required: true
+        type: boolean
+        default: true
+
+permissions:
+  actions: read
+  contents: read
+
+concurrency:
+  group: hero-clips-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Instalar ffmpeg y yt-dlp
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg >/dev/null
+          python3 -m pip install --break-system-packages -q -U yt-dlp || python3 -m pip install -q -U yt-dlp
+      - name: Generar mini-clips del Top 6 (15 s MP4 H.264 720p)
+        run: |
+          node scripts/build-hero-clips.mjs --out dist/hero-clips
+          tar -czf hero-clips.tgz -C dist/hero-clips .
+          ls -lh dist/hero-clips
+      - uses: actions/upload-artifact@v4
+        with:
+          name: hero-clips
+          path: hero-clips.tgz
+          retention-days: 3
+
+  deploy:
+    needs: build
+    if: ${{ github.event_name == 'schedule' || inputs.deploy }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: hero-clips
+          path: dist
+      - name: Iniciar sesión en Azure
+        env:
+          AZURE_CREDENTIALS: ${{ secrets.AZURE_CREDENTIALS }}
+        run: |
+          APP_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.appId')
+          APP_SECRET=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.password')
+          TENANT_ID=$(printf '%s' "$AZURE_CREDENTIALS" | jq -r '.tenant')
+          az login --service-principal -u "$APP_ID" -p "$APP_SECRET" --tenant "$TENANT_ID"
+      - name: Subir tarball a Blob Storage privado
+        run: |
+          RELEASE="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          BLOB="releases/hero-clips-${RELEASE}.tgz"
+          echo "BLOB=$BLOB" >> "$GITHUB_ENV"
+          az storage blob upload \
+            --account-name kzkazedeploy20261214 \
+            --container-name deployments \
+            --name "$BLOB" \
+            --file dist/hero-clips.tgz \
+            --auth-mode login \
+            --overwrite true \
+            --output none
+      - name: Instalar Caddyfile si aplica y activar clips en la VM privada
+        run: |
+          CADDY_B64=$(base64 -w0 deploy/azure-unified/Caddyfile)
+          SCRIPT=$(cat <<EOF
+          set -eu
+          TOKEN_JSON=\$(curl -fsS -H 'Metadata:true' 'http://169.254.169.254/metadata/identity/oauth2/token?api-version=2018-02-01&resource=https%3A%2F%2Fstorage.azure.com%2F')
+          TOKEN=\$(printf '%s' "\$TOKEN_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+          ARTIFACT=/tmp/hero-clips.tgz
+          curl -fsS -H "Authorization: Bearer \$TOKEN" -H 'x-ms-version: 2023-11-03' "https://kzkazedeploy20261214.blob.core.windows.net/deployments/${BLOB}" -o "\$ARTIFACT"
+
+          DEST=/opt/orunei-web/shared/downloads/hero-clips
+          STAGE=/opt/orunei-web/shared/downloads/hero-clips.next
+          PREV=/opt/orunei-web/shared/downloads/hero-clips.old
+          rm -rf "\$STAGE" "\$PREV"
+          mkdir -p "\$STAGE"
+          tar -xzf "\$ARTIFACT" -C "\$STAGE"
+          chmod -R a+rX "\$STAGE"
+          if [ -d "\$DEST" ]; then mv "\$DEST" "\$PREV"; fi
+          mv "\$STAGE" "\$DEST"
+          rm -rf "\$PREV" "\$ARTIFACT"
+
+          if ! grep -q 'heroclips_manifest' /etc/caddy/Caddyfile; then
+            printf '%s' '${CADDY_B64}' | base64 -d > /tmp/Caddyfile.next
+            caddy validate --config /tmp/Caddyfile.next
+            install -m 0644 /tmp/Caddyfile.next /etc/caddy/Caddyfile
+            rm -f /tmp/Caddyfile.next
+            systemctl reload caddy
+          fi
+          curl -fsS -H 'Host: orunei.sbs' http://127.0.0.1/hero-clips/manifest.json | head -c 300
+          echo ""
+          echo "HERO_CLIPS_ACTIVE=1"
+          EOF
+          )
+          OUTPUT=$(az vm run-command invoke \
+            --resource-group rg-kaze-unificado \
+            --name kaze-unified-vm \
+            --command-id RunShellScript \
+            --scripts "$SCRIPT" \
+            --query 'value[].message' \
+            -o tsv)
+          printf '%s\n' "$OUTPUT"
+          grep -F "HERO_CLIPS_ACTIVE=1" <<< "$OUTPUT"
+      - name: Purgar manifest de hero-clips en Cloudflare
+        env:
+          CF_PURGE_TOKEN: ${{ secrets.CF_PURGE_TOKEN }}
+          CF_ZONE_ID: ef54c9f98805bd8d6d0dc1f414fc88fd
+        run: |
+          if [ -z "$CF_PURGE_TOKEN" ]; then echo "Sin token de Cloudflare; se omite purga."; exit 0; fi
+          curl -fsS -X POST "https://api.cloudflare.com/client/v4/zones/$CF_ZONE_ID/purge_cache" \
+            -H "Authorization: Bearer $CF_PURGE_TOKEN" -H "Content-Type: application/json" \
+            -d '{"files":["https://orunei.sbs/hero-clips/manifest.json","https://www.orunei.sbs/hero-clips/manifest.json"]}' \
+            | jq -e '.success == true' >/dev/null
