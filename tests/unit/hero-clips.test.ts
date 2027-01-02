@@ -4,6 +4,7 @@ import {
   chooseStreamOffset,
   isCleanHeroStreamSource,
   normalizeHeroFranchise,
+  pickHlsSegments,
   selectTopHeroMedia,
 } from '../../scripts/build-hero-clips.mjs';
 
@@ -49,5 +50,23 @@ describe('build-hero-clips helpers', () => {
       asset: { markers: [{ kind: 'intro', start: 28.78, end: 118.78 }] },
     })).toBe(131);
     expect(chooseStreamOffset({ asset: { markers: [] } })).toBe(140);
+  });
+
+  it('selecciona solo los segmentos HLS posteriores al offset incluso con extensiones disfrazadas', () => {
+    const m3u8 = `#EXTM3U
+#EXTINF:10.0,
+https://worker/proxy?url=seg1.txt
+#EXTINF:10.0,
+https://worker/proxy?url=seg2.png
+#EXTINF:10.0,
+https://worker/proxy?url=seg3.webp
+#EXTINF:10.0,
+https://worker/proxy?url=seg4.ico
+`;
+    expect(pickHlsSegments(m3u8, 'https://worker/master.m3u8', 15, 18)).toEqual([
+      'https://worker/proxy?url=seg2.png',
+      'https://worker/proxy?url=seg3.webp',
+    ]);
+    expect(pickHlsSegments('#EXTM3U\n#EXT-X-KEY:METHOD=AES-128\n', 'https://w/m.m3u8', 10)).toBeNull();
   });
 });

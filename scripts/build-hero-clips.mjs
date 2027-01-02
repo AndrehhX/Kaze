@@ -16,6 +16,8 @@ const execFileAsync = promisify(execFile);
 const ANILIST_ENDPOINT = "https://graphql.anilist.co";
 const DEFAULT_MANIFEST_URL = "https://orunei.sbs/hero-clips/manifest.json";
 const DEFAULT_SESSION_API = "https://www.orunei.sbs/api/playback/session";
+const USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const MAX_SLIDES = 6;
 const CLIP_SECONDS = 15;
 const STREAM_CLIP_SECONDS = 14;
@@ -89,6 +91,43 @@ export function isCleanHeroStreamSource(grant) {
   if (typeof src !== "string" || !/^https:\/\//i.test(src)) return false;
   if (HARDSUB_PROVIDER_RE.test(server)) return false;
   return CLEAN_PROVIDER_RE.test(server);
+}
+
+export function pickHlsSegments(variantText, baseUrl, offsetSeconds, minClipSeconds = STREAM_CLIP_SECONDS + 4) {
+  if (!variantText || /#EXT-X-(?:KEY|MAP):/i.test(variantText)) return null;
+  const lines = variantText.split(/\r?\n/);
+  const items = [];
+  let nextDur = 6;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith("#EXTINF:")) {
+      nextDur = Number.parseFloat(line.slice(8)) || 6;
+      continue;
+    }
+    if (line.startsWith("#")) continue;
+    try {
+      items.push({ url: new URL(line, baseUrl).href, duration: nextDur });
+    } catch {}
+    nextDur = 6;
+  }
+  if (!items.length) return null;
+
+  let elapsed = 0;
+  const picked = [];
+  let collected = 0;
+  for (const seg of items) {
+    elapsed += seg.duration;
+    if (elapsed <= offsetSeconds) continue;
+    picked.push(seg.url);
+    collected += seg.duration;
+    if (collected >= minClipSeconds) break;
+  }
+  if (!picked.length) {
+    const fallbackStart = Math.max(0, Math.min(items.length - 1, Math.floor(items.length * 0.25)));
+    return items.slice(fallbackStart, fallbackStart + 3).map((s) => s.url);
+  }
+  return picked;
 }
 
 export function chooseStreamOffset(grant) {
@@ -202,25 +241,114 @@ async function encodeClipSlice(inputUrl, start, duration, outFile, extraArgs = [
   return fs.readFile(outFile);
 }
 
-async function buildClipFromPlaybackSession(anilistId, outFile) {
-  const apiBase = process.env.HERO_SESSION_API || DEFAULT_SESSION_API;
-  const res = await fetch(
-    `${apiBase}?seriesId=${anilistId}&episodeId=1&preferredAudio=sub&preferredServer=fast`,
-    { signal: AbortSignal.timeout(20000) },
+async function fetchTextWithUA(url, timeoutMs = 15000) {
+  const res = await fetch(url, {
+    headers: { "User-Agent": USER_AGENT, Accept: "*/*" },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  return res.text();
+}
+
+async function resolveHlsVariantUrl(masterUrl) {
+  const masterText = await fetchTextWithUA(masterUrl);
+  if (!masterText.trimStart().startsWith("#EXTM3U")) throw new Error("master HLS invalido");
+  const lines = masterText.split(/\r?\n/);
+  let bestUrl = null;
+  let bestHeight = 0;
+  let pendingHeight = 0;
+  for (const raw of lines) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (line.startsWith("#EXT-X-STREAM-INF")) {
+      const m = line.match(/RESOLUTION=\d+x(\d+)/i);
+      pendingHeight = m ? Number.parseInt(m[1], 10) : 0;
+      continue;
+    }
+    if (line.startsWith("#")) continue;
+    const abs = new URL(line, masterUrl).href;
+    if (!bestUrl || (pendingHeight <= 1080 && pendingHeight > bestHeight)) {
+      bestUrl = abs;
+      bestHeight = pendingHeight;
+    }
+    pendingHeight = 0;
+  }
+  return bestUrl;
+}
+
+async function downloadSlicedTs(masterUrl, offsetSec, outTsPath) {
+  const variantUrl = await resolveHlsVariantUrl(masterUrl);
+  if (!variantUrl) return false;
+  const variantText = await fetchTextWithUA(variantUrl);
+  const segUrls = pickHlsSegments(variantText, variantUrl, offsetSec);
+  if (!segUrls?.length) return false;
+  const chunks = await Promise.all(
+    segUrls.map(async (u) => {
+      const res = await fetch(u, { headers: { "User-Agent": USER_AGENT }, signal: AbortSignal.timeout(20000) });
+      if (!res.ok) throw new Error(`seg HTTP ${res.status}`);
+      return Buffer.from(await res.arrayBuffer());
+    }),
   );
-  if (!res.ok) return null;
-  const json = await res.json();
-  const grant = json?.grant;
+  await fs.writeFile(outTsPath, Buffer.concat(chunks));
+  return true;
+}
+
+let cachedResolverModule = null;
+async function resolveLocallyViaBundle(anilistId) {
+  const bundlePath = process.env.HERO_RESOLVER_BUNDLE;
+  if (!bundlePath) return null;
+  if (!cachedResolverModule) {
+    const { createRequire } = await import("node:module");
+    const req = createRequire(import.meta.url);
+    cachedResolverModule = req(path.resolve(bundlePath));
+  }
+  return cachedResolverModule.resolvePlayableStream({
+    anilistId,
+    episodeNumber: 1,
+    preferredAudio: "sub",
+    preferredServer: "fast",
+  });
+}
+
+async function buildClipFromPlaybackSession(anilistId, tmpDir, outFile) {
+  const apiBase = process.env.HERO_SESSION_API || DEFAULT_SESSION_API;
+  let grant = null;
+  try {
+    const res = await fetch(
+      `${apiBase}?seriesId=${anilistId}&episodeId=1&preferredAudio=sub&preferredServer=fast`,
+      { headers: { "User-Agent": USER_AGENT, Accept: "application/json" }, signal: AbortSignal.timeout(20000) },
+    );
+    if (res.ok) {
+      const json = await res.json();
+      grant = json?.grant ?? null;
+    } else {
+      console.warn(`[hero-clips] ${anilistId}: session HTTP ${res.status}, usando resolver directo...`);
+    }
+  } catch (err) {
+    console.warn(`[hero-clips] ${anilistId}: session error (${err?.message || err}), usando resolver directo...`);
+  }
+
+  if (!grant) {
+    grant = await resolveLocallyViaBundle(anilistId).catch(() => null);
+  }
   if (!isCleanHeroStreamSource(grant)) return null;
+
   const offset = chooseStreamOffset(grant);
-  return encodeClipSlice(grant.asset.src, offset, STREAM_CLIP_SECONDS, outFile, [
-    "-reconnect",
-    "1",
-    "-reconnect_streamed",
-    "1",
-    "-reconnect_delay_max",
-    "2",
-  ]);
+  const tsPath = path.join(tmpDir, `${anilistId}.ts`);
+  try {
+    const sliced = await downloadSlicedTs(grant.asset.src, offset, tsPath).catch(() => false);
+    if (sliced) {
+      return await encodeClipSlice(tsPath, 1, STREAM_CLIP_SECONDS, outFile);
+    }
+    return await encodeClipSlice(grant.asset.src, offset, STREAM_CLIP_SECONDS, outFile, [
+      "-allowed_extensions",
+      "ALL",
+      "-protocol_whitelist",
+      "file,http,https,tcp,tls,crypto",
+    ]);
+  } finally {
+    await fs.rm(tsPath, { force: true }).catch(() => {});
+  }
 }
 
 async function buildClipFromTrailer(trailerId, tmpDir, outFile) {
@@ -293,7 +421,7 @@ async function main() {
 
       if (!buffer) {
         try {
-          buffer = await buildClipFromPlaybackSession(item.id, outFile);
+          buffer = await buildClipFromPlaybackSession(item.id, tmpDir, outFile);
           if (buffer) console.log(`[hero-clips] ${item.id} (${title}): clip recortado de stream limpio (${(buffer.byteLength / 1048576).toFixed(2)} MB)`);
         } catch (err) {
           console.warn(`[hero-clips] ${item.id} (${title}): fallback stream fallo (${err?.message || err})`);

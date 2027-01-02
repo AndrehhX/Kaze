@@ -28,12 +28,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Instalar ffmpeg y yt-dlp
+          cache: npm
+      - name: Instalar ffmpeg, dependencias y bundle del resolver
         run: |
           sudo apt-get update -qq
           sudo apt-get install -y -qq ffmpeg >/dev/null
           python3 -m pip install --break-system-packages -q -U yt-dlp || python3 -m pip install -q -U yt-dlp
+          npm ci --ignore-scripts
+          npx -y esbuild@0.28.2 src/lib/media/providers/stream-resolver.ts --bundle --platform=node --format=cjs --outfile=/tmp/hero-resolver.cjs
       - name: Generar mini-clips del Top 6 (15 s MP4 H.264 720p)
+        env:
+          HERO_RESOLVER_BUNDLE: /tmp/hero-resolver.cjs
         run: |
           node scripts/build-hero-clips.mjs --out dist/hero-clips
           tar -czf hero-clips.tgz -C dist/hero-clips .
