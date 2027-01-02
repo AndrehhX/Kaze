@@ -372,7 +372,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                     />
                   </span>
                   {/* Fila 1: Idioma de Audio y Códec en una sola fila en escritorio */}
-                  <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 pr-9">
+                  <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 pr-9">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted">
                         <Volume2 className="size-3.5 text-primary" /> Audio:

@@ -1,6 +1,6 @@
 import { isProviderAvailable, recordProviderOutcome } from '../../../circuit-breaker';
 import { inspectHlsMaster, normalizeSoftsubTracks } from '../hls';
-import { USER_AGENT, toClientProxyUrl } from '../http';
+import { USER_AGENT, fetchWithWorkerFallback, toClientProxyUrl } from '../http';
 import type { ResolvedStream } from '../types';
 
 /**
@@ -79,13 +79,14 @@ function canonicalMediaPath(urlStr?: string): string {
 
 async function fetchAnixoEmbed(anilistId: number, episode: number, mode: 'sub' | 'dub', timeoutMs: number): Promise<{ payload: AnixoStreamPayload; status: number } | null> {
   const embedUrl = `${ANIXO_ORIGIN}/embed/ani/${anilistId}/${episode}?player=custom&track=${mode}`;
-  const res = await fetch(embedUrl, {
+  const res = await fetchWithWorkerFallback(embedUrl, {
     headers: {
       'User-Agent': USER_AGENT,
       Referer: ANISTREAM_REFERER,
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     },
-    signal: AbortSignal.timeout(timeoutMs),
+    timeoutMs,
+    referer: ANISTREAM_REFERER,
   });
   if (!res.ok) return { payload: {}, status: res.status };
   const html = await res.text();

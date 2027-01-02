@@ -1,14 +1,12 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
-import { WrappedHint } from "@/components/wrapped/wrapped-hint";
 import { getClassics, getHomeData } from "@/lib/anilist/service";
-import { getAniZipLogos } from "@/lib/anizip";
+import { getAniZipHeroMedia } from "@/lib/anizip";
 import { HeroCarousel, HeroSkeleton } from "@/components/home/hero-carousel";
 import {
   CalendarHint,
   CommunityFavorites,
   HiddenGemsSection,
-  OpenCinemaBanner,
   RailSection,
   RecentlyReleased,
   SeasonBento,
@@ -20,6 +18,16 @@ import { BecauseYouLoved, ContinueWatching, FavoriteGenres, FriendsAreWatching, 
 import { RailSkeleton } from "@/components/anime/skeletons";
 import { AdsterraBanner } from "@/components/ads/adsterra-banner";
 import { SEASONS } from "@/lib/anilist/browse-params";
+
+function normalizeHeroFranchise(title?: string | null): string {
+  return String(title ?? "")
+    .toLowerCase()
+    .replace(/\b(?:season|temporada|part|parte|cour)\s*\d+\b/gi, "")
+    .replace(/\b\d+(?:st|nd|rd|th)\s*season\b/gi, "")
+    .replace(/第\d+期/g, "")
+    .replace(/[^a-z0-9\u3040-\u30ff\u4e00-\u9faf]+/gi, " ")
+    .trim();
+}
 
 export const metadata: Metadata = { alternates: { canonical: "/" } };
 
@@ -51,11 +59,26 @@ async function HomeContent() {
     );
   }
   const seen = new Set<number>();
-  const hero = [...d.trending, ...d.season].filter((m) => m.bannerImage && !seen.has(m.id) && seen.add(m.id)).slice(0, 6);
-  const heroLogos = await getAniZipLogos(hero.map((m) => m.id)).catch(() => ({}));
+  const seenFranchise = new Set<string>();
+  const hero = [...d.trending, ...d.season]
+    .filter((m) => {
+      if (!m.bannerImage || seen.has(m.id)) return false;
+      const base = normalizeHeroFranchise(m.title.english || m.title.romaji || m.title.userPreferred);
+      if (base && seenFranchise.has(base)) return false;
+      seen.add(m.id);
+      if (base) seenFranchise.add(base);
+      return true;
+    })
+    .slice(0, 6);
+  const { logos: heroLogos, fanarts: heroFanarts } = await getAniZipHeroMedia(hero.map((m) => m.id)).catch(
+    (): { logos: Record<number, string>; fanarts: Record<number, string> } => ({
+      logos: {},
+      fanarts: {},
+    }),
+  );
   const seasonLabel = `${SEASONS.find((s) => s.value === d.seasonInfo.season)?.label} ${d.seasonInfo.year}`;
   const pool = [...d.trending, ...d.season, ...d.top, ...d.gems, ...d.favourites];
-  const firstBanner = hero[0]?.bannerImage;
+  const firstBanner = (hero[0] && heroFanarts[hero[0].id]) || hero[0]?.bannerImage;
 
   return (
     <>
@@ -67,8 +90,7 @@ async function HomeContent() {
           fetchPriority="high"
         />
       )}
-      <HeroCarousel items={hero} kickerPrefix={seasonLabel} trendingIds={d.trending.map((t) => t.id)} logos={heroLogos} />
-      <WrappedHint />
+      <HeroCarousel items={hero} kickerPrefix={seasonLabel} trendingIds={d.trending.map((t) => t.id)} logos={heroLogos} fanarts={heroFanarts} />
       <ContinueWatching />
       <LibraryNudge />
       <RailSection id="trending-h" title="Tendencias del momento" jp="急上昇" kicker="Ahora mismo en AniList" media={d.trending} ranked href="/discover?sort=TRENDING_DESC" />

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import vm from "node:vm";
-import { USER_AGENT } from "./http";
+import { USER_AGENT, fetchWithWorkerFallback } from "./http";
 
 /**
  * Extractor de MegaPlay (megaplay.buzz y espejos vidwish/vidtube).
@@ -167,13 +167,13 @@ function buildSourceUrl(origin: string, path: string, fileId: string): URL {
 }
 
 async function fetchText(url: string | URL, headers: Record<string, string>): Promise<string> {
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+  const response = await fetchWithWorkerFallback(String(url), { headers, timeoutMs: 8000, referer: headers.Referer });
   if (!response.ok) throw new Error(`MegaPlay HTTP ${response.status}`);
   return response.text();
 }
 
 async function fetchJson(url: string | URL, headers: Record<string, string>): Promise<Record<string, unknown>> {
-  const response = await fetch(url, { headers, signal: AbortSignal.timeout(8000) });
+  const response = await fetchWithWorkerFallback(String(url), { headers, timeoutMs: 8000, referer: headers.Referer });
   if (!response.ok) throw new Error(`MegaPlay HTTP ${response.status}`);
   return response.json() as Promise<Record<string, unknown>>;
 }

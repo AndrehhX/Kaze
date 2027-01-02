@@ -1,6 +1,6 @@
 import { providerSubtitleLang } from '../../subtitle-languages';
 import type { SubtitleTrackAsset } from '../../types';
-import { USER_AGENT, toClientProxyUrl } from './http';
+import { USER_AGENT, fetchWithWorkerFallback, toClientProxyUrl } from './http';
 
 export type HlsMasterInfo = {
   height: number;
@@ -44,13 +44,14 @@ export async function inspectHlsMaster(
   options?: InspectHlsOptions,
 ): Promise<HlsMasterInfo | null> {
   try {
-    const res = await fetch(url, {
+    const res = await fetchWithWorkerFallback(url, {
       headers: {
         'User-Agent': USER_AGENT,
         Accept: 'application/vnd.apple.mpegurl,text/plain,*/*',
         ...(referer ? { Referer: referer } : {}),
       },
-      signal: AbortSignal.timeout(timeoutMs),
+      timeoutMs,
+      referer,
     });
     if (!res.ok) return null;
     const text = decodeIfNeeded(await res.text(), options?.decode);
@@ -99,13 +100,14 @@ export async function inspectHlsMaster(
     const variant = variantUrl ?? (firstMedia ? new URL(firstMedia.trim(), url).href : null);
     if (variant) {
       try {
-        const vRes = await fetch(variant, {
+        const vRes = await fetchWithWorkerFallback(variant, {
           headers: {
             'User-Agent': USER_AGENT,
             Accept: 'application/vnd.apple.mpegurl,text/plain,*/*',
             ...(referer ? { Referer: referer } : {}),
           },
-          signal: AbortSignal.timeout(timeoutMs),
+          timeoutMs,
+          referer,
         });
         if (vRes.ok) {
           const variantText = decodeIfNeeded(await vRes.text(), options?.decode);

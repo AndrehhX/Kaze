@@ -389,4 +389,21 @@ describe('reparto HLS entre Worker y VPS', () => {
     expect(response.headers.get('content-type')).toBe('video/mp2t');
     expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('referer')).toBe('https://anixo.buzz/');
   });
+
+  it('permite /api/anidap/fetch para handshakes de reanime, flixcloud, anixo y megaplay con referer seguro', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(JSON.stringify({ success: true }), {
+        status: 200,
+        headers: { 'content-type': 'application/json' },
+      }),
+    );
+    const response = await worker.fetch(
+      new Request(
+        `https://orunei-stream.thealex230820.workers.dev/api/anidap/fetch?url=${encodeURIComponent('https://reanime.to/api/flix/171018/1')}&referer=${encodeURIComponent('https://reanime.to/')}`,
+      ),
+      {},
+    );
+    expect(response.status).toBe(200);
+    expect(new Headers(fetchSpy.mock.calls[0]?.[1]?.headers).get('referer')).toBe('https://reanime.to/');
+  });
 });

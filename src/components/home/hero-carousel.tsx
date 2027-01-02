@@ -14,18 +14,21 @@ import { displayTitle, ScorePill } from "@/components/anime/anime-card";
 import { TrailerDialog } from "@/components/anime/trailer-dialog";
 
 const SLIDE_MS = 8000;
-const PREVIEW_DELAY_MS = 1800;
+const PREVIEW_SLIDE_MS = 16000;
+const PREVIEW_DELAY_MS = 900;
 
 export function HeroCarousel({
   items,
   kickerPrefix,
   trendingIds,
   logos = {},
+  fanarts = {},
 }: {
   items: MediaHero[];
   kickerPrefix: string;
   trendingIds: number[];
   logos?: Record<number, string>;
+  fanarts?: Record<number, string>;
 }) {
   const kicker = (i: number) => {
     const cur = items[i];
@@ -69,9 +72,9 @@ export function HeroCarousel({
     [count],
   );
 
-  // Solo permite vista previa de video en escritorio y sin ahorro de datos (nunca en móvil).
+  // Solo permite vista previa de video en escritorio/laptop con puntero fino y sin ahorro de datos (nunca en móvil).
   useEffect(() => {
-    const mq = window.matchMedia("(min-width: 1024px)");
+    const mq = window.matchMedia("(min-width: 768px) and (pointer: fine)");
     const readSaveData = () =>
       Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
     const update = () => setCanAutoPreview(mq.matches && !readSaveData());
@@ -80,11 +83,13 @@ export function HeroCarousel({
     return () => mq.removeEventListener?.("change", update);
   }, []);
 
+  const activeSlideDuration = canAutoPreview && previewEnabled && safeTrailerId ? PREVIEW_SLIDE_MS : SLIDE_MS;
+
   useEffect(() => {
     if (stopped || count < 2) return;
-    const t = setTimeout(() => go(index + 1), SLIDE_MS);
+    const t = setTimeout(() => go(index + 1), activeSlideDuration);
     return () => clearTimeout(t);
-  }, [index, stopped, count, go, progressKey]);
+  }, [index, stopped, count, go, progressKey, activeSlideDuration]);
 
   useEffect(() => {
     const onVis = () => setPaused(document.hidden);
@@ -93,13 +98,13 @@ export function HeroCarousel({
   }, []);
 
   useEffect(() => {
-    if (!item || !canAutoPreview || !previewEnabled || !safeTrailerId || trailer || paused || reduced) {
+    if (!item || !canAutoPreview || !previewEnabled || !safeTrailerId || trailer || reduced) {
       return;
     }
     const id = item.id;
     const timer = setTimeout(() => setReadyForId(id), PREVIEW_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [item, canAutoPreview, previewEnabled, safeTrailerId, trailer, paused, reduced]);
+  }, [item, canAutoPreview, previewEnabled, safeTrailerId, trailer, reduced]);
 
   const togglePreviewMute = () => {
     const nextMuted = !previewMuted;
@@ -125,7 +130,8 @@ export function HeroCarousel({
 
   const previewReady = readyForId === item.id;
   const iframeLoaded = loadedForId === item.id;
-  const showPreview = Boolean(canAutoPreview && previewEnabled && previewReady && safeTrailerId && !trailer && !paused && !reduced);
+  const showPreview = Boolean(canAutoPreview && previewEnabled && previewReady && safeTrailerId && !trailer && !reduced);
+  const bgArt = fanarts[item.id] ?? item.bannerImage;
 
   const titleLen = title.length;
   const titleSizeClass =
@@ -158,14 +164,14 @@ export function HeroCarousel({
           <motion.div
             key={item.id}
             className="absolute inset-0"
-            initial={{ opacity: 0, scale: reduced ? 1 : 1.06 }}
-            animate={{ opacity: 1, scale: 1 }}
+            initial={{ opacity: 0, scale: reduced ? 1 : 1.04 }}
+            animate={{ opacity: 1, scale: reduced ? 1 : 1.08 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: reduced ? 0.2 : 1, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ opacity: { duration: reduced ? 0.2 : 0.85 }, scale: { duration: reduced ? 0.2 : 12, ease: "linear" } }}
           >
-            {item.bannerImage ? (
+            {bgArt ? (
               <Image
-                src={item.bannerImage}
+                src={bgArt}
                 alt=""
                 fill
                 priority={index === 0}
@@ -246,6 +252,12 @@ export function HeroCarousel({
                   alt={title}
                   loading="eager"
                   referrerPolicy="no-referrer"
+                  onLoad={(e) => {
+                    const img = e.currentTarget;
+                    if (img.naturalWidth && img.naturalHeight && img.naturalWidth / img.naturalHeight < 1.5) {
+                      setFailedLogos((prev) => ({ ...prev, [item.id]: true }));
+                    }
+                  }}
                   onError={() => setFailedLogos((prev) => ({ ...prev, [item.id]: true }))}
                   className="max-h-20 sm:max-h-24 md:max-h-28 max-w-[min(85vw,420px)] w-auto object-contain object-left drop-shadow-[0_4px_24px_rgb(0_0_0/0.65)]"
                 />
@@ -308,7 +320,7 @@ export function HeroCarousel({
               {safeTrailerId && (
                 <button
                   type="button"
-                  className={cn("k-btn k-btn-ghost backdrop-blur", canAutoPreview && "lg:hidden")}
+                  className={cn("k-btn k-btn-ghost backdrop-blur", canAutoPreview && "md:hidden")}
                   onClick={() => setTrailer(item)}
                 >
                   <Clapperboard className="size-4" aria-hidden /> Tráiler
@@ -339,7 +351,7 @@ export function HeroCarousel({
                   <span
                     key={progressKey}
                     className="block h-full origin-left rounded-full bg-gradient-to-r from-primary to-accent"
-                    style={{ animation: stopped ? "none" : `k-hero-progress ${SLIDE_MS}ms linear forwards`, transform: stopped ? "scaleX(1)" : undefined }}
+                    style={{ animation: stopped ? "none" : `k-hero-progress ${activeSlideDuration}ms linear forwards`, transform: stopped ? "scaleX(1)" : undefined }}
                   />
                 )}
                 {i < index && <span className="block h-full bg-fg/50" />}

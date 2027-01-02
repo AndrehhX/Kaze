@@ -82,10 +82,74 @@ export function toClientProxyUrl(
 }
 
 /** Endpoint ligero en el Worker para handshakes HTML/JSON bloqueados por IP de datacenter. */
-export function toWorkerHandshakeUrl(targetUrl: string): string {
+export function toWorkerHandshakeUrl(targetUrl: string, referer?: string): string {
   const base = proxyBaseFor(targetUrl);
   const workerOrigin = new URL(base).origin;
-  return `${workerOrigin}/api/anidap/fetch?url=${encodeURIComponent(targetUrl)}`;
+  const p = new URLSearchParams({ url: targetUrl });
+  if (referer) p.set('referer', referer);
+  return `${workerOrigin}/api/anidap/fetch?${p.toString()}`;
+}
+
+const HANDSHAKE_WORKER_HOSTS = new Set([
+  'aniembed.se',
+  'pp.animex.one',
+  'reanime.to',
+  'flixcloud.cc',
+  'anixo.buzz',
+  'megaplay.buzz',
+  'vidwish.live',
+  'vidtube.site',
+  'api.aniflow.cc',
+]);
+
+function canUseHandshakeWorker(targetUrl: string): boolean {
+  try {
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    return HANDSHAKE_WORKER_HOSTS.has(host) || host.endsWith('.flixcloud.cc');
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Intenta primero un fetch directo al origen; si la IP del servidor recibe 403/429/5xx
+ * o error de red, reintenta una vez vía Cloudflare Worker (`/api/anidap/fetch`).
+ */
+export async function fetchWithWorkerFallback(
+  url: string,
+  options?: { headers?: Record<string, string>; timeoutMs?: number; referer?: string },
+): Promise<Response> {
+  const timeoutMs = Math.max(1, options?.timeoutMs ?? 5000);
+  const headers: Record<string, string> = { 'User-Agent': USER_AGENT, ...(options?.headers ?? {}) };
+  let directResponse: Response | null = null;
+  let directError: unknown = null;
+
+  try {
+    directResponse = await fetch(url, {
+      headers,
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (directResponse.ok || directResponse.status === 404 || !canUseHandshakeWorker(url)) {
+      return directResponse;
+    }
+    if (directResponse.status !== 403 && directResponse.status !== 429 && directResponse.status < 500) {
+      return directResponse;
+    }
+  } catch (err) {
+    directError = err;
+    if (!canUseHandshakeWorker(url)) throw err;
+  }
+
+  try {
+    return await fetch(toWorkerHandshakeUrl(url, options?.referer || headers.Referer), {
+      signal: AbortSignal.timeout(Math.max(1, timeoutMs)),
+    });
+  } catch {
+    if (directResponse) return directResponse;
+    throw directError;
+  }
 }
 
 /**

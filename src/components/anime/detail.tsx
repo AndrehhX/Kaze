@@ -134,6 +134,12 @@ export function DetailHero({ media, clearlogo }: { media: MediaDetail; clearlogo
                 alt={title}
                 loading="eager"
                 referrerPolicy="no-referrer"
+                onLoad={(e) => {
+                  const img = e.currentTarget;
+                  if (img.naturalWidth && img.naturalHeight && img.naturalWidth / img.naturalHeight < 1.5) {
+                    setLogoFailed(true);
+                  }
+                }}
                 onError={() => setLogoFailed(true)}
                 className="max-h-20 sm:max-h-24 max-w-[min(80vw,360px)] w-auto object-contain object-left drop-shadow-[0_4px_20px_rgb(0_0_0/0.55)]"
               />

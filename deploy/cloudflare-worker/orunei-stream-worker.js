@@ -1277,9 +1277,24 @@ async function handleSubtitleSearch(request, env, params) {
   return jsonResponse({ provider, subtitles, hasSpanish: true });
 }
 
-const ANIDAP_HANDSHAKE_HOSTS = new Set(['aniembed.se', 'pp.animex.one']);
+const ANIDAP_HANDSHAKE_HOSTS = new Set([
+  'aniembed.se',
+  'pp.animex.one',
+  'reanime.to',
+  'flixcloud.cc',
+  'anixo.buzz',
+  'megaplay.buzz',
+  'vidwish.live',
+  'vidtube.site',
+  'api.aniflow.cc',
+]);
 
-async function handleAniDapFetch(urlStr) {
+function isAllowedHandshakeHost(hostname) {
+  const host = String(hostname || '').toLowerCase();
+  return ANIDAP_HANDSHAKE_HOSTS.has(host) || host.endsWith('.flixcloud.cc');
+}
+
+async function handleAniDapFetch(urlStr, customReferer = '') {
   if (!urlStr) return jsonResponse({ error: 'Falta parametro url' }, 400);
   let target;
   try {
@@ -1287,16 +1302,29 @@ async function handleAniDapFetch(urlStr) {
   } catch {
     return jsonResponse({ error: 'URL invalida' }, 400);
   }
-  if (target.protocol !== 'https:' || !ANIDAP_HANDSHAKE_HOSTS.has(target.hostname.toLowerCase())) {
+  const host = target.hostname.toLowerCase();
+  if (target.protocol !== 'https:' || !isAllowedHandshakeHost(host)) {
     return jsonResponse({ error: 'Destino no permitido para handshake' }, 403);
   }
+  let safeReferer = host === 'aniembed.se' || host === 'pp.animex.one' ? 'https://aniembed.se/' : `${target.origin}/`;
+  if (customReferer) {
+    try {
+      const refUrl = new URL(customReferer);
+      if (refUrl.protocol === 'https:') safeReferer = refUrl.href;
+    } catch {}
+  }
+  const headers = {
+    ...BROWSER_HEADERS,
+    Accept: host === 'pp.animex.one' || host === 'reanime.to'
+      ? 'application/json,text/plain,*/*'
+      : 'text/html,application/xhtml+xml,application/json,application/vnd.apple.mpegurl,*/*',
+    Referer: safeReferer,
+  };
+  if (host.endsWith('.flixcloud.cc')) headers.Origin = 'https://flixcloud.cc';
+  else if (host === 'anixo.buzz') headers.Origin = 'https://anixo.buzz';
   const resp = await fetch(target.href, {
-    headers: {
-      ...BROWSER_HEADERS,
-      Accept: target.hostname === 'pp.animex.one' ? 'application/json,text/plain,*/*' : 'text/html,application/xhtml+xml,*/*',
-      Referer: 'https://aniembed.se/',
-    },
-    signal: AbortSignal.timeout(6000),
+    headers,
+    signal: AbortSignal.timeout(6500),
     redirect: 'follow',
   });
   const body = await resp.text();
@@ -1391,7 +1419,7 @@ export default {
 
     if (path === '/api/anidap/fetch') {
       try {
-        return await handleAniDapFetch(params.url);
+        return await handleAniDapFetch(params.url, params.referer || '');
       } catch (err) {
         return jsonResponse({ error: err.message }, 502);
       }

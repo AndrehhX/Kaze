@@ -70,7 +70,7 @@ html, body, button, a, input, select, textarea, [role="button"], [role="tab"] {
   --k-muted: #a9a6c4;
   --k-line: rgb(168 85 247 / 0.16);
   --k-glass: rgb(18 18 31 / 0.66);
-  --k-nav-bg: rgb(10 10 18 / 0.92);
+  --k-nav-bg: rgb(10 10 18 / 0.98);
   --k-scrim: 8 8 16;
 
   --k-btn-bg: linear-gradient(135deg, #9333ea 0%, #6d5ef8 100%);
@@ -118,7 +118,7 @@ html, body, button, a, input, select, textarea, [role="button"], [role="tab"] {
   --k-muted: #7a6880;
   --k-line: rgb(232 106 154 / 0.18);
   --k-glass: rgb(255 255 255 / 0.74);
-  --k-nav-bg: rgb(255 249 251 / 0.94);
+  --k-nav-bg: rgb(255 249 251 / 0.98);
   --k-scrim: 255 249 251;
   --k-danger: #c8334a;
   --k-success: #17845a;
@@ -168,7 +168,7 @@ html, body, button, a, input, select, textarea, [role="button"], [role="tab"] {
   --k-muted: #8fb3c4;
   --k-line: rgb(0 217 255 / 0.2);
   --k-glass: rgb(5 13 22 / 0.78);
-  --k-nav-bg: rgb(5 13 22 / 0.94);
+  --k-nav-bg: rgb(5 13 22 / 0.98);
   --k-scrim: 5 13 22;
 
   --k-btn-bg: linear-gradient(90deg, #00d9ff 0%, #4fe6ff 100%);
@@ -216,7 +216,7 @@ html, body, button, a, input, select, textarea, [role="button"], [role="tab"] {
   --k-muted: #6b655c;
   --k-line: rgb(29 29 29 / 0.14);
   --k-glass: rgb(245 242 234 / 0.9);
-  --k-nav-bg: rgb(245 242 234 / 0.97);
+  --k-nav-bg: rgb(245 242 234 / 0.99);
   --k-scrim: 245 242 234;
   --k-danger: #b3261e;
   --k-success: #2e6b3a;

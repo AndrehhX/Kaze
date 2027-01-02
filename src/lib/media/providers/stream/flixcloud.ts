@@ -1,4 +1,4 @@
-import { USER_AGENT } from './http';
+import { USER_AGENT, fetchWithWorkerFallback } from './http';
 
 const FLIXCLOUD_DEFAULT_ORIGIN = 'https://flixcloud.cc';
 const encoder = new TextEncoder();
@@ -349,13 +349,14 @@ export async function extractFlixcloud(
 ): Promise<FlixcloudResult | null> {
   if (!canExtractFlixcloud(embedUrl)) return null;
   const origin = new URL(embedUrl).origin || FLIXCLOUD_DEFAULT_ORIGIN;
-  const htmlRes = await fetch(embedUrl, {
+  const htmlRes = await fetchWithWorkerFallback(embedUrl, {
     headers: {
       'User-Agent': USER_AGENT,
       Referer: referer,
       Accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
     },
-    signal: AbortSignal.timeout(timeoutMs),
+    timeoutMs,
+    referer,
   });
   if (!htmlRes.ok) throw new Error(`FlixCloud HTTP ${htmlRes.status}`);
   const html = await htmlRes.text();
@@ -390,13 +391,14 @@ export async function extractFlixcloud(
     throw new Error('FlixCloud crypto fields incomplete');
   }
 
-  const tokenRes = await fetch(`${origin}/api/m3u8/${encodeURIComponent(token)}`, {
+  const tokenRes = await fetchWithWorkerFallback(`${origin}/api/m3u8/${encodeURIComponent(token)}`, {
     headers: {
       'User-Agent': USER_AGENT,
       Referer: embedUrl,
       Origin: origin,
     },
-    signal: AbortSignal.timeout(timeoutMs),
+    timeoutMs,
+    referer: embedUrl,
   });
   if (!tokenRes.ok) throw new Error(`FlixCloud token HTTP ${tokenRes.status}`);
   const tokenData = (await tokenRes.json()) as Record<string, string>;

@@ -1,7 +1,7 @@
 import { isProviderAvailable, recordProviderOutcome } from '../../../circuit-breaker';
 import { canExtractFlixcloud, decryptFlixPlaylist, extractFlixcloud, type FlixcloudResult } from '../flixcloud';
 import { inspectHlsMaster, normalizeSoftsubTracks } from '../hls';
-import { USER_AGENT, toClientProxyUrl } from '../http';
+import { USER_AGENT, fetchWithWorkerFallback, toClientProxyUrl } from '../http';
 import type { ResolvedStream } from '../types';
 
 /**
@@ -90,13 +90,14 @@ export async function resolveFromReanime(
 
   let servers: ReanimeServer[] = [];
   try {
-    const res = await fetch(`${REANIME_ORIGIN}/api/flix/${anilistId}/${episode}`, {
+    const res = await fetchWithWorkerFallback(`${REANIME_ORIGIN}/api/flix/${anilistId}/${episode}`, {
       headers: {
         'User-Agent': USER_AGENT,
         Accept: 'application/json',
         Referer: `${REANIME_ORIGIN}/`,
       },
-      signal: AbortSignal.timeout(Math.min(4500, deadline - Date.now())),
+      timeoutMs: Math.min(4500, deadline - Date.now()),
+      referer: `${REANIME_ORIGIN}/`,
     });
     if (!res.ok) {
       recordProviderOutcome('reanime', res.status === 404 ? 'empty' : 'failed');

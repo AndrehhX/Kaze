@@ -10,6 +10,7 @@ export type AniZipEpisodeMeta = {
 
 export type AniZipEnrichment = {
   clearlogo: string | null;
+  fanart: string | null;
   episodes: Record<number, AniZipEpisodeMeta>;
 };
 
@@ -77,6 +78,11 @@ export async function getAniZipEnrichment(anilistId: number): Promise<AniZipEnri
     );
     const clearlogo = logoEntry?.url ?? null;
 
+    const fanartEntry = (data.images ?? []).find(
+      (img) => img.coverType?.toLowerCase() === "fanart" && isSafeHttpsUrl(img.url),
+    );
+    const fanart = fanartEntry?.url ?? null;
+
     const episodes: Record<number, AniZipEpisodeMeta> = {};
     for (const [key, ep] of Object.entries(data.episodes ?? {})) {
       if (!/^\d+$/.test(key)) continue;
@@ -94,32 +100,45 @@ export async function getAniZipEnrichment(anilistId: number): Promise<AniZipEnri
       episodes[num] = { number: num, title, image, overview, length };
     }
 
-    if (!clearlogo && !Object.keys(episodes).length) return null;
-    return { clearlogo, episodes };
+    if (!clearlogo && !fanart && !Object.keys(episodes).length) return null;
+    return { clearlogo, fanart, episodes };
   } catch {
     return null;
   }
 }
 
-/** Obtiene logos transparentes (Clearlogo) para un pequeño lote de títulos del Hero. */
-export async function getAniZipLogos(anilistIds: number[]): Promise<Record<number, string>> {
+export type AniZipHeroMedia = {
+  logos: Record<number, string>;
+  fanarts: Record<number, string>;
+};
+
+/** Obtiene logos transparentes (Clearlogo) y fanarts 1080p para el carrusel Hero. */
+export async function getAniZipHeroMedia(anilistIds: number[]): Promise<AniZipHeroMedia> {
   "use cache";
   cacheLife("days");
-  cacheTag("anizip:hero-logos");
+  cacheTag("anizip:hero-media");
 
   const unique = [...new Set(anilistIds.filter((id) => Number.isInteger(id) && id > 0))].slice(0, 8);
   const results = await Promise.allSettled(
     unique.map(async (id) => {
       const enriched = await getAniZipEnrichment(id);
-      return enriched?.clearlogo ? ([id, enriched.clearlogo] as const) : null;
+      return enriched ? ({ id, clearlogo: enriched.clearlogo, fanart: enriched.fanart } as const) : null;
     }),
   );
 
   const logos: Record<number, string> = {};
+  const fanarts: Record<number, string> = {};
   for (const r of results) {
     if (r.status === "fulfilled" && r.value) {
-      logos[r.value[0]] = r.value[1];
+      if (r.value.clearlogo) logos[r.value.id] = r.value.clearlogo;
+      if (r.value.fanart) fanarts[r.value.id] = r.value.fanart;
     }
   }
+  return { logos, fanarts };
+}
+
+/** Obtiene logos transparentes (Clearlogo) para un pequeño lote de títulos del Hero. */
+export async function getAniZipLogos(anilistIds: number[]): Promise<Record<number, string>> {
+  const { logos } = await getAniZipHeroMedia(anilistIds);
   return logos;
 }
