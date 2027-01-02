@@ -1,8 +1,10 @@
 import type { MediaDetail } from "@/lib/anilist/types";
+import type { AniZipEpisodeMeta } from "@/lib/anizip";
 
 export type EpisodeRow = {
   number: number;
   title: string | null;
+  overview?: string | null;
   thumbnail: string | null;
   /** Official streaming page for this episode (from AniList's streamingEpisodes). */
   officialUrl: string | null;
@@ -51,7 +53,8 @@ export function buildEpisodes(
     bannerImage?: string | null;
     coverImage?: { extraLarge?: string | null; large?: string | null } | null;
   },
-  nowSec: number
+  nowSec: number,
+  anizipEpisodes?: Record<number, AniZipEpisodeMeta>,
 ): EpisodeRow[] {
   const title = m.title?.english || m.title?.romaji || "";
   const romaji = m.title?.romaji || "";
@@ -103,15 +106,17 @@ export function buildEpisodes(
   const rows: EpisodeRow[] = [];
   for (let n = 1; n <= Math.min(total, 2000); n++) {
     const s = streaming.get(n);
+    const z = anizipEpisodes?.[n];
     const at = schedule.get(n) ?? null;
     rows.push({
       number: n,
-      title: s?.title ?? null,
-      thumbnail: s?.thumbnail || fallbackThumb,
+      title: z?.title ?? s?.title ?? null,
+      overview: z?.overview ?? null,
+      thumbnail: z?.image || s?.thumbnail || fallbackThumb,
       officialUrl: s?.url?.replace(/^http:/, "https:") ?? null,
       officialSite: s?.site ?? null,
       airingAt: at,
-      durationMin: m.duration ?? null,
+      durationMin: z?.length ?? m.duration ?? null,
       aired: n <= airedCount || (at != null && at <= nowSec),
     });
   }

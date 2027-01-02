@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { ArrowUpRight, Film, Heart, PlayCircle, Sparkles, Users, X } from "lucide-react";
+import { ArrowUpRight, Film, Heart, PlayCircle, Sparkles, X } from "lucide-react";
 import { useEffect, useMemo } from "react";
 import { toast } from "sonner";
 import { useLocal } from "@/stores/local";
@@ -470,30 +470,11 @@ export function BecauseYouLoved() {
 /** 10 · Friends Are Watching — only real friend activity, gated by privacy rules (RLS). */
 export function FriendsAreWatching() {
   const status = useAuth((s) => s.status);
+  if (status !== "signed-in") return null;
   return (
     <section aria-labelledby="friends-h" className="container-k mt-20">
       <SectionHeader id="friends-h" title="Tus amigos están viendo" jp="友達" />
-      {status === "signed-in" ? (
-        <FriendsActivityRail />
-      ) : (
-        <EmptyState
-          icon={<Users className="size-6" />}
-          jp="友"
-          title={status === "unconfigured" ? "Las funciones sociales requieren una cuenta" : "El anime se disfruta mejor juntos"}
-          body={
-            status === "unconfigured"
-              ? "Este entorno no tiene Supabase configurado, así que todavía no hay cuentas ni amigos. Consulta el README para activarlos."
-              : "Inicia sesión y añade amigos para ver lo que empiezan, terminan y califican en tiempo real."
-          }
-          action={
-            status !== "unconfigured" ? (
-              <Link href="/register" className="k-btn k-btn-primary k-btn-sm">
-                Crear una cuenta
-              </Link>
-            ) : undefined
-          }
-        />
-      )}
+      <FriendsActivityRail />
     </section>
   );
 }

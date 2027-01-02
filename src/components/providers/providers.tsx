@@ -10,7 +10,7 @@ import { useProgress } from "@/stores/progress";
 import { useLocal } from "@/stores/local";
 import { useMangaLibrary } from "@/stores/manga";
 import { AuthProvider } from "./auth-provider";
-import { THEMES, THEME_STORAGE_KEY, isHolidaySeason } from "@/lib/themes";
+import { DEFAULT_THEME, THEMES, THEME_STORAGE_KEY } from "@/lib/themes";
 
 export function Providers({ children }: { children: ReactNode }) {
   const [queryClient] = useState(
@@ -43,13 +43,15 @@ export function Providers({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
-    // Diciembre: si nunca eligió tema, arranca en el navideño (sin fijarlo en localStorage,
-    // así en enero vuelve solo al tema por defecto).
-    if (!isHolidaySeason() || localStorage.getItem(THEME_STORAGE_KEY)) return;
+    // El tema navideño está retirado de producción: normaliza cualquier sesión/estado previo.
     const d = document.documentElement;
-    d.dataset.theme = "navidad";
-    d.style.colorScheme = "dark";
-    useSettings.setState({ theme: "navidad" });
+    if (d.dataset.theme !== "navidad") return;
+    d.dataset.theme = DEFAULT_THEME;
+    d.style.colorScheme = THEMES[DEFAULT_THEME].scheme;
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, DEFAULT_THEME);
+    } catch {}
+    useSettings.setState({ theme: DEFAULT_THEME });
   }, []);
 
   const motion = useSettings((s) => s.motion);

@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { cacheLife, cacheTag } from "next/cache";
 import { notFound } from "next/navigation";
 import { getMediaDetail } from "@/lib/anilist/service";
+import { getAniZipEnrichment } from "@/lib/anizip";
 import { siteUrl } from "@/lib/env";
 import { demoProvider } from "@/lib/media/demo-catalog";
 import { cleanDescription } from "@/lib/utils";
@@ -17,12 +18,12 @@ import {
   RecommendationRail,
   RelatedRail,
   ScoreDistribution,
-  SectionNav,
   StaffList,
   TagCloud,
   TrailerBlock,
   YourEntry,
 } from "@/components/anime/detail";
+import { AnimeDetailTabs } from "@/components/anime/detail-tabs";
 import { MediaReviews } from "@/components/social/reviews";
 import { DiscussionList } from "@/components/social/discussions";
 import { FriendsWithTitle } from "@/components/social/friends-with-title";
@@ -78,7 +79,10 @@ async function CachedAnimeArticle({ id }: { id: number }) {
   cacheLife("days");
   cacheTag(`page:anime:${id}`);
 
-  const media = await getMediaDetail(id);
+  const [media, anizip] = await Promise.all([
+    getMediaDetail(id),
+    getAniZipEnrichment(id).catch(() => null),
+  ]);
   if (!media || media.isAdult) return null;
 
   const demo = demoProvider.findByAniListId ? await demoProvider.findByAniListId(media.id) : null;
@@ -115,57 +119,73 @@ async function CachedAnimeArticle({ id }: { id: number }) {
   return (
     <article>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
-      <DetailHero media={media} />
-      <SectionNav />
+      <DetailHero media={media} clearlogo={anizip?.clearlogo} />
 
-      <section id="overview" aria-labelledby="overview-h" className="container-k mt-10 grid scroll-mt-32 gap-6 lg:grid-cols-[1fr_340px]">
-        <h2 id="overview-h" className="sr-only">
-          Resumen
-        </h2>
-        <div className="space-y-6">
-          <TagCloud media={media} />
-          <ScoreDistribution media={media} />
-        </div>
-        <aside className="space-y-4">
-          <YourEntry media={media} />
-          <InfoList media={media} />
-        </aside>
-      </section>
-
-      <DetailSection id="episodes" title="Episodios" jp="エピソード">
-        <EpisodesPreview media={media} />
-      </DetailSection>
-      <DetailSection id="characters" title="Personajes y seiyuus" jp="キャラクター">
-        <CharacterGrid characters={media.characters.edges} />
-      </DetailSection>
-      <DetailSection id="staff" title="Equipo" jp="スタッフ">
-        <StaffList media={media} />
-      </DetailSection>
-      <DetailSection id="related" title="Anime relacionado" jp="関連">
-        <RelatedRail media={media} />
-      </DetailSection>
-      <DetailSection id="manga" title="Del anime al manga" jp="原作">
-        <AnimeMangaBridge media={media} />
-      </DetailSection>
-      <DetailSection id="recommendations" title="Los fans también recomiendan" jp="おすすめ">
-        <RecommendationRail media={media} />
-      </DetailSection>
-      <DetailSection id="trailer" title="Tráiler" jp="予告編">
-        <TrailerBlock media={media} />
-      </DetailSection>
-      <DetailSection id="reviews" title="Reseñas" jp="レビュー">
-        <MediaReviews mediaId={media.id} snapshot={snapshot} />
-        <AniListReviews media={media} />
-      </DetailSection>
-      <DetailSection id="discussions" title="Debates" jp="掲示板">
-        <DiscussionList mediaId={media.id} snapshot={snapshot} limit={8} />
-      </DetailSection>
-      <DetailSection id="friends" title="Actividad de amigos" jp="友達">
-        <FriendsWithTitle mediaId={media.id} />
-      </DetailSection>
-      <DetailSection id="availability" title="Dónde verlo" jp="配信">
-        <Availability media={media} playable={playable} />
-      </DetailSection>
+      <AnimeDetailTabs
+        overview={
+          <section id="overview" aria-labelledby="overview-h" className="container-k mt-8 grid scroll-mt-32 gap-8 lg:grid-cols-[1fr_320px]">
+            <h2 id="overview-h" className="sr-only">
+              Episodios y resumen
+            </h2>
+            <div className="min-w-0 space-y-10">
+              <div id="episodes" className="scroll-mt-32">
+                <h3 className="font-display mb-4 text-xl">Episodios</h3>
+                <EpisodesPreview media={media} anizipEpisodes={anizip?.episodes} />
+              </div>
+              <TagCloud media={media} />
+              <ScoreDistribution media={media} />
+              <div id="availability" className="scroll-mt-32">
+                <h3 className="font-display mb-4 text-xl">Dónde verlo</h3>
+                <Availability media={media} playable={playable} />
+              </div>
+            </div>
+            <aside className="space-y-4">
+              <YourEntry media={media} />
+              <InfoList media={media} />
+            </aside>
+          </section>
+        }
+        cast={
+          <>
+            <DetailSection id="characters" title="Personajes y seiyuus" jp="キャラクター">
+              <CharacterGrid characters={media.characters.edges} />
+            </DetailSection>
+            <DetailSection id="staff" title="Equipo" jp="スタッフ">
+              <StaffList media={media} />
+            </DetailSection>
+          </>
+        }
+        related={
+          <>
+            <DetailSection id="related" title="Anime relacionado" jp="関連">
+              <RelatedRail media={media} />
+            </DetailSection>
+            <DetailSection id="manga" title="Del anime al manga" jp="原作">
+              <AnimeMangaBridge media={media} />
+            </DetailSection>
+            <DetailSection id="recommendations" title="Los fans también recomiendan" jp="おすすめ">
+              <RecommendationRail media={media} />
+            </DetailSection>
+            <DetailSection id="trailer" title="Tráiler" jp="予告編">
+              <TrailerBlock media={media} />
+            </DetailSection>
+          </>
+        }
+        community={
+          <>
+            <DetailSection id="reviews" title="Reseñas" jp="レビュー">
+              <MediaReviews mediaId={media.id} snapshot={snapshot} />
+              <AniListReviews media={media} />
+            </DetailSection>
+            <DetailSection id="discussions" title="Debates" jp="掲示板">
+              <DiscussionList mediaId={media.id} snapshot={snapshot} limit={8} />
+            </DetailSection>
+            <DetailSection id="friends" title="Actividad de amigos" jp="友達">
+              <FriendsWithTitle mediaId={media.id} />
+            </DetailSection>
+          </>
+        }
+      />
     </article>
   );
 }

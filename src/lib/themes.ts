@@ -1,20 +1,28 @@
 export const THEME_IDS = ["midnight", "sakura", "cyber", "zen", "navidad"] as const;
+export const PUBLIC_THEME_IDS = ["midnight", "sakura", "cyber", "zen"] as const;
 export type ThemeId = (typeof THEME_IDS)[number];
 
 export const DEFAULT_THEME: ThemeId = "midnight";
 export const THEME_STORAGE_KEY = "kaze:theme";
 
-/**
- * El tema navideño existe todo el año, pero solo se ofrece por defecto en diciembre.
- * En el arranque se aplica una vez por temporada a todos (clave `kaze:season`), así que
- * quien lo cambie después conserva su elección hasta el diciembre siguiente.
- */
-export function isHolidaySeason(date = new Date()): boolean {
-  return date.getMonth() === 11;
+/** Normaliza cualquier tema retirado o inválido (p. ej. "navidad") al tema público por defecto. */
+export function sanitizePublicTheme(value: unknown): ThemeId {
+  return typeof value === "string" && (PUBLIC_THEME_IDS as readonly string[]).includes(value)
+    ? (value as ThemeId)
+    : DEFAULT_THEME;
 }
 
-export function defaultThemeFor(date = new Date()): ThemeId {
-  return isHolidaySeason(date) ? "navidad" : DEFAULT_THEME;
+/**
+ * El tema navideño se conserva en el código pero está desactivado en producción.
+ */
+export function isHolidaySeason(_date = new Date()): boolean {
+  void _date;
+  return false;
+}
+
+export function defaultThemeFor(_date = new Date()): ThemeId {
+  void _date;
+  return DEFAULT_THEME;
 }
 
 export type MotionPersonality = {
@@ -140,4 +148,4 @@ export function isThemeId(value: unknown): value is ThemeId {
  * Runs before first paint (inlined in <head>) so the page never flashes the wrong theme.
  * Kept dependency-free and tiny on purpose.
  */
-export const themeBootScript = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var t=localStorage.getItem(k);var ok=${JSON.stringify(THEME_IDS)};var d0=new Date();var dec=d0.getMonth()===11;var season=d0.getFullYear()+"-12";if(dec&&localStorage.getItem("kaze:season")!==season){t="navidad";localStorage.setItem("kaze:season",season);}if(t==="navidad"&&!dec)t="midnight";if(ok.indexOf(t)<0)t=dec?"navidad":${JSON.stringify(DEFAULT_THEME)};var d=document.documentElement;d.dataset.theme=t;d.style.colorScheme=(t==="sakura"||t==="zen")?"light":"dark";var m=localStorage.getItem("kaze:motion");if(m==="reduce"||m==="full")d.dataset.motion=m;}catch(e){}})();`;
+export const themeBootScript = `(function(){try{var k=${JSON.stringify(THEME_STORAGE_KEY)};var t=localStorage.getItem(k);var ok=${JSON.stringify(PUBLIC_THEME_IDS)};if(ok.indexOf(t)<0){t=${JSON.stringify(DEFAULT_THEME)};if(localStorage.getItem(k))localStorage.setItem(k,t);}var d=document.documentElement;d.dataset.theme=t;d.style.colorScheme=(t==="sakura"||t==="zen")?"light":"dark";var m=localStorage.getItem("kaze:motion");if(m==="reduce"||m==="full")d.dataset.motion=m;}catch(e){}})();`;

@@ -10,7 +10,7 @@ import { create } from "zustand";
 import { useDeferredValue, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { api } from "@/lib/api-client";
 import { PRIMARY_NAV } from "./nav-config";
-import { THEME_IDS, THEMES } from "@/lib/themes";
+import { PUBLIC_THEME_IDS, THEMES } from "@/lib/themes";
 import { useLocal } from "@/stores/local";
 import { useKazeMotion } from "@/lib/motion";
 import { cn, formatLabel } from "@/lib/utils";
@@ -90,7 +90,7 @@ export function CommandPalette() {
       { id: "similar", group: "Descubrir", label: "Explorador de similitud", icon: <Shuffle className="size-4" />, run: () => go("/discover/similar"), keywords: "graph related grafo parecidos similares" },
       { id: "demo", group: "Descubrir", label: "Ver la demo de Open Cinema", icon: <Film className="size-4" />, run: () => go("/watch/open-cinema/1"), keywords: "player video watch reproductor ver" },
       { id: "settings", group: "Ajustes", label: "Ajustes", icon: <Settings className="size-4" />, run: () => go("/settings") },
-      ...THEME_IDS.map((id) => ({
+      ...PUBLIC_THEME_IDS.map((id) => ({
         id: `theme-${id}`,
         group: "Tema",
         label: `Tema: ${THEMES[id].name}`,

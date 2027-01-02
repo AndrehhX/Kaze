@@ -3,19 +3,30 @@
 import Link from "next/link";
 import Image from "next/image";
 import { AnimatePresence, motion } from "motion/react";
-import { ChevronLeft, ChevronRight, Clapperboard, Pause, Play } from "lucide-react";
+import { ChevronLeft, ChevronRight, Clapperboard, EyeOff, Film, Info, Pause, Play, Volume2, VolumeX } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { MediaHero } from "@/lib/anilist/types";
 import { cleanDescription, cn, formatLabel, statusLabel, genreLabel } from "@/lib/utils";
 import { useKazeMotion } from "@/lib/motion";
+import { useLibrary } from "@/stores/library";
 import { ListMenu } from "@/components/anime/list-actions";
 import { displayTitle, ScorePill } from "@/components/anime/anime-card";
 import { TrailerDialog } from "@/components/anime/trailer-dialog";
-import { Gifts, Holly, PineCorner, SnowGlyph } from "@/components/shell/xmas-decor";
 
 const SLIDE_MS = 8000;
+const PREVIEW_DELAY_MS = 1800;
 
-export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: MediaHero[]; kickerPrefix: string; trendingIds: number[] }) {
+export function HeroCarousel({
+  items,
+  kickerPrefix,
+  trendingIds,
+  logos = {},
+}: {
+  items: MediaHero[];
+  kickerPrefix: string;
+  trendingIds: number[];
+  logos?: Record<number, string>;
+}) {
   const kicker = (i: number) => {
     const cur = items[i];
     const rank = trendingIds.indexOf(cur?.id);
@@ -28,20 +39,46 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
   const [userPaused, setUserPaused] = useState(false);
   const [trailer, setTrailer] = useState<MediaHero | null>(null);
   const [progressKey, setProgressKey] = useState(0);
-  const { reduced, theme, m } = useKazeMotion();
+  const [canAutoPreview, setCanAutoPreview] = useState(false);
+  const [previewEnabled, setPreviewEnabled] = useState(true);
+  const [readyForId, setReadyForId] = useState<number | null>(null);
+  const [loadedForId, setLoadedForId] = useState<number | null>(null);
+  const [failedLogos, setFailedLogos] = useState<Record<number, boolean>>({});
+  const [previewMuted, setPreviewMuted] = useState(true);
+  const { reduced, theme } = useKazeMotion();
   const regionRef = useRef<HTMLElement>(null);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
   const count = items.length;
   const item = items[index];
-  const stopped = paused || userPaused || Boolean(trailer) || reduced;
-  const isXmas = theme === "navidad";
+  const entry = useLibrary((s) => (item ? s.entries[item.id] : undefined));
+  const stopped = paused || userPaused || Boolean(trailer) || reduced || !previewMuted;
+
+  const safeTrailerId =
+    item?.trailer?.site === "youtube" && /^[\w-]{6,20}$/.test(item.trailer.id)
+      ? item.trailer.id
+      : null;
 
   const go = useCallback(
     (i: number) => {
       setIndex(((i % count) + count) % count);
       setProgressKey((k) => k + 1);
+      setReadyForId(null);
+      setLoadedForId(null);
+      setPreviewMuted(true);
     },
     [count],
   );
+
+  // Solo permite vista previa de video en escritorio y sin ahorro de datos (nunca en móvil).
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 1024px)");
+    const readSaveData = () =>
+      Boolean((navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData);
+    const update = () => setCanAutoPreview(mq.matches && !readSaveData());
+    update();
+    mq.addEventListener?.("change", update);
+    return () => mq.removeEventListener?.("change", update);
+  }, []);
 
   useEffect(() => {
     if (stopped || count < 2) return;
@@ -55,6 +92,24 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
     return () => document.removeEventListener("visibilitychange", onVis);
   }, []);
 
+  useEffect(() => {
+    if (!item || !canAutoPreview || !previewEnabled || !safeTrailerId || trailer || paused || reduced) {
+      return;
+    }
+    const id = item.id;
+    const timer = setTimeout(() => setReadyForId(id), PREVIEW_DELAY_MS);
+    return () => clearTimeout(timer);
+  }, [item, canAutoPreview, previewEnabled, safeTrailerId, trailer, paused, reduced]);
+
+  const togglePreviewMute = () => {
+    const nextMuted = !previewMuted;
+    setPreviewMuted(nextMuted);
+    iframeRef.current?.contentWindow?.postMessage(
+      JSON.stringify({ event: "command", func: nextMuted ? "mute" : "unMute", args: [] }),
+      "https://www.youtube-nocookie.com",
+    );
+  };
+
   if (!item) return null;
   const title = displayTitle(item);
   const desc = cleanDescription(item.description);
@@ -65,13 +120,20 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
       ? item.title.native
       : null;
 
+  const targetEp = entry?.progress ? Math.min(entry.progress + 1, item.episodes ?? entry.progress + 1) : 1;
+  const playLabel = entry?.progress ? `Continuar Ep. ${targetEp}` : "Ver ahora";
+
+  const previewReady = readyForId === item.id;
+  const iframeLoaded = loadedForId === item.id;
+  const showPreview = Boolean(canAutoPreview && previewEnabled && previewReady && safeTrailerId && !trailer && !paused && !reduced);
+
   const titleLen = title.length;
   const titleSizeClass =
     titleLen > 40
       ? "text-2xl sm:text-3xl md:text-4xl xl:text-[2.75rem] leading-[1.08]"
       : titleLen > 24
-        ? "text-3xl sm:text-4xl md:text-5xl xl:text-6xl leading-[1.02]"
-        : "text-4xl sm:text-5xl md:text-6xl xl:text-hero leading-[0.95]";
+        ? "text-3xl sm:text-4xl md:text-5xl xl:text-[3.5rem] leading-[1.02]"
+        : "text-4xl sm:text-5xl md:text-6xl xl:text-[4.25rem] leading-[0.96]";
 
   return (
     <section
@@ -80,7 +142,7 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
       aria-label="Anime destacado"
       translate="no"
       suppressHydrationWarning
-      className="relative -mt-[var(--k-nav-h)] h-[min(78svh,800px)] min-h-[540px] max-h-[820px] md:h-[min(90svh,800px)] md:min-h-[640px] overflow-hidden notranslate flex flex-col justify-between"
+      className="relative -mt-[var(--k-nav-h)] h-[min(76svh,640px)] min-h-[500px] max-h-[680px] md:h-[min(82svh,640px)] md:min-h-[560px] overflow-hidden notranslate flex flex-col justify-between"
       onMouseEnter={() => setPaused(true)}
       onMouseLeave={() => setPaused(false)}
       onFocus={() => setPaused(true)}
@@ -91,33 +153,75 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
       }}
     >
       {/* Background layers */}
-      <div className="absolute inset-0" aria-hidden>
+      <div className="absolute inset-0 overflow-hidden bg-bg" aria-hidden>
         <AnimatePresence initial={false}>
           <motion.div
             key={item.id}
             className="absolute inset-0"
-            initial={{ opacity: 0, scale: reduced ? 1 : 1.08 }}
+            initial={{ opacity: 0, scale: reduced ? 1 : 1.06 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
-            transition={{ duration: reduced ? 0.2 : 1.2, ease: [0.22, 1, 0.36, 1] }}
+            transition={{ duration: reduced ? 0.2 : 1, ease: [0.22, 1, 0.36, 1] }}
           >
             {item.bannerImage ? (
-              <Image src={item.bannerImage} alt="" fill priority={index === 0} loading={index === 0 ? "eager" : "lazy"} fetchPriority={index === 0 ? "high" : "auto"} sizes="100vw" className={cn("object-cover object-[50%_30%]", theme === "zen" && "saturate-[0.85]")} unoptimized />
+              <Image
+                src={item.bannerImage}
+                alt=""
+                fill
+                priority={index === 0}
+                loading={index === 0 ? "eager" : "lazy"}
+                fetchPriority={index === 0 ? "high" : "auto"}
+                sizes="100vw"
+                className={cn("object-cover object-[50%_28%]", theme === "zen" && "saturate-[0.85]")}
+                unoptimized
+              />
             ) : (
-              <Image src={item.coverImage.extraLarge ?? ""} alt="" fill priority={index === 0} loading={index === 0 ? "eager" : "lazy"} fetchPriority={index === 0 ? "high" : "auto"} sizes="100vw" className="scale-125 object-cover blur-2xl" unoptimized />
+              <Image
+                src={item.coverImage.extraLarge ?? ""}
+                alt=""
+                fill
+                priority={index === 0}
+                loading={index === 0 ? "eager" : "lazy"}
+                fetchPriority={index === 0 ? "high" : "auto"}
+                sizes="100vw"
+                className="scale-125 object-cover blur-2xl"
+                unoptimized
+              />
             )}
           </motion.div>
         </AnimatePresence>
-        <div className="absolute inset-0 transition-colors duration-1000" style={{ background: `radial-gradient(ellipse at 75% 40%, ${tint}33, transparent 60%)` }} />
-        <div className="absolute inset-0" style={{ background: "var(--k-hero-overlay)" }} />
-        {/* Narrow screens stack text over the art: extend the scrim so copy stays readable. */}
-        <div className="absolute inset-x-0 bottom-0 h-[78%] bg-gradient-to-t from-bg via-bg/85 to-transparent md:hidden" />
-        {theme === "cyber" && <div className="k-scanlines opacity-70" />}
-        {theme === "zen" && <div className="absolute bottom-0 left-0 top-0 w-[46%] border-r border-[#1d1d1d]/15 max-md:hidden" />}
+
+        {/* Netflix-style silent background preview (desktop only, respects saveData & reduced motion) */}
+        {showPreview && safeTrailerId && (
+          <iframe
+            ref={iframeRef}
+            key={`preview-${item.id}-${safeTrailerId}`}
+            src={`https://www.youtube-nocookie.com/embed/${safeTrailerId}?autoplay=1&mute=1&controls=0&rel=0&modestbranding=1&playsinline=1&loop=1&playlist=${safeTrailerId}&iv_load_policy=3&disablekb=1&fs=0&enablejsapi=1`}
+            title={`Vista previa de ${title}`}
+            aria-hidden="true"
+            tabIndex={-1}
+            allow="autoplay; encrypted-media"
+            referrerPolicy="strict-origin-when-cross-origin"
+            onLoad={() => setLoadedForId(item.id)}
+            className={cn(
+              "pointer-events-none absolute inset-0 h-full w-full scale-[1.35] border-0 transition-opacity duration-700",
+              iframeLoaded ? "opacity-100" : "opacity-0",
+            )}
+          />
+        )}
+
+        <div
+          className="absolute inset-0 transition-colors duration-1000"
+          style={{ background: `radial-gradient(ellipse at 78% 35%, ${tint}2e, transparent 60%)` }}
+        />
+        <div className="absolute inset-0 bg-gradient-to-r from-bg via-bg/75 to-transparent" />
+        <div className="absolute inset-0 bg-gradient-to-t from-bg via-bg/35 to-bg/25" />
+        <div className="absolute inset-x-0 bottom-0 h-[72%] bg-gradient-to-t from-bg via-bg/85 to-transparent md:hidden" />
+        {theme === "cyber" && <div className="k-scanlines opacity-60" />}
       </div>
 
-      <div className="container-k relative grid h-full grid-cols-12 items-center gap-6 pb-28 sm:pb-32 pt-[calc(var(--k-nav-h)+1.5rem)]">
-        <div className="col-span-12 md:col-span-7 xl:col-span-7 min-h-[360px] max-h-[540px] flex flex-col justify-center" aria-live={stopped ? "polite" : "off"}>
+      <div className="container-k relative flex h-full items-end pb-20 sm:pb-24 pt-[calc(var(--k-nav-h)+1rem)] md:items-center">
+        <div className="max-w-2xl flex flex-col justify-center" aria-live={stopped ? "polite" : "off"}>
           <motion.div
             key={item.id}
             role="group"
@@ -132,28 +236,42 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
             <p className="k-label mb-2 flex items-center gap-3 text-primary-ink" suppressHydrationWarning>
               <span className="h-px w-8 bg-current" aria-hidden />
               {kicker(index)}
-              {isXmas && <SnowGlyph className="size-3.5 text-accent" />}
             </p>
-            <h1
-              className={cn(
-                "font-display text-balance-k max-w-2xl xl:max-w-3xl line-clamp-2 overflow-hidden break-words",
-                titleSizeClass,
-              )}
-              title={title}
-              suppressHydrationWarning
-            >
-              {title}
-            </h1>
+            {logos[item.id] && !failedLogos[item.id] ? (
+              <div className="mb-1">
+                <h1 className="sr-only">{title}</h1>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={logos[item.id]}
+                  alt={title}
+                  loading="eager"
+                  referrerPolicy="no-referrer"
+                  onError={() => setFailedLogos((prev) => ({ ...prev, [item.id]: true }))}
+                  className="max-h-20 sm:max-h-24 md:max-h-28 max-w-[min(85vw,420px)] w-auto object-contain object-left drop-shadow-[0_4px_24px_rgb(0_0_0/0.65)]"
+                />
+              </div>
+            ) : (
+              <h1
+                className={cn(
+                  "font-display text-balance-k max-w-2xl xl:max-w-3xl line-clamp-2 overflow-hidden break-words drop-shadow-[0_2px_16px_rgb(0_0_0/0.45)]",
+                  titleSizeClass,
+                )}
+                title={title}
+                suppressHydrationWarning
+              >
+                {title}
+              </h1>
+            )}
             {nativeTitle && (
               <p
-                className="k-jp mt-1.5 line-clamp-1 max-w-xl text-xs sm:text-sm text-fg/60"
+                className="k-jp mt-1.5 line-clamp-1 max-w-xl text-xs sm:text-sm text-fg/65"
                 lang="ja"
                 title={nativeTitle}
               >
                 {nativeTitle}
               </p>
             )}
-            <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs sm:text-sm text-fg/80">
+            <div className="mt-3 flex flex-wrap items-center gap-x-3.5 gap-y-1.5 text-xs sm:text-sm text-fg/85">
               <ScorePill score={item.averageScore} className="text-xs sm:text-sm text-fg" />
               {item.episodes && <span suppressHydrationWarning>{item.episodes} episodios</span>}
               {item.status && (
@@ -163,73 +281,47 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
                 </span>
               )}
               {item.format && <span>{formatLabel(item.format)}</span>}
-              {studio && <span className="text-fg/60">{studio}</span>}
+              {studio && <span className="text-fg/70">{studio}</span>}
             </div>
             <ul className="mt-2.5 flex flex-wrap gap-1.5" aria-label="Géneros">
               {item.genres.slice(0, 4).map((g) => (
                 <li key={g}>
-                  <Link href={`/discover?genres=${encodeURIComponent(g)}`} className="k-chip !py-0.5 !px-2.5 text-xs backdrop-blur">
+                  <Link href={`/discover?genres=${encodeURIComponent(g)}`} className="k-chip !py-1 !px-2.5 text-xs backdrop-blur">
                     {genreLabel(g)}
                   </Link>
                 </li>
               ))}
             </ul>
             {desc && (
-              <p className="line-clamp-2 mt-2.5 max-w-xl text-xs sm:text-sm leading-relaxed text-fg/75 max-sm:hidden">
+              <p className="line-clamp-3 mt-3 max-w-xl text-xs sm:text-[0.9375rem] leading-relaxed text-fg/80 max-sm:line-clamp-2">
                 {desc}
               </p>
             )}
-            <div className="mt-4 sm:mt-5 flex flex-wrap items-center gap-2.5">
-              <Link href={`/anime/${item.id}#availability`} prefetch={false} className="k-btn k-btn-primary">
-                <Play className="size-4 fill-current" aria-hidden /> Ver opciones
+            <div className="mt-5 flex flex-wrap items-center gap-2.5">
+              <Link href={`/watch/${item.id}/${targetEp}`} prefetch={false} className="k-btn k-btn-primary font-bold shadow-lg shadow-primary/25">
+                <Play className="size-4 fill-current" aria-hidden /> {playLabel}
               </Link>
-              <ListMenu media={item} className="!bg-surface/70 backdrop-blur" />
-              {item.trailer?.site === "youtube" && (
-                <button type="button" className="k-btn k-btn-ghost backdrop-blur" onClick={() => setTrailer(item)}>
+              <ListMenu media={item} className="!bg-surface/80 backdrop-blur" />
+              <Link href={`/anime/${item.id}`} prefetch={false} className="k-btn k-btn-ghost backdrop-blur">
+                <Info className="size-4" aria-hidden /> Más info
+              </Link>
+              {safeTrailerId && (
+                <button
+                  type="button"
+                  className={cn("k-btn k-btn-ghost backdrop-blur", canAutoPreview && "lg:hidden")}
+                  onClick={() => setTrailer(item)}
+                >
                   <Clapperboard className="size-4" aria-hidden /> Tráiler
                 </button>
               )}
             </div>
           </motion.div>
         </div>
-
-        {/* Layered poster composition */}
-        <div className={cn("relative col-span-5 hidden h-full items-center justify-end md:flex xl:col-span-5", isXmas && "pb-16")} aria-hidden>
-          <AnimatePresence mode="popLayout" initial={false}>
-            <motion.div
-              key={item.id}
-              className={cn("relative aspect-[2/3]", isXmas ? "w-[clamp(220px,23vw,330px)]" : "w-[clamp(200px,20vw,300px)]")}
-              initial={reduced ? { opacity: 0 } : { opacity: 0, x: 80, rotate: theme === "zen" ? 0 : 6, scale: 0.92 }}
-              animate={{ opacity: 1, x: 0, rotate: theme === "zen" || theme === "cyber" ? 0 : -3, scale: 1 }}
-              exit={reduced ? { opacity: 0 } : { opacity: 0, x: -60, rotate: -8, scale: 0.9 }}
-              transition={reduced ? { duration: 0.2 } : m.spring}
-            >
-              <div className="k-poster absolute inset-0 shadow-[var(--k-shadow-pop)]">
-                <Image src={item.coverImage.extraLarge ?? ""} alt="" fill sizes="330px" className="object-cover" unoptimized />
-              </div>
-              {isXmas && (
-                <>
-                  <Holly className="absolute -left-4 -top-4 z-[2] w-12 -rotate-12 drop-shadow-[0_3px_6px_rgb(0_0_0/0.5)]" />
-                  <Gifts className="absolute -bottom-3 -right-3 z-[2]" />
-                </>
-              )}
-            </motion.div>
-          </AnimatePresence>
-          {item.title.native && (
-            <span
-              className="vertical-jp k-jp pointer-events-none absolute -right-6 top-1/2 max-h-[55%] -translate-y-1/2 overflow-hidden text-xs tracking-[0.35em] text-fg/20 xl:-right-10 select-none hidden lg:block"
-              lang="ja"
-              aria-hidden
-            >
-              {item.title.native.slice(0, 14)}
-            </span>
-          )}
-        </div>
       </div>
 
-      {/* Slide navigation */}
-      <div className="container-k absolute inset-x-0 bottom-6 flex items-center gap-3">
-        <span className="k-outline-num text-3xl max-sm:hidden" aria-hidden>
+      {/* Slide navigation & preview controls */}
+      <div className="container-k absolute inset-x-0 bottom-4 flex items-center gap-3">
+        <span className="k-outline-num text-2xl sm:text-3xl max-sm:hidden" aria-hidden>
           {String(index + 1).padStart(2, "0")}
         </span>
         <div className="flex flex-1 gap-1.5" role="tablist" aria-label="Elegir título destacado">
@@ -240,7 +332,7 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
               aria-selected={i === index}
               aria-label={`Ver ${displayTitle(it)}`}
               onClick={() => go(i)}
-              className="group relative h-8 flex-1 max-w-24"
+              className="group relative h-10 flex-1 max-w-24"
             >
               <span className="absolute inset-x-0 top-1/2 h-[3px] -translate-y-1/2 overflow-hidden rounded-full bg-fg/20">
                 {i === index && (
@@ -255,31 +347,50 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
             </button>
           ))}
         </div>
-        <div className="flex gap-1">
-          <button className="k-btn k-btn-ghost k-btn-icon k-btn-sm backdrop-blur" onClick={() => go(index - 1)} aria-label="Título anterior">
+        <div className="flex items-center gap-1">
+          {canAutoPreview && safeTrailerId && (
+            <>
+              <button
+                type="button"
+                className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur"
+                onClick={togglePreviewMute}
+                aria-label={previewMuted ? "Activar sonido de vista previa" : "Silenciar vista previa"}
+                aria-pressed={!previewMuted}
+                title={previewMuted ? "Activar sonido" : "Silenciar"}
+              >
+                {previewMuted ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
+              </button>
+              <button
+                type="button"
+                className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur"
+                onClick={() => {
+                  const next = !previewEnabled;
+                  setPreviewEnabled(next);
+                  if (!next) {
+                    setReadyForId(null);
+                    setLoadedForId(null);
+                    setPreviewMuted(true);
+                  }
+                }}
+                aria-label={previewEnabled ? "Ocultar vista previa animada" : "Mostrar vista previa animada"}
+                aria-pressed={previewEnabled}
+                title={previewEnabled ? "Ocultar vista previa" : "Vista previa"}
+              >
+                {previewEnabled ? <Film className="size-4" /> : <EyeOff className="size-4" />}
+              </button>
+            </>
+          )}
+          <button type="button" className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur" onClick={() => go(index - 1)} aria-label="Título anterior">
             <ChevronLeft className="size-4" />
           </button>
-          <button className="k-btn k-btn-ghost k-btn-icon k-btn-sm backdrop-blur" onClick={() => setUserPaused((p) => !p)} aria-label={userPaused ? "Reanudar rotación automática" : "Pausar rotación automática"} aria-pressed={userPaused}>
+          <button type="button" className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur" onClick={() => setUserPaused((p) => !p)} aria-label={userPaused ? "Reanudar rotación automática" : "Pausar rotación automática"} aria-pressed={userPaused}>
             {userPaused ? <Play className="size-4" /> : <Pause className="size-4" />}
           </button>
-          <button className="k-btn k-btn-ghost k-btn-icon k-btn-sm backdrop-blur" onClick={() => go(index + 1)} aria-label="Siguiente título">
+          <button type="button" className="k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10 backdrop-blur" onClick={() => go(index + 1)} aria-label="Siguiente título">
             <ChevronRight className="size-4" />
           </button>
         </div>
       </div>
-      {isXmas && (
-        <div className="pointer-events-none absolute inset-0 z-[6]" aria-hidden>
-          <PineCorner className="absolute -left-5 top-16 hidden w-28 opacity-95 md:block lg:w-32" />
-          <PineCorner className="absolute -right-5 top-16 hidden w-28 -scale-x-100 opacity-95 md:block lg:w-32" />
-          <PineCorner className="absolute -bottom-7 -left-5 hidden w-28 -scale-y-100 opacity-95 lg:block lg:w-32" />
-          <PineCorner className="absolute -bottom-6 -right-5 hidden w-24 -scale-100 opacity-90 lg:block lg:w-28" />
-          <span className="absolute left-[36%] top-[16%] hidden size-28 rounded-full bg-[radial-gradient(circle,rgb(255_240_210/0.28),transparent_70%)] blur-sm lg:block" />
-          <span className="absolute left-[8%] top-[62%] hidden size-20 rounded-full bg-[radial-gradient(circle,rgb(255_240_210/0.22),transparent_70%)] blur-sm lg:block" />
-          <span className="absolute left-[58%] top-[74%] hidden size-24 rounded-full bg-[radial-gradient(circle,rgb(255_240_210/0.2),transparent_70%)] blur-sm lg:block" />
-          <SnowGlyph className="absolute left-[42%] top-[30%] hidden size-5 text-white/50 lg:block" />
-          <SnowGlyph className="absolute left-[6%] top-[82%] hidden size-4 text-white/40 lg:block" />
-        </div>
-      )}
       <style>{`@keyframes k-hero-progress{from{transform:scaleX(0)}to{transform:scaleX(1)}}`}</style>
       {trailer?.trailer && <TrailerDialog open onOpenChange={(o) => !o && setTrailer(null)} youtubeId={trailer.trailer.id} title={displayTitle(trailer)} />}
     </section>
@@ -288,9 +399,9 @@ export function HeroCarousel({ items, kickerPrefix, trendingIds }: { items: Medi
 
 export function HeroSkeleton() {
   return (
-    <div className="relative -mt-[var(--k-nav-h)] min-h-[min(92svh,860px)] overflow-hidden">
+    <div className="relative -mt-[var(--k-nav-h)] min-h-[min(82svh,640px)] overflow-hidden">
       <div className="k-skeleton absolute inset-0 !rounded-none opacity-60" />
-      <div className="container-k relative flex min-h-[min(92svh,860px)] flex-col justify-end gap-4 pb-28">
+      <div className="container-k relative flex min-h-[min(82svh,640px)] flex-col justify-end gap-4 pb-24">
         <div className="k-skeleton h-3 w-40" />
         <div className="k-skeleton h-16 w-[min(90%,560px)]" />
         <div className="k-skeleton h-4 w-72" />

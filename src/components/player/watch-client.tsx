@@ -6,7 +6,7 @@ import { useRouter } from "next/navigation";
 import { useQuery } from "@tanstack/react-query";
 import { LayoutGroup, motion } from "motion/react";
 import * as DM from "@radix-ui/react-dropdown-menu";
-import { Check, ChevronDown, Coffee, HardDrive, Info, Keyboard, MonitorPlay, Play, Popcorn, Radio, Server, Volume2 } from "lucide-react";
+import { Check, ChevronDown, Coffee, HardDrive, Info, Keyboard, MonitorPlay, Play, Popcorn, Radio, Search, Server, Volume2 } from "lucide-react";
 import { useState, useEffect, useRef, useCallback } from "react";
 import type { PlaybackGrant, ServerOption } from "@/lib/media/types";
 import { UseCustomSubtitleUploader } from "@/components/anime/request-anime";
@@ -122,6 +122,7 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
   const [startedEpisode, setStartedEpisode] = useState<string | null>(null);
   const started = startedEpisode === episodeKey;
   const [preferredAudio, setPreferredAudio] = useState<"latino" | "ingles" | "sub">("latino");
+  const [epQuery, setEpQuery] = useState("");
   // null = sin elección explícita: se reproduce el servidor de más calidad y los
   // botones se marcan según lo que de verdad se esté reproduciendo.
   const [preferredServer, setPreferredServer] = useState<"fast" | "clean" | null>(null);
@@ -345,10 +346,10 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
               />
             )}
             {grant && (
-              <div className={cn("mt-5", theater && "container-k")}>
-                {/* Selector de Audio, Subtítulos y Servidores debajo del reproductor */}
-                <div className="relative mb-5 rounded-2xl border border-line bg-surface/85 p-3.5 sm:p-4 backdrop-blur shadow-sm space-y-3.5">
-                  <span className="absolute right-3 top-3 z-10">
+              <div className={cn("mt-3", theater && "container-k")}>
+                {/* Selector compacto de Audio, Códec y Servidores debajo del reproductor */}
+                <div className="relative mb-4 rounded-2xl border border-line bg-surface/85 p-3 backdrop-blur shadow-sm space-y-2.5">
+                  <span className="absolute right-2.5 top-2.5 z-10">
                     <ReportButton
                       floating
                       targetType="playback"
@@ -370,8 +371,8 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                       }}
                     />
                   </span>
-                  {/* Fila 1: Idioma de Audio y Subtítulos */}
-                  <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  {/* Fila 1: Idioma de Audio y Códec en una sola fila en escritorio */}
+                  <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-2.5 pr-9">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted">
                         <Volume2 className="size-3.5 text-primary" /> Audio:
@@ -470,10 +471,28 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         </button>
                       </div>
                     </div>
+
+                    <div
+                      className="flex flex-wrap items-center gap-2 text-xs"
+                      title="Si ves la imagen en verde o en negro con sonido, cambia a H.264."
+                    >
+                      <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-muted">
+                        <MonitorPlay className="size-3.5 text-primary" /> Códec:
+                      </span>
+                      <MenuSelect
+                        ariaLabel="Códec de video"
+                        value={codecPreference}
+                        onChange={(value) => chooseCodec(value as CodecPreference)}
+                        options={[
+                          { value: "av1", label: "Automático" },
+                          { value: "h264", label: "H.264 (compatible)" },
+                        ]}
+                      />
+                    </div>
                   </div>
 
                   {/* Fila 2: Selector de Servidor (solo opciones reales de este episodio) */}
-                  <div className="pt-3 border-t border-line/60 flex flex-col md:flex-row md:items-center justify-between gap-3">
+                  <div className="pt-2.5 border-t border-line/60 flex flex-col md:flex-row md:items-center justify-between gap-2.5">
                     <div className="flex flex-wrap items-center gap-2">
                       <span className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-muted">
                         <Server className="size-3.5 text-primary" /> Servidor:
@@ -536,23 +555,6 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                         </span>
                       )}
                     </div>
-                  </div>
-
-                  {/* Fila 3: Compatibilidad del códec (imagen verde o negra con AV1) */}
-                  <div className="pt-3 border-t border-line/60 flex flex-wrap items-center gap-2 text-xs">
-                    <span className="flex items-center gap-1.5 font-bold uppercase tracking-wider text-muted">
-                      <MonitorPlay className="size-3.5 text-primary" /> Códec:
-                    </span>
-                    <MenuSelect
-                      ariaLabel="Códec de video"
-                      value={codecPreference}
-                      onChange={(value) => chooseCodec(value as CodecPreference)}
-                      options={[
-                        { value: "av1", label: "Automático (mejor calidad)" },
-                        { value: "h264", label: "H.264 (compatible)" },
-                      ]}
-                    />
-                    <span className="text-muted">Si ves la imagen en verde o en negro con sonido, cambia a H.264.</span>
                   </div>
 
                   {(preferredAudio === "latino" || preferredAudio === "ingles") && grant.audioLanguage === "ja" && (
@@ -633,9 +635,28 @@ export function WatchClient({ seriesId, episodeId }: { seriesId: string; episode
                       {grant.series.titleJp}
                     </p>
                   )}
+                  {(grant?.episodes ?? []).length > 6 && (
+                    <div className="relative mt-2.5">
+                      <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted" aria-hidden />
+                      <input
+                        type="search"
+                        value={epQuery}
+                        onChange={(e) => setEpQuery(e.target.value)}
+                        placeholder="Buscar ep. o título…"
+                        aria-label="Buscar episodio en la lista"
+                        className="k-input w-full !pl-8 !py-1.5 text-xs"
+                      />
+                    </div>
+                  )}
                 </div>
                 <ol className="mt-3 space-y-1.5 overflow-y-auto pr-1 flex-1 max-h-[580px] scrollbar-thin">
-                  {(grant?.episodes ?? []).map((ep) => {
+                  {(grant?.episodes ?? [])
+                    .filter((ep) => {
+                      const q = epQuery.trim().toLowerCase();
+                      if (!q) return true;
+                      return String(ep.number).includes(q) || (ep.title ?? "").toLowerCase().includes(q);
+                    })
+                    .map((ep) => {
                     const p = items[`${seriesId}::${ep.id}`];
                     const active = ep.id === episodeId;
                     return (

@@ -11,7 +11,7 @@ import { useLibrary } from "@/stores/library";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { refreshProfile } from "@/components/providers/auth-provider";
 import { friendlyDbError } from "@/lib/social";
-import { THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
+import { PUBLIC_THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
 import { FALLBACK_GENRES, genreLabel } from "@/lib/anilist/browse-params";
 import { Avatar } from "@/components/shell/user-menu";
 import { Panel } from "./panels";
@@ -431,7 +431,7 @@ export function ProfileSettingsPanel() {
         description="Define la paleta de colores y atmósfera visual que los demás verán al visitar tu perfil."
       >
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {THEME_IDS.map((id) => {
+          {PUBLIC_THEME_IDS.map((id) => {
             const active = form.profile_theme === id;
             return (
               <button

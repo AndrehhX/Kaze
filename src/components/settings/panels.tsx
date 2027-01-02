@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowUpRight, Check, CloudDownload, CloudUpload, ExternalLink, Loader2, LogOut, RefreshCw, Trash2, Unlink } from "lucide-react";
 import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { THEME_IDS, THEMES } from "@/lib/themes";
+import { PUBLIC_THEME_IDS, THEMES } from "@/lib/themes";
 import { useSettings, type MotionPref } from "@/stores/settings";
 import { useAuth } from "@/stores/auth";
 import { useLibrary } from "@/stores/library";
@@ -99,7 +99,7 @@ export function AppearanceSettings() {
     <>
       <Panel title="Tema visual" description={signedIn ? "Tu tema acompaña a tu cuenta en todos tus dispositivos." : "Guardado en este dispositivo. Inicia sesión para sincronizarlo."}>
         <div className="grid gap-3 sm:grid-cols-2">
-          {THEME_IDS.map((id) => (
+          {PUBLIC_THEME_IDS.map((id) => (
             <button
               key={id}
               className="group rounded-[var(--k-radius-card)] text-left"

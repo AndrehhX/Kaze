@@ -4,7 +4,7 @@ import * as DM from "@radix-ui/react-dropdown-menu";
 import { AnimatePresence, motion } from "motion/react";
 import { Check, Palette } from "lucide-react";
 import { useRef, useState } from "react";
-import { THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
+import { PUBLIC_THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
 import { useSettings } from "@/stores/settings";
 import { useKazeMotion } from "@/lib/motion";
 import { cn } from "@/lib/utils";
@@ -141,7 +141,7 @@ export function ThemeSwitcher({ className }: { className?: string }) {
     <>
       <DM.Root onOpenChange={(o) => !o && preview(null)}>
         <DM.Trigger asChild>
-          <button type="button" className={cn("k-btn k-btn-ghost k-btn-icon k-btn-sm", className)} aria-label={`Tema: ${THEMES[theme].name}. Cambiar tema`}>
+          <button type="button" className={cn("k-btn k-btn-ghost k-btn-icon k-btn-sm min-h-10 min-w-10", className)} aria-label={`Tema: ${THEMES[theme].name}. Cambiar tema`}>
             <Palette className="size-[18px]" aria-hidden />
           </button>
         </DM.Trigger>
@@ -149,7 +149,7 @@ export function ThemeSwitcher({ className }: { className?: string }) {
           <DM.Content align="end" sideOffset={10} className="k-panel z-[90] w-[300px] !bg-surface p-3" onPointerLeave={() => preview(null)}>
             <DM.Label className="k-label px-1 pb-2 text-muted">Atmósfera · elige tu tema</DM.Label>
             <div className="grid gap-2">
-              {THEME_IDS.map((id) => (
+              {PUBLIC_THEME_IDS.map((id) => (
                 <DM.Item
                   key={id}
                   className="rounded-[var(--k-radius-card)] outline-none data-[highlighted]:ring-2 data-[highlighted]:ring-primary"

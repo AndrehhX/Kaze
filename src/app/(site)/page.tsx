@@ -1,8 +1,8 @@
 import { Suspense } from "react";
 import type { Metadata } from "next";
 import { WrappedHint } from "@/components/wrapped/wrapped-hint";
-import { WinterCalendar } from "@/components/home/winter-calendar";
 import { getClassics, getHomeData } from "@/lib/anilist/service";
+import { getAniZipLogos } from "@/lib/anizip";
 import { HeroCarousel, HeroSkeleton } from "@/components/home/hero-carousel";
 import {
   CalendarHint,
@@ -46,13 +46,13 @@ async function HomeContent() {
         <HeroSkeleton />
         <ContinueWatching />
         <LibraryNudge />
-        <WinterCalendar />
         <CalendarHint />
       </>
     );
   }
   const seen = new Set<number>();
   const hero = [...d.trending, ...d.season].filter((m) => m.bannerImage && !seen.has(m.id) && seen.add(m.id)).slice(0, 6);
+  const heroLogos = await getAniZipLogos(hero.map((m) => m.id)).catch(() => ({}));
   const seasonLabel = `${SEASONS.find((s) => s.value === d.seasonInfo.season)?.label} ${d.seasonInfo.year}`;
   const pool = [...d.trending, ...d.season, ...d.top, ...d.gems, ...d.favourites];
   const firstBanner = hero[0]?.bannerImage;
@@ -67,9 +67,8 @@ async function HomeContent() {
           fetchPriority="high"
         />
       )}
-      <HeroCarousel items={hero} kickerPrefix={seasonLabel} trendingIds={d.trending.map((t) => t.id)} />
+      <HeroCarousel items={hero} kickerPrefix={seasonLabel} trendingIds={d.trending.map((t) => t.id)} logos={heroLogos} />
       <WrappedHint />
-      <WinterCalendar />
       <ContinueWatching />
       <LibraryNudge />
       <RailSection id="trending-h" title="Tendencias del momento" jp="急上昇" kicker="Ahora mismo en AniList" media={d.trending} ranked href="/discover?sort=TRENDING_DESC" />

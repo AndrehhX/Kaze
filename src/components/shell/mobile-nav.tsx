@@ -8,7 +8,7 @@ import { Dialog } from "@/components/ui/dialog";
 import { APK_DOWNLOAD_URL, DISCORD_INVITE_URL, PRIMARY_NAV, isActive } from "./nav-config";
 import { usePalette } from "./command-palette";
 import { ThemePreviewCard, useThemeSwitch } from "./theme-switcher";
-import { THEME_IDS } from "@/lib/themes";
+import { PUBLIC_THEME_IDS } from "@/lib/themes";
 import { useSettings } from "@/stores/settings";
 import { useAuth } from "@/stores/auth";
 import { useGuestProfile } from "@/lib/profile/guest";
@@ -198,7 +198,7 @@ export function MobileNav() {
 
           <p className="k-label mb-2 mt-6 text-muted">Atmósfera visual</p>
           <div className="grid grid-cols-2 gap-2">
-            {THEME_IDS.map((id) => (
+            {PUBLIC_THEME_IDS.map((id) => (
               <button
                 key={id}
                 type="button"

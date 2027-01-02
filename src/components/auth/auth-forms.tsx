@@ -9,7 +9,7 @@ import { toast } from "sonner";
 import { z } from "zod";
 import { getSupabaseBrowser } from "@/lib/supabase/client";
 import { safeRedirectPath, cn } from "@/lib/utils";
-import { THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
+import { PUBLIC_THEME_IDS, THEMES, type ThemeId } from "@/lib/themes";
 import { useSettings } from "@/stores/settings";
 import { BackendMissing } from "@/components/social/gate";
 import { isSupabaseConfigured } from "@/lib/env";
@@ -479,7 +479,7 @@ export function RegisterForm() {
       <fieldset>
         <legend className="mb-2 text-sm font-semibold">Elige tu tema inicial</legend>
         <div className="grid grid-cols-2 gap-2">
-          {THEME_IDS.map((id: ThemeId) => (
+          {PUBLIC_THEME_IDS.map((id: ThemeId) => (
             <button key={id} type="button" onClick={() => setTheme(id)} aria-pressed={theme === id} className={cn("k-card flex items-center gap-2 p-2.5 text-left text-xs font-semibold", theme === id && "ring-2 ring-primary")}>
               <span className="flex -space-x-1">
                 {THEMES[id].swatches.slice(0, 3).map((c) => (

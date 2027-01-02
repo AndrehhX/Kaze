@@ -2,7 +2,7 @@
 
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { DEFAULT_THEME, THEME_STORAGE_KEY, THEMES, type ThemeId } from "@/lib/themes";
+import { DEFAULT_THEME, THEME_STORAGE_KEY, THEMES, sanitizePublicTheme, type ThemeId } from "@/lib/themes";
 import { DEFAULT_PICTURE, type EnhanceMode, type PicturePrefs } from "@/lib/player/picture";
 import { DEFAULT_READER_PREFS, sanitizeReaderPrefs, type ReaderPrefs } from "@/lib/manga/reader/engine";
 
@@ -101,8 +101,9 @@ export const useSettings = create<SettingsState>()(
       updatedAt: 0,
       hydrated: false,
       setTheme: (theme) => {
-        applyThemeToDocument(theme);
-        set({ theme, updatedAt: Date.now() });
+        const next = sanitizePublicTheme(theme);
+        applyThemeToDocument(next);
+        set({ theme: next, updatedAt: Date.now() });
       },
       setMotion: (motion) => {
         applyMotionToDocument(motion);
@@ -116,10 +117,11 @@ export const useSettings = create<SettingsState>()(
       applyRemote: (r) =>
         set((s) => {
           if (r.updatedAt <= s.updatedAt) return s;
-          if (r.theme) applyThemeToDocument(r.theme);
+          const nextTheme = r.theme ? sanitizePublicTheme(r.theme) : undefined;
+          if (nextTheme) applyThemeToDocument(nextTheme);
           if (r.motion) applyMotionToDocument(r.motion);
           return {
-            theme: r.theme ?? s.theme,
+            theme: nextTheme ?? s.theme,
             motion: r.motion ?? s.motion,
             ambientEffects: r.ambientEffects ?? s.ambientEffects,
             gamification: r.gamification ?? s.gamification,
@@ -140,8 +142,14 @@ export const useSettings = create<SettingsState>()(
         if (!state) return;
         // The boot script owns the theme key; keep the store in agreement with it.
         try {
-          const t = localStorage.getItem(THEME_STORAGE_KEY) as ThemeId | null;
-          if (t && t in THEMES && t !== state.theme) state.theme = t;
+          const t = localStorage.getItem(THEME_STORAGE_KEY);
+          const safe = sanitizePublicTheme(t ?? state.theme);
+          if (safe !== state.theme) {
+            state.theme = safe;
+            applyThemeToDocument(safe);
+          } else if (t && t !== safe) {
+            applyThemeToDocument(safe);
+          }
         } catch {}
         state.player = { ...DEFAULT_PLAYER, ...state.player, subtitleStyle: { ...DEFAULT_PLAYER.subtitleStyle, ...state.player?.subtitleStyle } };
         state.reader = sanitizeReaderPrefs(state.reader);

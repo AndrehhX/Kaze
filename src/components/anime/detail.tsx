@@ -5,10 +5,11 @@ import Link from "next/link";
 import Image from "next/image";
 import { useQuery } from "@tanstack/react-query";
 import { motion } from "motion/react";
-import { BookOpen, Check, ChevronDown, Clapperboard, ExternalLink, Eye, Minus, Play, Plus, Share2, ShieldAlert, Star, Tv } from "lucide-react";
+import { BookOpen, Check, ChevronDown, Clapperboard, ExternalLink, Eye, Minus, Play, Plus, Search, Share2, ShieldAlert, Star, Tv } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { CharacterEdge, MediaDetail } from "@/lib/anilist/types";
+import type { AniZipEpisodeMeta } from "@/lib/anizip";
 import { cleanDescription, cn, formatDuration, formatLabel, formatNumber, statusLabel, titleCase } from "@/lib/utils";
 import { useLibrary } from "@/stores/library";
 import { useProgress } from "@/stores/progress";
@@ -63,9 +64,10 @@ function rankContextEs(context: string): string {
   return context;
 }
 
-export function DetailHero({ media }: { media: MediaDetail }) {
+export function DetailHero({ media, clearlogo }: { media: MediaDetail; clearlogo?: string | null }) {
   const [expanded, setExpanded] = useState(false);
   const [trailer, setTrailer] = useState(false);
+  const [logoFailed, setLogoFailed] = useState(false);
   const pushViewed = useLocal((s) => s.pushViewed);
   const { reduced, m } = useKazeMotion();
   const title = displayTitle(media);
@@ -123,7 +125,22 @@ export function DetailHero({ media }: { media: MediaDetail }) {
             <span className="k-chip">{formatLabel(media.format)}</span>
             <span className="k-chip">{statusLabel(media.status)}</span>
           </div>
-          <h1 className="font-display text-title mt-4 max-w-3xl break-words text-balance-k">{title}</h1>
+          {clearlogo && !logoFailed ? (
+            <div className="mt-4">
+              <h1 className="sr-only">{title}</h1>
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src={clearlogo}
+                alt={title}
+                loading="eager"
+                referrerPolicy="no-referrer"
+                onError={() => setLogoFailed(true)}
+                className="max-h-20 sm:max-h-24 max-w-[min(80vw,360px)] w-auto object-contain object-left drop-shadow-[0_4px_20px_rgb(0_0_0/0.55)]"
+              />
+            </div>
+          ) : (
+            <h1 className="font-display text-title mt-4 max-w-3xl break-words text-balance-k">{title}</h1>
+          )}
           {media.title.native && (
             <p className="k-jp mt-2 text-base md:text-lg text-muted line-clamp-2 max-w-2xl" lang="ja">
               {media.title.native}
@@ -191,28 +208,53 @@ export function DetailHero({ media }: { media: MediaDetail }) {
               : "Ver episodio 1";
 
             return (
-              <div className="mt-6 flex flex-wrap items-center gap-2.5">
+              <div className="mt-6 flex flex-wrap items-center gap-2">
                 <Link href={`/watch/${media.id}/${targetEp}`} prefetch={false} className="k-btn k-btn-primary font-bold shadow-lg shadow-primary/20 hover:scale-[1.02] active:scale-[0.98]">
                   <Play className="size-4 fill-current" /> {playLabel}
                 </Link>
-                <a href="#availability" className="k-btn k-btn-ghost backdrop-blur">
-                  <Tv className="size-4" aria-hidden /> Opciones
-                </a>
-                {media.relations.edges.some((e) => e.node.type === "MANGA") && (
-                  <Link href={`/manga/continue/${media.id}`} prefetch={false} className="k-btn k-btn-ghost backdrop-blur">
-                    <BookOpen className="size-4" aria-hidden /> Continuar en manga
-                  </Link>
-                )}
                 <ListMenu media={media} />
-                <FavoriteButton media={media} />
-                {media.trailer?.site === "youtube" && (
-                  <button className="k-btn k-btn-ghost backdrop-blur" onClick={() => setTrailer(true)}>
-                    <Clapperboard className="size-4" aria-hidden /> Tráiler
+                <div className="flex items-center gap-1.5">
+                  <FavoriteButton media={media} />
+                  {media.trailer?.site === "youtube" && (
+                    <button
+                      type="button"
+                      className="k-btn k-btn-ghost k-btn-icon min-h-10 min-w-10 backdrop-blur"
+                      onClick={() => setTrailer(true)}
+                      aria-label="Ver tráiler"
+                      title="Ver tráiler"
+                    >
+                      <Clapperboard className="size-4" aria-hidden />
+                    </button>
+                  )}
+                  {media.relations.edges.some((e) => e.node.type === "MANGA") && (
+                    <Link
+                      href={`/manga/continue/${media.id}`}
+                      prefetch={false}
+                      className="k-btn k-btn-ghost k-btn-icon min-h-10 min-w-10 backdrop-blur"
+                      aria-label="Continuar en manga"
+                      title="Continuar en manga"
+                    >
+                      <BookOpen className="size-4" aria-hidden />
+                    </Link>
+                  )}
+                  <a
+                    href="#availability"
+                    className="k-btn k-btn-ghost k-btn-icon min-h-10 min-w-10 backdrop-blur"
+                    aria-label="Dónde ver y opciones"
+                    title="Dónde ver"
+                  >
+                    <Tv className="size-4" aria-hidden />
+                  </a>
+                  <button
+                    type="button"
+                    className="k-btn k-btn-ghost k-btn-icon min-h-10 min-w-10"
+                    onClick={share}
+                    aria-label="Compartir"
+                    title="Compartir"
+                  >
+                    <Share2 className="size-4" aria-hidden />
                   </button>
-                )}
-                <button className="k-btn k-btn-ghost k-btn-icon" onClick={share} aria-label="Compartir">
-                  <Share2 className="size-4" aria-hidden />
-                </button>
+                </div>
               </div>
             );
           })()}
@@ -267,7 +309,7 @@ export function SectionNav() {
       <ul className="container-k scrollbar-none flex gap-1 overflow-x-auto py-1.5">
         {SECTIONS.map(([id, label]) => (
           <li key={id}>
-            <a href={`#${id}`} className="k-nav-item !h-9 text-[0.8125rem]" data-active={active === id} aria-current={active === id ? "location" : undefined}>
+            <a href={`#${id}`} className="k-nav-item !min-h-10 text-[0.8125rem]" data-active={active === id} aria-current={active === id ? "location" : undefined}>
               {label}
             </a>
           </li>
@@ -419,31 +461,41 @@ export function InfoList({ media }: { media: MediaDetail }) {
 
 export function TagCloud({ media }: { media: MediaDetail }) {
   const [reveal, setReveal] = useState(false);
+  const [showAll, setShowAll] = useState(false);
   const tags = [...media.tags].sort((a, b) => b.rank - a.rank);
   const spoilers = tags.filter((t) => t.isMediaSpoiler || t.isGeneralSpoiler).length;
   if (!tags.length) return null;
+  const visible = tags.filter((t) => reveal || !(t.isMediaSpoiler || t.isGeneralSpoiler));
+  const displayed = showAll ? visible : visible.slice(0, 10);
   return (
     <div>
-      <div className="mb-3 flex items-center justify-between">
+      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
         <h3 className="font-display text-lg">Etiquetas</h3>
         {spoilers > 0 && (
-          <button className="k-btn k-btn-ghost k-btn-sm" onClick={() => setReveal((r) => !r)} aria-pressed={reveal}>
+          <button type="button" className="k-btn k-btn-ghost k-btn-sm" onClick={() => setReveal((r) => !r)} aria-pressed={reveal}>
             <ShieldAlert className="size-4" aria-hidden /> {reveal ? "Ocultar" : "Mostrar"} {spoilers} etiqueta{spoilers > 1 ? "s" : ""} con spoiler
           </button>
         )}
       </div>
       <ul className="flex flex-wrap gap-1.5">
-        {tags
-          .filter((t) => reveal || !(t.isMediaSpoiler || t.isGeneralSpoiler))
-          .map((t) => (
-            <li key={t.id}>
-              <Link href={`/discover?tags=${encodeURIComponent(t.name)}`} className={cn("k-chip", (t.isMediaSpoiler || t.isGeneralSpoiler) && "border-danger/50 text-danger")}>
-                {t.name}
-                <span className="text-[0.625rem] text-muted">{t.rank}%</span>
-              </Link>
-            </li>
-          ))}
+        {displayed.map((t) => (
+          <li key={t.id}>
+            <Link href={`/discover?tags=${encodeURIComponent(t.name)}`} className={cn("k-chip", (t.isMediaSpoiler || t.isGeneralSpoiler) && "border-danger/50 text-danger")}>
+              {t.name}
+              <span className="text-[0.625rem] text-muted">{t.rank}%</span>
+            </Link>
+          </li>
+        ))}
       </ul>
+      {visible.length > 10 && (
+        <button
+          type="button"
+          onClick={() => setShowAll((s) => !s)}
+          className="mt-2.5 inline-flex min-h-9 items-center gap-1 text-xs font-semibold text-primary-ink hover:underline"
+        >
+          {showAll ? "Ver menos etiquetas" : `Ver todas las etiquetas (${visible.length})`}
+        </button>
+      )}
     </div>
   );
 }
@@ -501,21 +553,120 @@ export function ScoreDistribution({ media }: { media: MediaDetail }) {
   );
 }
 
-export function EpisodesPreview({ media }: { media: MediaDetail }) {
+const DETAIL_EPISODE_PAGE = 16;
+
+export function EpisodesPreview({
+  media,
+  anizipEpisodes,
+}: {
+  media: MediaDetail;
+  anizipEpisodes?: Record<number, AniZipEpisodeMeta>;
+}) {
   const now = useNow();
   const entry = useLibrary((s) => s.entries[media.id]);
-  const episodes = useMemo(() => buildEpisodes(media, Math.floor((now ?? 0) / 1000) || Math.floor(Date.UTC(2000, 0) / 1000)), [media, now]);
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<"all" | "unwatched" | "watched">("all");
+  const [page, setPage] = useState(0);
+  const progress = entry?.progress ?? 0;
+
+  const episodes = useMemo(
+    () =>
+      buildEpisodes(
+        media,
+        Math.floor((now ?? 0) / 1000) || Math.floor(Date.UTC(2000, 0) / 1000),
+        anizipEpisodes,
+      ),
+    [media, now, anizipEpisodes],
+  );
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return episodes.filter((ep) => {
+      if (filter === "watched" && ep.number > progress) return false;
+      if (filter === "unwatched" && ep.number <= progress) return false;
+      if (!q) return true;
+      return String(ep.number).includes(q) || (ep.title ?? "").toLowerCase().includes(q);
+    });
+  }, [episodes, filter, progress, query]);
+
   if (!now) return <Skeleton className="h-40" />;
   if (!episodes.length) return <p className="text-sm text-muted">La información de episodios aún no está disponible.</p>;
+
+  const totalPages = Math.ceil(filtered.length / DETAIL_EPISODE_PAGE);
+  const safePage = Math.min(page, Math.max(0, totalPages - 1));
+  const slice = filtered.slice(safePage * DETAIL_EPISODE_PAGE, (safePage + 1) * DETAIL_EPISODE_PAGE);
+
   return (
-    <>
-      <EpisodeGrid media={media} episodes={episodes.slice(0, 8)} progress={entry?.progress ?? 0} />
-      {episodes.length > 8 && (
-        <Link href={`/anime/${media.id}/episodes`} className="k-btn k-btn-outline k-btn-sm mt-4">
-          Ver los {episodes.length} episodios
-        </Link>
+    <div className="space-y-4">
+      {episodes.length > 6 && (
+        <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden />
+            <input
+              type="search"
+              value={query}
+              onChange={(e) => {
+                setQuery(e.target.value);
+                setPage(0);
+              }}
+              placeholder="Buscar episodio o título…"
+              aria-label="Buscar episodio"
+              className="k-input w-full !pl-9 !py-2 text-sm"
+            />
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {([
+              ["all", "Todos"],
+              ["unwatched", "Sin ver"],
+              ["watched", "Vistos"],
+            ] as const).map(([key, label]) => (
+              <button
+                key={key}
+                type="button"
+                className="k-chip !min-h-9"
+                aria-pressed={filter === key}
+                onClick={() => {
+                  setFilter(key);
+                  setPage(0);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
       )}
-    </>
+
+      {totalPages > 1 && (
+        <div className="scrollbar-none flex gap-1.5 overflow-x-auto pb-1" role="tablist" aria-label="Rangos de episodios">
+          {Array.from({ length: totalPages }, (_, i) => {
+            const first = filtered[i * DETAIL_EPISODE_PAGE]?.number;
+            const last = filtered[Math.min(filtered.length, (i + 1) * DETAIL_EPISODE_PAGE) - 1]?.number;
+            return (
+              <button
+                key={i}
+                type="button"
+                role="tab"
+                aria-selected={i === safePage}
+                data-active={i === safePage}
+                onClick={() => setPage(i)}
+                className="k-chip !min-h-9 shrink-0 tabular-nums"
+              >
+                {first}–{last}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {slice.length ? (
+        <EpisodeGrid media={media} episodes={slice} progress={progress} />
+      ) : (
+        <p className="rounded-[var(--k-radius-card)] border border-line bg-surface/60 p-6 text-center text-sm text-muted">
+          No hay episodios que coincidan con tu filtro.
+        </p>
+      )}
+    </div>
   );
 }
 
@@ -525,7 +676,7 @@ export function EpisodeGrid({ media, episodes, progress }: { media: MediaDetail;
   const now = useNow();
   const fallbackThumb = media.bannerImage || media.coverImage?.extraLarge || media.coverImage?.large || null;
   return (
-    <ul className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+    <ul className="grid gap-3.5 sm:grid-cols-2 xl:grid-cols-3">
       {episodes.map((ep) => {
         const prog = progressItems[`${media.id}::${ep.number}`];
         const watched = ep.number <= progress || Boolean(prog?.completed);
@@ -565,11 +716,30 @@ export function EpisodeGrid({ media, episodes, progress }: { media: MediaDetail;
                 )}
               </div>
               <div className="p-3">
-                <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-primary-ink">Episodio {ep.number}</p>
-                <Link href={`/watch/${media.id}/${ep.number}`} className="clamp-2 mt-0.5 min-h-[2.5em] text-sm font-semibold leading-snug hover:text-primary transition-colors block after:absolute after:inset-0">
-                  {ep.title ?? `Episodio ${ep.number}`}
-                </Link>
-                <p className="mt-1 text-xs text-muted">
+                {(() => {
+                  const defaultLabel = `Episodio ${ep.number}`;
+                  const hasCustomTitle = Boolean(ep.title && ep.title.trim().toLowerCase() !== defaultLabel.toLowerCase());
+                  return (
+                    <>
+                      {hasCustomTitle && (
+                        <p className="text-[0.6875rem] font-semibold uppercase tracking-wider text-primary-ink">{defaultLabel}</p>
+                      )}
+                      <Link
+                        href={`/watch/${media.id}/${ep.number}`}
+                        className={cn(
+                          "clamp-2 text-sm font-semibold leading-snug hover:text-primary transition-colors block after:absolute after:inset-0",
+                          hasCustomTitle ? "mt-0.5 min-h-[2.5em]" : "min-h-[1.4em]",
+                        )}
+                      >
+                        {hasCustomTitle ? ep.title : defaultLabel}
+                      </Link>
+                    </>
+                  );
+                })()}
+                {ep.overview && (
+                  <p className="line-clamp-2 mt-1 text-xs leading-relaxed text-muted/90">{ep.overview}</p>
+                )}
+                <p className="mt-1.5 text-xs text-muted">
                   {inProgress ? (
                     <span className="text-primary font-medium">Pausado en {formatDuration(prog!.position)}</span>
                   ) : (
@@ -580,14 +750,14 @@ export function EpisodeGrid({ media, episodes, progress }: { media: MediaDetail;
                 </p>
               </div>
             </div>
-            <div className="relative z-[2] p-3 pt-0">
-              <div className="flex items-center gap-2">
-                <Link href={`/watch/${media.id}/${ep.number}`} className="k-btn k-btn-primary k-btn-sm flex-1 font-semibold">
-                  <Play className="size-3.5 fill-current" /> {inProgress ? "Reanudar" : watched ? "Volver a ver" : "Ver episodio"}
-                </Link>
+            <div className="relative z-[2] border-t border-line/50 px-3 py-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="pointer-events-none text-xs font-semibold text-muted group-hover:text-primary-ink transition-colors">
+                  {inProgress ? "Reanudar →" : watched ? "Volver a ver →" : "Ver episodio →"}
+                </span>
                 {ep.aired && (
                   <button
-                    className={cn("k-btn k-btn-sm k-btn-icon", watched ? "k-btn-outline text-primary" : "k-btn-ghost")}
+                    className={cn("k-btn k-btn-sm k-btn-icon min-h-10 min-w-10", watched ? "k-btn-outline text-primary" : "k-btn-ghost")}
                     aria-label={watched ? `Marcar episodio ${ep.number} como no visto` : `Marcar visto hasta episodio ${ep.number}`}
                     aria-pressed={watched}
                     onClick={() => {

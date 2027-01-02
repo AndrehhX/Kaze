@@ -44,7 +44,7 @@ import { useSettings } from "@/stores/settings";
 import { computeDna, type Achievement } from "@/lib/dna";
 import { useAchievements } from "./achievements";
 import type { LibraryEntry } from "@/lib/library/types";
-import { THEME_IDS, THEMES, isThemeId, type ThemeId } from "@/lib/themes";
+import { PUBLIC_THEME_IDS, THEMES, isThemeId, type ThemeId } from "@/lib/themes";
 import { Avatar } from "@/components/shell/user-menu";
 import { SupporterBadges, SupporterName, supporterFrame } from "@/components/support/supporter-name";
 import { ProfileEffect } from "@/components/support/profile-effect";
@@ -834,7 +834,7 @@ function EditProfile({
         <fieldset>
           <legend className="mb-2 text-sm font-semibold">Tema visual de tu perfil</legend>
           <div className="grid grid-cols-2 gap-2.5">
-            {THEME_IDS.map((id) => (
+            {PUBLIC_THEME_IDS.map((id) => (
               <button
                 type="button"
                 key={id}
