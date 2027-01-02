@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { isProviderAvailable, resetProviderStats } from "@/lib/media/circuit-breaker";
 import { isMalIdDubbedInSpanish, resolveMalId } from "@/lib/media/dub-catalog";
 import { resolveFromAnimeFLV } from "@/lib/media/providers/stream/providers/animeflv";
+import { resolveFromLatanime } from "@/lib/media/providers/stream/providers/latanime";
 import { useLibrary } from "@/stores/library";
 import { useMangaLibrary } from "@/stores/manga";
 import { useProgress } from "@/stores/progress";
@@ -186,5 +187,45 @@ describe("Regresiones críticas", () => {
       mpChaps,
     );
     expect(merged.map((c) => `${c.number}:${c.language}`)).toEqual(["1:en", "2:es"]);
+  });
+
+  it("Latanime no pierde la primera tarjeta tras el enlace del navbar y resuelve Konosuba S3 Latino", async () => {
+    expect(resolveMalId("136804")).toBe("49458");
+    expect(isMalIdDubbedInSpanish("49458")).toBe(true);
+
+    const searchHtml = `
+      <header><a href="https://latanime.org">Latanime</a></header>
+      <div class="row">
+        <a href="https://latanime.org/anime/kono-subarashii-sekai-ni-shukufuku-wo-s3-latino">
+          <div><h3>Kono Subarashii Sekai ni Shukufuku wo! S3 Latino</h3></div>
+        </a>
+        <a href="https://latanime.org/anime/konosuba-2-latino">
+          <div><h3>Konosuba S2 Latino</h3></div>
+        </a>
+      </div>
+    `;
+    const epHtml = `<a data-player="${Buffer.from("https://www.mp4upload.com/embed-b7jjpuskojms.html").toString("base64")}">mp4upload</a>`;
+    const mp4Html = `<script>player.src("https://a2.mp4upload.com:183/d/token123/video.mp4");</script>`;
+
+    vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      if (url.includes("latanime.org/buscar")) return new Response(searchHtml, { status: 200 });
+      if (url.includes("kono-subarashii-sekai-ni-shukufuku-wo-s3-latino-episodio-1")) return new Response(epHtml, { status: 200 });
+      if (url.includes("mp4upload.com/embed-")) return new Response(mp4Html, { status: 200 });
+      return new Response("", { status: 404 });
+    });
+
+    const stream = await resolveFromLatanime(
+      null,
+      "KONOSUBA -God's blessing on this wonderful world! 3",
+      1,
+      "latino",
+      "clean",
+      "Kono Subarashii Sekai ni Shukufuku wo! 3",
+      "TV",
+    );
+    expect(stream?.audioLanguage).toBe("es-419");
+    expect(stream?.asset.kind).toBe("mp4");
+    expect(stream?.asset.src).toContain("a2.mp4upload.com");
   });
 });

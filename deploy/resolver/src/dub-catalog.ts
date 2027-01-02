@@ -119,6 +119,10 @@ export const ANILIST_TO_MAL_MAP: Record<string, string> = {
   '21699': '29803',
   '133844': '48895',
   '21087': '30276',
+  '21202': '30831',
+  '102976': '38040',
+  '136804': '49458',
+  '150075': '51958',
 };
 
 export function resolveMalId(idOrMalId: number | string): string {

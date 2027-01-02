@@ -23,7 +23,7 @@ const ANIDAP_ORIGIN = 'https://aniembed.se';
 const ANIDAP_API_BASE = 'https://pp.animex.one';
 const ANIDAP_TIMEOUT_MS = 4500;
 /** Tope total para todo el intento AniDap (embed + proveedores). */
-const ANIDAP_TOTAL_BUDGET_MS = 6500;
+const ANIDAP_TOTAL_BUDGET_MS = 9000;
 const ANIDAP_CDN_HOSTS = ['sc.123movieshd.se', 'sv.123movieshd.se'];
 
 const ANIDAP_TOKEN_RE = /^v1\.[A-Za-z0-9_-]+\.[0-9a-f]{64}$/;

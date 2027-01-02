@@ -29,6 +29,13 @@ export const VERIFIED_LATANIME_SLUGS: Record<string, string> = {
   '54595:latino': 'dandadan-latino',
   '16498:latino': 'shingeki-no-kyojin-latino',
   '16498:castellano': 'shingeki-no-kyojin-castellano',
+  '30831:latino': 'konosuba-latino',
+  '30831:castellano': 'konosuba-s1-ova-castellano',
+  '32937:latino': 'konosuba-2-latino',
+  '32937:castellano': 'konosuba-s2-ova-castellano',
+  '38040:latino': 'kono-subarashii-sekai-ni-shukufuku-wo-movie-kurenai-densetsu-latino',
+  '49458:latino': 'kono-subarashii-sekai-ni-shukufuku-wo-s3-latino',
+  '51958:latino': 'konosuba-an-explosion-on-this-wonderful-world-latino',
 };
 
 export const VERIFIED_ANIMEAV1_SLUGS: Record<string, string> = {

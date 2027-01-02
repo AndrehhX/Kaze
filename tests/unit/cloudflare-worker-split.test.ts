@@ -269,4 +269,23 @@ describe('reparto HLS entre Worker y VPS', () => {
     expect(vtt).toContain('¿Esperaste mucho?');
     expect(vtt).not.toContain('{\\an8}');
   });
+
+  it('conserva video/mp2t y cachea en edge segmentos disfrazados de MegaVid (.ico, .js, .html)', async () => {
+    for (const ext of ['ico', 'js', 'html']) {
+      const segUrl = `https://megavid.buzz/vid/demo/seg-1-f1-v1-a1.${ext}`;
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response(new Uint8Array([0x47, 0x40, 0x00, 0x10]), {
+          status: 200,
+          headers: { 'content-type': 'video/mp2t' },
+        }),
+      );
+      const response = await worker.fetch(
+        new Request(`https://orunei-stream.thealex230820.workers.dev/api/stream/proxy?url=${encodeURIComponent(segUrl)}&referer=${encodeURIComponent('https://megavid.buzz/')}`),
+        {},
+      );
+      expect(response.status).toBe(200);
+      expect(response.headers.get('content-type')).toBe('video/mp2t');
+      expect(response.headers.get('cache-control')).toContain('immutable');
+    }
+  });
 });

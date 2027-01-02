@@ -799,11 +799,25 @@ async function handleProxy(url, referer, origin, clientRequest, env) {
     const parsedUrl = new URL(url);
     isUwuMedia = /(?:^|\.)123movieshd\.se$/i.test(parsedUrl.hostname) && parsedUrl.pathname.startsWith('/uwu/') && !parsedUrl.pathname.endsWith('.txt');
   } catch {}
-  const isVideoChunk = isUwuMedia || url.includes('.ts') || url.includes('.m4s') || url.includes('.mp4') || url.includes('.png') || url.includes('.jpg') || url.includes('/segs/') || url.includes('.html');
-  const finalType = isUwuMedia
+  const lowerContentType = contentType.toLowerCase();
+  const isTsResponse = lowerContentType.includes('mp2t');
+  const isMp4Response = lowerContentType.includes('video/mp4');
+  const isHtmlError = lowerContentType.includes('text/html');
+  const isVideoChunk =
+    isUwuMedia ||
+    isTsResponse ||
+    isMp4Response ||
+    url.includes('.ts') ||
+    url.includes('.m4s') ||
+    url.includes('.mp4') ||
+    url.includes('.png') ||
+    url.includes('.jpg') ||
+    url.includes('/segs/') ||
+    (url.includes('.html') && !isHtmlError);
+  const finalType = isUwuMedia || isTsResponse
     ? 'video/mp2t'
     : isVideoChunk
-      ? (url.includes('.mp4') || url.includes('/segs/') || url.includes('.html') ? 'video/mp4' : 'video/mp2t')
+      ? (isMp4Response || url.includes('.mp4') || url.includes('/segs/') || url.includes('.html') ? 'video/mp4' : 'video/mp2t')
       : (contentType || 'application/octet-stream');
   headers.set('Content-Type', finalType);
 

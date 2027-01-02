@@ -61,7 +61,7 @@ async function resolveLatanimeSlug(
       if (!res.ok) continue;
 
       const html = await res.text();
-      const cardRegex = /<a\s+href="([^"]+)"[^>]*>[\s\S]*?<h3[^>]*>([\s\S]*?)<\/h3>/g;
+      const cardRegex = /<a\s+href="((?:https?:\/\/[^"]*)?\/anime\/[^"]+)"[^>]*>[\s\S]*?<h3[^>]*>([\s\S]*?)<\/h3>/g;
       let match: RegExpExecArray | null;
 
       while ((match = cardRegex.exec(html)) !== null) {
@@ -90,10 +90,8 @@ async function resolveLatanimeSlug(
     }
   }
 
-  // Fallback slug directo
-  const directSlug = `${cleanSearchTitle(animeTitle).replace(/\s+/g, '-')}-${normDialect}`;
-  slugCache.set(cacheKey, directSlug);
-  return directSlug;
+  // Fallback slug directo (sin cachear como válido para no envenenar búsquedas futuras si falla).
+  return `${cleanSearchTitle(animeTitle).replace(/\s+/g, '-')}-${normDialect}`;
 }
 
 /**
